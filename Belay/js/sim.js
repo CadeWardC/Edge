@@ -3,7 +3,12 @@
 // Heights grow upwards: y is how far above the first ledge a point is, in wall pixels (M of them to a metre).
 export const W = 540, ROW = 100, CAMP_ROWS = 16, M = 40;
 export const G = 1400, JUMP = 650, KICK = 330, ROPE = 200, REACH = 34;
-export const T_ROCK = 0, T_CRUMBLE = 1, T_ICE = 2, T_REST = 3;
+export const T_ROCK = 0, T_CRUMBLE = 1, T_ICE = 2, T_REST = 3, T_SPRING = 4, T_MOVE = 5;
+export const SPRING = 1.35, CLEAN = .2, FLOW_MAX = 5;
+// A sliding hold moves from side to side; where it is depends only on the time, so every device agrees.
+export const holdX = (h, t) => h.t === T_MOVE ? h.x + h.a * Math.sin(t * h.w + h.p) : h.x;
+export const jumpOf = (s, c) => s.jump * (1 + .03 * (c.flow || 0)) * (c.hold >= 0 && s.world.hold(c.hold).t === T_SPRING ? SPRING : 1);
+export const price = k => Math.min(8, 3 + k);
 export const DT = 1 / 60;
 
 export const PERKS = {
@@ -50,8 +55,17 @@ export function makeWorld(seed) {
         const x = 40 + rnd() * (W - 80), q = rnd(), jy = (rnd() - .5) * 44;
         if (h.some(o => Math.abs(o.x - x) < 95)) continue;
         let t = T_ROCK;
-        if (r >= 6) { if (q < .08 + .3 * d) t = T_CRUMBLE; else if (r > 32 && q < .13 + .55 * d) t = T_ICE; }
-        h.push({ x, y: r * ROW + jy, t }); k++;
+        if (r >= 6) { if (q < .08 + .3 * d) t = T_CRUMBLE; else if (r > 32 && q < .13 + .55 * d) t = T_ICE; else if (r >= 10 && q > .9) t = T_SPRING; else if (r > 24 && q > .78 - .1 * d) t = T_MOVE; }
+        const o = { x, y: r * ROW + jy, t };
+        if (t === T_MOVE) { o.x = clamp(x, 95, W - 95); o.a = 55; o.w = 1.3 + rnd() * 1.2; o.p = rnd() * 6.283; }
+        h.push(o); k++;
+      }
+      // A gem sits between rows, away from the sure line of holds: worth a detour, never on the way.
+      if (r >= 2 && rnd() < .4) {
+        let gx = 40 + rnd() * (W - 80);
+        if (Math.abs(gx - pathX(r)) < 130) gx = pathX(r) + (gx < pathX(r) ? -1 : 1) * 130;
+        if (gx < 30 || gx > W - 30) gx = clamp(2 * pathX(r) - gx, 30, W - 30);
+        h.gem = { x: gx, y: r * ROW + 50 };
       }
     }
     h.forEach((o, j) => { o.id = r * 16 + j; });
@@ -70,11 +84,11 @@ export function create(seed, players) {
     seed, world, t: 0, players: players.slice(0, 4), rnd: mulberry(mix(seed, 99)),
     climbers: owners.map((owner, i) => {
       const h = start[Math.round(3 - (n - 1) / 2 + i)];
-      return { owner, col: i, x: h.x, y: h.y, vx: 0, vy: 0, hold: h.id, st: 100, reach: false, noGrab: 0, kickCd: 0 };
+      return { owner, col: i, x: h.x, y: h.y, vx: 0, vy: 0, hold: h.id, st: 100, reach: false, noGrab: 0, kickCd: 0, flow: 0, reachT: -9, whiffT: -9 };
     }),
     tens: [], stormY: -700, stormOn: false, stormK: 2 / Math.max(2, n),
     broken: new Set(), crumble: new Map(), rocks: [], nextRock: 4, wind: null, nextWind: 8,
-    perks: {}, camp: null, campsDone: 0, best: 0, over: false, ev: [],
+    perks: {}, camp: null, campsDone: 0, best: 0, over: false, ev: [], gems: 0, taken: new Set(),
   };
   derive(s);
   return s;
@@ -96,8 +110,9 @@ export function act(s, i, dx, dy) {
   if (len < .05) return;
   if (len > 1) { dx /= len; dy /= len; }
   if (c.hold >= 0) {
-    c.hold = -1; c.vx = dx * s.jump; c.vy = dy * s.jump; c.noGrab = .12; c.reach = false; s.stormOn = true;
-    s.ev.push({ k: 'jump', i });
+    const v = jumpOf(s, c), spring = s.world.hold(c.hold).t === T_SPRING;
+    c.hold = -1; c.vx = dx * v; c.vy = dy * v; c.noGrab = .12; c.reach = false; s.stormOn = true;
+    s.ev.push({ k: 'jump', i, spring });
   } else if (c.kickCd <= 0 && c.st >= 15) {
     c.vx += dx * KICK; c.vy += dy * KICK; c.st -= 15; c.kickCd = .7;
     s.ev.push({ k: 'kick', i });
@@ -108,11 +123,31 @@ export function letGo(s, i) {
   if (!c || s.over || s.camp || c.hold < 0) return;
   c.hold = -1; c.noGrab = .25; c.reach = false; s.stormOn = true;
 }
-export function setReach(s, i, on) { const c = s.climbers[i]; if (c) c.reach = !!on; }
+// Reaching is what catches a hold. A press that started only a moment before the catch makes it a clean one;
+// a press that catches nothing spoils the next, so tapping wildly does not work.
+export function setReach(s, i, on) {
+  const c = s.climbers[i];
+  if (!c || c.reach === !!on) return;
+  c.reach = !!on;
+  if (on) c.reachT = s.t; else if (c.hold < 0) c.whiffT = s.t;
+}
+// At a camp each player picks one piece of gear for nothing. After that the team's gems buy more, and a player
+// who is done says so; the climb goes on when everyone has, or when the time runs out.
 export function pick(s, player, k) {
   const camp = s.camp;
-  if (!camp || !(k >= 0 && k < camp.offers.length) || camp.picks[player] != null || !s.players.includes(player)) return;
-  camp.picks[player] = k | 0;
+  if (!camp || !(k >= 0 && k < camp.offers.length) || !s.players.includes(player) || camp.ready[player]) return;
+  const perk = camp.offers[k | 0];
+  if (lvl(s, perk) >= PERKS[perk].max) return;
+  if (camp.picks[player] == null) camp.picks[player] = k | 0;
+  else if (s.gems >= camp.price) { s.gems -= camp.price; camp.bought++; }
+  else return;
+  s.perks[perk] = lvl(s, perk) + 1;
+  derive(s);
+  s.ev.push({ k: 'gear' });
+}
+export function ready(s, player) {
+  const camp = s.camp;
+  if (camp && s.players.includes(player) && camp.picks[player] != null) camp.ready[player] = true;
 }
 // A player who leaves is cut from the rope; the others climb on.
 export function removePlayer(s, player) {
@@ -121,7 +156,7 @@ export function removePlayer(s, player) {
   if (!s.climbers.length) s.over = true;
 }
 
-function drop(s, c, noGrab) { c.hold = -1; c.noGrab = noGrab; c.vx = 0; c.vy = 0; }
+function drop(s, c, noGrab) { c.hold = -1; c.noGrab = noGrab; c.vx = 0; c.vy = 0; c.flow = 0; }
 
 function offers(s) {
   const pool = Object.keys(PERKS).filter(k => lvl(s, k) < PERKS[k].max), out = [];
@@ -130,11 +165,6 @@ function offers(s) {
 }
 function endCamp(s) {
   const camp = s.camp;
-  for (const p of s.players) {
-    const k = camp.offers[camp.picks[p]];
-    if (k && lvl(s, k) < PERKS[k].max) s.perks[k] = lvl(s, k) + 1;
-  }
-  derive(s);
   for (const c of s.climbers) c.st = s.stMax;
   s.campsDone = camp.k; s.camp = null;
   s.stormY = Math.min(s.stormY, camp.k * CAMP_ROWS * ROW - 420);
@@ -146,7 +176,7 @@ export function step(s, dt = DT) {
   const cs = s.climbers, n = cs.length, world = s.world;
   if (s.camp) {
     s.camp.t -= dt;
-    if (s.camp.t <= 0 || s.players.every(p => s.camp.picks[p] != null)) endCamp(s);
+    if (s.camp.t <= 0 || s.players.every(p => s.camp.ready[p])) endCamp(s);
     return;
   }
   s.t += dt;
@@ -155,8 +185,8 @@ export function step(s, dt = DT) {
   // Move. A climber on a hold stays on it; the rest fall, and the rope is put right afterwards.
   for (const c of cs) {
     c.noGrab -= dt; c.kickCd -= dt;
+    if (c.hold >= 0) { c.x = holdX(world.hold(c.hold), s.t); c.px = c.x; c.py = c.y; continue; }
     c.px = c.x; c.py = c.y;
-    if (c.hold >= 0) continue;
     c.vy -= G * dt; c.vx += gust * 420 * dt;
     c.vx *= 1 - .25 * dt; c.vy *= 1 - .08 * dt;
     c.x += c.vx * dt; c.y += c.vy * dt;
@@ -174,6 +204,13 @@ export function step(s, dt = DT) {
       else if (fb) { b.x -= dx * k; b.y -= dy * k; }
     }
   }
+  // Two climbers on holds that slide apart: the rope pulls the one on the sliding hold off it.
+  for (let i = 0; i < n - 1; i++) {
+    const a = cs[i], b = cs[i + 1];
+    if (a.hold < 0 || b.hold < 0 || Math.hypot(b.x - a.x, b.y - a.y) <= L + 14) continue;
+    const m = world.hold(a.hold).t === T_MOVE ? a : b;
+    drop(s, m, .4); s.ev.push({ k: 'slip', i: cs.indexOf(m) });
+  }
   for (const c of cs) {
     if (c.hold >= 0) continue;
     c.vx = (c.x - c.px) / dt; c.vy = (c.y - c.py) / dt;
@@ -188,16 +225,20 @@ export function step(s, dt = DT) {
     let best = null, bd = s.reachR;
     for (let r = Math.floor((c.y - bd - 30) / ROW); r <= Math.ceil((c.y + bd + 30) / ROW); r++) {
       for (const h of world.row(r)) {
-        const d = Math.hypot(h.x - c.x, h.y - c.y);
+        const hx = holdX(h, s.t), d = Math.hypot(hx - c.x, h.y - c.y);
         if (d >= bd || s.broken.has(h.id) || h.y < s.stormY) continue;
-        const ok = j => { const o = cs[j]; return !o || o.hold < 0 || Math.hypot(o.x - h.x, o.y - h.y) <= L + 6; };
+        const ok = j => { const o = cs[j]; return !o || o.hold < 0 || Math.hypot(o.x - hx, o.y - h.y) <= L + 6; };
         if (ok(i - 1) && ok(i + 1)) { best = h; bd = d; }
       }
     }
     if (best) {
-      c.hold = best.id; c.x = best.x; c.y = best.y; c.vx = c.vy = 0;
+      c.hold = best.id; c.x = holdX(best, s.t); c.y = best.y; c.vx = c.vy = 0;
       if (best.t === T_CRUMBLE && !s.crumble.has(best.id)) s.crumble.set(best.id, lvl(s, 'piton') ? 3.2 : 1.6);
-      s.ev.push({ k: 'grab', i, t: best.t });
+      // A clean catch builds flow (harder jumps) and gives a little strength back; a late one costs strength.
+      const clean = s.t - c.reachT <= CLEAN && c.reachT - c.whiffT > .4;
+      if (clean) { c.flow = Math.min(FLOW_MAX, c.flow + 1); c.st = Math.min(s.stMax, c.st + 6); }
+      else { c.flow = 0; if (best.t !== T_REST) c.st = Math.max(1, c.st - 6); }
+      s.ev.push({ k: 'grab', i, t: best.t, clean, flow: c.flow });
     }
   }
 
@@ -215,6 +256,15 @@ export function step(s, dt = DT) {
     else d = icy ? -8 : -2;
     c.st = clamp(c.st + d * dt, 0, s.stMax);
     if (c.st <= 0) { drop(s, c, .9); c.st = 12; s.ev.push({ k: 'slip', i }); }
+  }
+
+  // Gems: touched by any climber, they go into the team's purse for the next camp.
+  for (const c of cs) {
+    for (let r = Math.floor((c.y - 80) / ROW); r <= Math.floor((c.y + 30) / ROW); r++) {
+      const g = world.row(r).gem;
+      if (!g || s.taken.has(r) || Math.abs(g.x - c.x) > 30 || Math.abs(g.y - c.y) > 30) continue;
+      s.taken.add(r); s.gems++; s.ev.push({ k: 'gem', x: g.x, y: g.y });
+    }
   }
 
   for (const [id, t] of s.crumble) {
@@ -275,7 +325,7 @@ export function step(s, dt = DT) {
   // A ledge is a camp: once everyone is on it, the team picks new gear and the storm waits.
   const k = s.campsDone + 1, r = k * CAMP_ROWS;
   if (cs.every(c => c.hold >= 0 && c.hold >> 4 === r)) {
-    s.camp = { k, offers: offers(s), picks: {}, t: 25 };
+    s.camp = { k, offers: offers(s), picks: {}, ready: {}, bought: 0, price: price(k), t: 30 };
     s.ev.push({ k: 'camp' });
   } else if (lo > r * ROW + 350) s.campsDone = k;
 }
@@ -287,10 +337,11 @@ export function snapshot(s) {
   for (const c of s.climbers) lo = Math.min(lo, c.y);
   const from = (Math.floor(lo / ROW) - 14) * 16;
   return {
-    t: Math.round(s.t * 1000) / 1000, c: s.climbers.map(c => [r1(c.x), r1(c.y), c.hold, Math.round(c.st), c.reach ? 1 : 0, c.owner, c.col]),
+    t: Math.round(s.t * 1000) / 1000, c: s.climbers.map(c => [r1(c.x), r1(c.y), c.hold, Math.round(c.st), c.reach ? 1 : 0, c.owner, c.col, c.flow]),
     tn: s.tens.map(v => v ? 1 : 0), sy: r1(s.stormY), b: [...s.broken].filter(id => id >= from), cr: [...s.crumble].map(([id, t]) => [id, r1(t)]),
     r: s.rocks.map(o => [r1(o.x), r1(o.y)]), w: s.wind ? [s.wind.dir, s.wind.t0, s.wind.dur] : 0,
-    camp: s.camp && { k: s.camp.k, offers: s.camp.offers, picks: s.camp.picks, t: Math.ceil(s.camp.t) },
+    camp: s.camp && { k: s.camp.k, offers: s.camp.offers, picks: s.camp.picks, ready: s.camp.ready, price: s.camp.price, t: Math.ceil(s.camp.t) },
+    g: s.gems, gt: [...s.taken].filter(r => r * 16 >= from),
     best: Math.round(s.best), done: s.campsDone, L: s.L, sm: s.stMax, rr: s.reachR, jp: s.jump, perks: s.perks, over: s.over ? 1 : 0,
   };
 }

@@ -23,6 +23,7 @@
   <div id="height"><b id="hM">0</b><span>m</span></div>
   <div id="hBest"></div>
   <button id="pauseBtn" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg></button>
+  <div id="gems" title="Gems: spent on gear at camps">◆ 0</div>
   <div id="perks"></div>
   <p id="tip"></p>
 </div>
@@ -32,6 +33,7 @@
     <h1>BELAY</h1>
     <p class="tag">Roped together. One wall. No top.</p>
     <button id="mSolo" class="big">Climb alone</button>
+    <button id="mDaily">Today's wall</button>
     <button id="mHost">Host a rope team</button>
     <div class="row">
       <input id="code" maxlength="4" placeholder="CODE" aria-label="Room code" autocomplete="off" autocapitalize="characters" spellcheck="false">
@@ -68,14 +70,17 @@
     <h2>How to play</h2>
     <ul>
       <li><b>Jump:</b> put a thumb down and swipe the way you want to go. The dots show the jump. Let go to leap.</li>
-      <li><b>Catch:</b> while you are in the air, hold a thumb down. You grab the first hold inside the dashed ring.</li>
+      <li><b>Catch:</b> while you are in the air, put a thumb down. You grab the first hold inside the dashed ring.</li>
+      <li><b>Clean catches:</b> press just before you reach the hold, not long before, and the catch is clean: it gives a little strength back and adds a spark of <b>flow</b>. Each spark makes your jumps harder, up to five. A late catch (thumb down for a long time), a slip or a fall puts the flow out, and a late catch costs strength. A press that catches nothing spoils the next one, so do not tap wildly.</li>
       <li><b>Drop:</b> tap once to let go of a hold and hang on the rope.</li>
       <li><b>Kick:</b> hanging on the rope, swipe to push off the wall and swing. Each kick costs some strength.</li>
       <li><b>The rope</b> ties every climber to the next. Miss a hold and whoever is still holding on catches you. If nobody is holding on, everybody falls.</li>
       <li><b>Strength</b> is the ring around a climber. Holding a partner's weight drains it, and at zero the grip goes. It comes back while hanging on the rope, and quickly once everyone is on a hold.</li>
       <li><b>The storm</b> follows you up once you make the first move. Nothing can be held inside it. The climb ends when it has swallowed the whole team.</li>
-      <li><b>Camps:</b> get every climber onto a ledge and the team picks new gear while the storm waits.</li>
-      <li><b>Holds:</b> cracked ones break soon after you grab them. Icy ones tire you fast and never let you rest. Higher up, watch for falling rocks (a red mark shows where) and gusts of wind.</li>
+      <li><b>Gems</b> (◆) sit away from the easy line. Touch one to take it for the team.</li>
+      <li><b>Camps:</b> get every climber onto a ledge and the storm waits. Each player picks one piece of gear for nothing; after that the team's gems buy more. Tap Climb on when you are done.</li>
+      <li><b>Holds:</b> cracked ones break soon after you grab them. Icy shards tire you fast and never let you rest. Green ones are springs: a jump from one goes a third harder. Purple ones slide from side to side, and take whoever is on them along. Higher up, watch for falling rocks (a red mark shows where) and gusts of wind.</li>
+      <li><b>Today's wall</b> is the same wall for everyone, new each day, with its own best. Compare heights with friends.</li>
     </ul>
     <h3>Alone</h3>
     <ul><li>You climb with two climbers. The left half of the screen moves the left-thumb climber, the right half the other.</li></ul>
@@ -93,6 +98,7 @@
     <h2 id="cTitle">Camp</h2>
     <p class="hint" id="cHint">Pick gear for the team.</p>
     <div id="cCards"></div>
+    <button id="cGo" class="big" hidden>Climb on</button>
   </div>
 </div>
 
@@ -107,7 +113,7 @@
 
 <div id="over" class="screen clear" hidden>
   <div class="card">
-    <h2>The storm took the team</h2>
+    <h2 id="oTitle">The storm took the team</h2>
     <p class="score"><b id="oM">0</b> m</p>
     <p class="hint" id="oBest"></p>
     <button id="oAgain" class="big">Climb again</button>
