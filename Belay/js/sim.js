@@ -1,0 +1,296 @@
+// The climb itself: the wall, the rope, the climbers, the storm. No DOM and no network, so the same
+// code runs in the browser, on the host of a multiplayer game and in the headless tests.
+// Heights grow upwards: y is how far above the first ledge a point is, in wall pixels (M of them to a metre).
+export const W = 540, ROW = 100, CAMP_ROWS = 16, M = 40;
+export const G = 1400, JUMP = 650, KICK = 330, ROPE = 200, REACH = 34;
+export const T_ROCK = 0, T_CRUMBLE = 1, T_ICE = 2, T_REST = 3;
+export const DT = 1 / 60;
+
+export const PERKS = {
+  rope: { name: 'Longer rope', desc: 'The rope between climbers is 15% longer.', max: 3 },
+  chalk: { name: 'Chalk bag', desc: 'Everyone can hold on 25% longer.', max: 4 },
+  legs: { name: 'Spring legs', desc: 'Jumps go 8% harder.', max: 3 },
+  reach: { name: 'Long reach', desc: 'Grab holds from 25% further away.', max: 3 },
+  wind: { name: 'Second wind', desc: 'Strength comes back 40% faster.', max: 3 },
+  layers: { name: 'Warm layers', desc: 'The storm climbs 12% slower.', max: 3 },
+  piton: { name: 'Pitons', desc: 'Crumbling holds last twice as long.', max: 1 },
+  helmet: { name: 'Helmets', desc: 'Falling rocks no longer knock you off.', max: 1 },
+  claws: { name: 'Ice claws', desc: 'Icy holds tire you no faster than rock.', max: 1 },
+};
+
+export function mulberry(a) {
+  return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+export function mix(a, b) {
+  let h = Math.imul(a ^ 0x9e3779b9, 0x85ebca6b) ^ Math.imul(b + 0x7f4a7c15, 0xc2b2ae35);
+  h ^= h >>> 15; h = Math.imul(h, 0x2c1b3c6d); h ^= h >>> 12;
+  return h | 0;
+}
+const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+
+// The wall is made row by row from the seed, so every device builds the same one and it never ends.
+// Each row has one hold on a wandering line that is always within a jump of the row below; the rest are extras.
+// A hold's id is its row times 16 plus its place in the row.
+export function makeWorld(seed) {
+  const r0 = mulberry(mix(seed, 7)), p1 = r0() * 6.283, p2 = r0() * 6.283, rows = new Map();
+  const pathX = r => clamp(W / 2 + 130 * Math.sin(r * .43 + p1) + 80 * Math.sin(r * .17 + p2), 50, W - 50);
+  function row(r) {
+    if (r < 0) return [];
+    let h = rows.get(r);
+    if (h) return h;
+    h = [];
+    const rnd = mulberry(mix(seed, r * 2 + 1));
+    if (r % CAMP_ROWS === 0) {
+      for (let x = 45; x <= W - 44; x += 75) h.push({ x, y: r * ROW, t: T_REST });
+    } else {
+      const d = Math.min(1, r / 150);
+      h.push({ x: pathX(r) + (rnd() - .5) * 30, y: r * ROW + (rnd() - .5) * 24, t: r > 48 && rnd() < .25 * d ? T_ICE : T_ROCK });
+      const extra = r < 6 ? 3 : Math.max(1, Math.round(3.2 - 2 * d + (rnd() - .5) * 1.6));
+      for (let k = 0, tries = 0; k < extra && tries < 24; tries++) {
+        const x = 40 + rnd() * (W - 80), q = rnd(), jy = (rnd() - .5) * 44;
+        if (h.some(o => Math.abs(o.x - x) < 95)) continue;
+        let t = T_ROCK;
+        if (r >= 6) { if (q < .08 + .3 * d) t = T_CRUMBLE; else if (r > 32 && q < .13 + .55 * d) t = T_ICE; }
+        h.push({ x, y: r * ROW + jy, t }); k++;
+      }
+    }
+    h.forEach((o, j) => { o.id = r * 16 + j; });
+    rows.set(r, h);
+    return h;
+  }
+  const hold = id => row(id >> 4)[id & 15];
+  return { seed, row, hold, pathX };
+}
+
+// players: one id per person. A person alone gets two climbers (one for each thumb); otherwise one each.
+export function create(seed, players) {
+  const world = makeWorld(seed), owners = players.length === 1 ? [players[0], players[0]] : players.slice(0, 4);
+  const n = owners.length, start = world.row(0);
+  const s = {
+    seed, world, t: 0, players: players.slice(0, 4), rnd: mulberry(mix(seed, 99)),
+    climbers: owners.map((owner, i) => {
+      const h = start[Math.round(3 - (n - 1) / 2 + i)];
+      return { owner, col: i, x: h.x, y: h.y, vx: 0, vy: 0, hold: h.id, st: 100, reach: false, noGrab: 0, kickCd: 0 };
+    }),
+    tens: [], stormY: -700, stormOn: false, stormK: 2 / Math.max(2, n),
+    broken: new Set(), crumble: new Map(), rocks: [], nextRock: 4, wind: null, nextWind: 8,
+    perks: {}, camp: null, campsDone: 0, best: 0, over: false, ev: [],
+  };
+  derive(s);
+  return s;
+}
+const lvl = (s, k) => s.perks[k] || 0;
+function derive(s) {
+  s.L = ROPE * (1 + .15 * lvl(s, 'rope'));
+  s.stMax = 100 * (1 + .25 * lvl(s, 'chalk'));
+  s.jump = JUMP * (1 + .08 * lvl(s, 'legs'));
+  s.reachR = REACH * (1 + .25 * lvl(s, 'reach'));
+  s.regen = 1 + .4 * lvl(s, 'wind');
+}
+
+// What a player can do. dx, dy is a direction with a length up to 1 (how hard), y upwards.
+export function act(s, i, dx, dy) {
+  const c = s.climbers[i];
+  if (!c || s.over || s.camp || !isFinite(dx) || !isFinite(dy)) return;
+  const len = Math.hypot(dx, dy);
+  if (len < .05) return;
+  if (len > 1) { dx /= len; dy /= len; }
+  if (c.hold >= 0) {
+    c.hold = -1; c.vx = dx * s.jump; c.vy = dy * s.jump; c.noGrab = .12; c.reach = false; s.stormOn = true;
+    s.ev.push({ k: 'jump', i });
+  } else if (c.kickCd <= 0 && c.st >= 15) {
+    c.vx += dx * KICK; c.vy += dy * KICK; c.st -= 15; c.kickCd = .7;
+    s.ev.push({ k: 'kick', i });
+  }
+}
+export function letGo(s, i) {
+  const c = s.climbers[i];
+  if (!c || s.over || s.camp || c.hold < 0) return;
+  c.hold = -1; c.noGrab = .25; c.reach = false; s.stormOn = true;
+}
+export function setReach(s, i, on) { const c = s.climbers[i]; if (c) c.reach = !!on; }
+export function pick(s, player, k) {
+  const camp = s.camp;
+  if (!camp || !(k >= 0 && k < camp.offers.length) || camp.picks[player] != null || !s.players.includes(player)) return;
+  camp.picks[player] = k | 0;
+}
+// A player who leaves is cut from the rope; the others climb on.
+export function removePlayer(s, player) {
+  s.players = s.players.filter(p => p !== player);
+  s.climbers = s.climbers.filter(c => c.owner !== player);
+  if (!s.climbers.length) s.over = true;
+}
+
+function drop(s, c, noGrab) { c.hold = -1; c.noGrab = noGrab; c.vx = 0; c.vy = 0; }
+
+function offers(s) {
+  const pool = Object.keys(PERKS).filter(k => lvl(s, k) < PERKS[k].max), out = [];
+  while (out.length < 3 && pool.length) out.push(pool.splice((s.rnd() * pool.length) | 0, 1)[0]);
+  return out;
+}
+function endCamp(s) {
+  const camp = s.camp;
+  for (const p of s.players) {
+    const k = camp.offers[camp.picks[p]];
+    if (k && lvl(s, k) < PERKS[k].max) s.perks[k] = lvl(s, k) + 1;
+  }
+  derive(s);
+  for (const c of s.climbers) c.st = s.stMax;
+  s.campsDone = camp.k; s.camp = null;
+  s.stormY = Math.min(s.stormY, camp.k * CAMP_ROWS * ROW - 420);
+  s.ev.push({ k: 'go' });
+}
+
+export function step(s, dt = DT) {
+  if (s.over) return;
+  const cs = s.climbers, n = cs.length, world = s.world;
+  if (s.camp) {
+    s.camp.t -= dt;
+    if (s.camp.t <= 0 || s.players.every(p => s.camp.picks[p] != null)) endCamp(s);
+    return;
+  }
+  s.t += dt;
+  const gust = s.wind && s.t >= s.wind.t0 && s.t < s.wind.t0 + s.wind.dur ? s.wind.dir : 0;
+
+  // Move. A climber on a hold stays on it; the rest fall, and the rope is put right afterwards.
+  for (const c of cs) {
+    c.noGrab -= dt; c.kickCd -= dt;
+    c.px = c.x; c.py = c.y;
+    if (c.hold >= 0) continue;
+    c.vy -= G * dt; c.vx += gust * 420 * dt;
+    c.vx *= 1 - .25 * dt; c.vy *= 1 - .08 * dt;
+    c.x += c.vx * dt; c.y += c.vy * dt;
+  }
+  const L = s.L;
+  for (let i = 0; i < n - 1; i++) s.tens[i] = Math.hypot(cs[i + 1].x - cs[i].x, cs[i + 1].y - cs[i].y) > L * .985;
+  s.tens.length = Math.max(0, n - 1);
+  for (let it = 0; it < 10; it++) {
+    for (let i = 0; i < n - 1; i++) {
+      const a = cs[i], b = cs[i + 1], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+      if (d <= L || d === 0) continue;
+      const k = (d - L) / d, fa = a.hold < 0, fb = b.hold < 0;
+      if (fa && fb) { a.x += dx * k * .5; a.y += dy * k * .5; b.x -= dx * k * .5; b.y -= dy * k * .5; }
+      else if (fa) { a.x += dx * k; a.y += dy * k; }
+      else if (fb) { b.x -= dx * k; b.y -= dy * k; }
+    }
+  }
+  for (const c of cs) {
+    if (c.hold >= 0) continue;
+    c.vx = (c.x - c.px) / dt; c.vy = (c.y - c.py) / dt;
+    if (c.x < 14) { c.x = 14; c.vx = Math.abs(c.vx) * .4; }
+    if (c.x > W - 14) { c.x = W - 14; c.vx = -Math.abs(c.vx) * .4; }
+  }
+
+  // Grab: a climber who is reaching takes the nearest hold in reach, if the rope lets them stay there.
+  for (let i = 0; i < n; i++) {
+    const c = cs[i];
+    if (c.hold >= 0 || !c.reach || c.noGrab > 0 || c.y < s.stormY) continue;
+    let best = null, bd = s.reachR;
+    for (let r = Math.floor((c.y - bd - 30) / ROW); r <= Math.ceil((c.y + bd + 30) / ROW); r++) {
+      for (const h of world.row(r)) {
+        const d = Math.hypot(h.x - c.x, h.y - c.y);
+        if (d >= bd || s.broken.has(h.id) || h.y < s.stormY) continue;
+        const ok = j => { const o = cs[j]; return !o || o.hold < 0 || Math.hypot(o.x - h.x, o.y - h.y) <= L + 6; };
+        if (ok(i - 1) && ok(i + 1)) { best = h; bd = d; }
+      }
+    }
+    if (best) {
+      c.hold = best.id; c.x = best.x; c.y = best.y; c.vx = c.vy = 0;
+      if (best.t === T_CRUMBLE && !s.crumble.has(best.id)) s.crumble.set(best.id, lvl(s, 'piton') ? 3.2 : 1.6);
+      s.ev.push({ k: 'grab', i, t: best.t });
+    }
+  }
+
+  // Strength. Holding a partner's weight wears a climber out; hanging on the rope or resting together brings it back.
+  const allOn = cs.every(c => c.hold >= 0);
+  for (let i = 0; i < n; i++) {
+    const c = cs[i];
+    if (c.hold < 0) { c.st = Math.min(s.stMax, c.st + 9 * s.regen * dt); continue; }
+    const t = world.hold(c.hold).t, icy = t === T_ICE && !lvl(s, 'claws');
+    const loaded = (i > 0 && s.tens[i - 1] && cs[i - 1].hold < 0) || (i < n - 1 && s.tens[i] && cs[i + 1].hold < 0);
+    let d;
+    if (t === T_REST) d = 40;
+    else if (loaded) d = icy ? -29 : -13;
+    else if (allOn) d = icy ? -4 : 22 * s.regen;
+    else d = icy ? -8 : -2;
+    c.st = clamp(c.st + d * dt, 0, s.stMax);
+    if (c.st <= 0) { drop(s, c, .9); c.st = 12; s.ev.push({ k: 'slip', i }); }
+  }
+
+  for (const [id, t] of s.crumble) {
+    if (t - dt > 0) { s.crumble.set(id, t - dt); continue; }
+    s.crumble.delete(id); s.broken.add(id);
+    const h = world.hold(id);
+    for (const c of cs) if (c.hold === id) drop(s, c, .25);
+    s.ev.push({ k: 'crumble', x: h.x, y: h.y });
+  }
+
+  let lo = Infinity, hi = -Infinity;
+  for (const c of cs) { lo = Math.min(lo, c.y); hi = Math.max(hi, c.y); }
+  if (lo > s.best) s.best = lo;
+
+  // The storm climbs after the team. Nothing can be held inside it, and the run ends when it has everyone.
+  if (s.stormOn) {
+    let v = Math.min(38, 14 + 2.5 * s.campsDone) * s.stormK * Math.pow(.88, lvl(s, 'layers'));
+    if (lo - s.stormY > 1000) v += (lo - s.stormY - 1000) * .5;
+    s.stormY += v * dt;
+    for (let i = 0; i < n; i++) if (cs[i].hold >= 0 && cs[i].y < s.stormY) { drop(s, cs[i], .5); s.ev.push({ k: 'slip', i }); }
+    if (hi < s.stormY - 30) { s.over = true; s.ev.push({ k: 'over' }); return; }
+  }
+
+  // Falling rocks, from the second stretch of wall on.
+  if (hi > 20 * ROW) {
+    s.nextRock -= dt;
+    if (s.nextRock <= 0) {
+      const d = Math.min(1, hi / (150 * ROW)), c = cs[(s.rnd() * n) | 0];
+      s.rocks.push({ x: clamp(c.x + (s.rnd() - .5) * 160, 20, W - 20), y: hi + 1000, vy: 0, hit: false });
+      s.nextRock = 5 - 2.8 * d + s.rnd() * 2;
+    }
+  }
+  for (const o of s.rocks) {
+    o.vy = Math.max(o.vy - G * .5 * dt, -620); o.y += o.vy * dt;
+    if (o.hit) continue;
+    for (let i = 0; i < n; i++) {
+      const c = cs[i];
+      if (Math.abs(c.x - o.x) > 24 || Math.abs(c.y - o.y) > 24) continue;
+      o.hit = true;
+      if (c.hold < 0) { c.vy -= 250; c.vx += (c.x < o.x ? -1 : 1) * 120; }
+      else if (!lvl(s, 'helmet')) drop(s, c, .6);
+      s.ev.push({ k: 'rock', i, x: o.x, y: o.y, safe: c.hold >= 0 });
+      break;
+    }
+  }
+  if (s.rocks.length) s.rocks = s.rocks.filter(o => o.y > lo - 900);
+
+  // Gusts of wind, higher up. A gust is announced a second before it blows.
+  if (hi > 48 * ROW) {
+    s.nextWind -= dt;
+    if (s.nextWind <= 0) {
+      s.wind = { dir: s.rnd() < .5 ? -1 : 1, t0: s.t + 1, dur: 2.5 };
+      s.nextWind = 8 + s.rnd() * 7;
+      s.ev.push({ k: 'wind' });
+    }
+  }
+
+  // A ledge is a camp: once everyone is on it, the team picks new gear and the storm waits.
+  const k = s.campsDone + 1, r = k * CAMP_ROWS;
+  if (cs.every(c => c.hold >= 0 && c.hold >> 4 === r)) {
+    s.camp = { k, offers: offers(s), picks: {}, t: 25 };
+    s.ev.push({ k: 'camp' });
+  } else if (lo > r * ROW + 350) s.campsDone = k;
+}
+
+// What the other devices need to draw the climb.
+const r1 = v => Math.round(v * 10) / 10;
+export function snapshot(s) {
+  let lo = Infinity;
+  for (const c of s.climbers) lo = Math.min(lo, c.y);
+  const from = (Math.floor(lo / ROW) - 14) * 16;
+  return {
+    t: Math.round(s.t * 1000) / 1000, c: s.climbers.map(c => [r1(c.x), r1(c.y), c.hold, Math.round(c.st), c.reach ? 1 : 0, c.owner, c.col]),
+    tn: s.tens.map(v => v ? 1 : 0), sy: r1(s.stormY), b: [...s.broken].filter(id => id >= from), cr: [...s.crumble].map(([id, t]) => [id, r1(t)]),
+    r: s.rocks.map(o => [r1(o.x), r1(o.y)]), w: s.wind ? [s.wind.dir, s.wind.t0, s.wind.dur] : 0,
+    camp: s.camp && { k: s.camp.k, offers: s.camp.offers, picks: s.camp.picks, t: Math.ceil(s.camp.t) },
+    best: Math.round(s.best), done: s.campsDone, L: s.L, sm: s.stMax, rr: s.reachR, jp: s.jump, perks: s.perks, over: s.over ? 1 : 0,
+  };
+}

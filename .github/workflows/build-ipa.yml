@@ -9,7 +9,9 @@ on:
       - ".github/workflows/mirror-*.yml"
       - ".github/workflows/build-shuo-ipa.yml"
       - "Warcamp/**"
-      - ".github/workflows/warcamp-pages.yml"
+      - "Belay/**"
+      - "Arcade/**"
+      - ".github/workflows/games-pages.yml"
   workflow_dispatch:
 
 permissions:

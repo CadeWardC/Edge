@@ -1,0 +1,62 @@
+# Belay
+
+A climbing game for 1 to 4 players that runs in the browser and installs as an app (PWA). The climbers are tied
+together with rope on a wall that never ends, and a storm climbs after them. The score is how high the team gets.
+
+![Belay on a phone](docs/screenshot.png)
+
+- **Alone** you climb with two climbers, one for each thumb: the left half of the screen moves one, the right half
+  the other.
+- **Together**, 2 to 4 people on their own phones get one climber each on the same rope.
+- **Swipe** to leap from a hold, **hold a thumb down** in the air to catch the next one, **tap** to let go and hang
+  on the rope, and swipe while hanging to kick off the wall and swing.
+- Whoever is holding on catches whoever falls. Holding a partner's weight uses up strength; hanging on the rope, or
+  everyone being on a hold, brings it back.
+- Every 40 m there is a ledge. Get the whole team onto it and each player picks one piece of **gear** for the team
+  (longer rope, chalk, spring legs, helmets and so on) while the storm waits. A run is a new wall every time.
+- Higher up: holds that crumble, icy holds that wear you out, falling rocks and gusts of wind.
+- **Offline**: after the first visit the game is cached and climbing alone needs no connection.
+
+## Play it
+
+It is published with the other games (see [Arcade](../Arcade/README.md)) at `https://<user>.github.io/<repo>/Belay/`.
+Locally, from the repository root:
+
+```sh
+python3 -m http.server 8000 --directory Belay
+# open http://localhost:8000
+```
+
+Multiplayer works like Warcamp's: one player hosts and shares a 4-letter code, and the other phones connect straight
+to the host's (WebRTC through [PeerJS](https://peerjs.com), free public service, no server of ours). The host's phone
+runs the climb, so the host should keep the game on screen. A player who leaves is cut from the rope and the others
+climb on; there is no rejoining a climb yet.
+
+## How it is built
+
+No build step and no dependencies: plain ES modules and a canvas.
+
+| File | What it does |
+| --- | --- |
+| `js/sim.js` | The wall (made row by row from a seed), the rope, strength, the storm, rocks, wind, camps and gear. No DOM, no network. Every number that sets the difficulty is here. |
+| `js/bot.js` | A simple climber, for the picture behind the menu and for the tests. |
+| `js/render.js` | Drawing. |
+| `js/net.js` | Room codes and connections (the same as Warcamp's). |
+| `js/main.js` | Menus, touch controls, the game loop, and sending the climb to the other phones 30 times a second. |
+| `sw.js`, `manifest.webmanifest` | Offline cache and install. Add new files to the list in `sw.js`. |
+
+## Tests
+
+```sh
+node Belay/test/sim.test.mjs
+```
+
+Climbs without a browser: every row of the wall can be reached from the one below, teams of 1 to 4 computer climbers
+get past the second camp, the same seed gives the same climb, the storm ends a run, and bad input from the network
+is ignored. Adding `?net=local` to the URL connects tabs of one browser to each other without the internet,
+`?bot` lets the computer climb for you (`?bot=climb` leaves the gear to you) and `?seed=7` picks the wall; all three are for testing.
+
+The difficulty has only been tuned against the computer climber and short test sessions. The numbers to change after
+playing it for real are the storm's speed (`step` in `js/sim.js`) and the strength drains beside it.
+
+`lib/peerjs.min.js` is PeerJS 1.5.4 (MIT licence).
