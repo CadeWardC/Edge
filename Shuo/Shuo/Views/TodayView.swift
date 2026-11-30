@@ -128,7 +128,7 @@ struct TodayView: View {
                     .frame(maxWidth: .infinity)
                 }
             }
-            Text("\(study.cards.count) phrases learned · \(study.finished.count) lessons done")
+            Text("\(study.cards.count) \(study.cards.count == 1 ? "phrase" : "phrases") learned · \(study.finished.count) \(study.finished.count == 1 ? "lesson" : "lessons") done")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
         }
@@ -159,7 +159,7 @@ private struct PlanRow: View {
                 .frame(width: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).foregroundStyle(Color.primary)
-                Text(detail).font(.caption).foregroundStyle(.secondary)
+                Text(detail).font(.caption).foregroundStyle(Color.secondary)
             }
             Spacer(minLength: 0)
             if chevron {

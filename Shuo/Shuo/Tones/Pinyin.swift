@@ -135,6 +135,8 @@ enum Pinyin {
                 run.append(c)
             } else {
                 flush()
+                // an opening quote stands apart from what came before it: shuō: "duì bu qǐ"
+                if c == "“", let last = out.last, !last.isWhitespace { out += " " }
                 if let p = punctuation[c] { out += p } else { out.append(c) }
             }
         }
