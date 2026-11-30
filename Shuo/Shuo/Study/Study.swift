@@ -86,14 +86,6 @@ final class Study: ObservableObject {
         }
     }
 
-    // TEMPORARY (screenshots in the simulator)
-    func debugSet(_ list: [Card], finished id: String) {
-        for c in list { cards[c.zh] = c }
-        finished.insert(id)
-        days[Self.dayKey()] = ["review": 3, "lesson": 1, "tones": 10, "talk": 2]
-        if let y = Calendar.current.date(byAdding: .day, value: -1, to: Date()) { days[Self.dayKey(y)] = ["review": 5] }
-    }
-
     // MARK: Review deck
 
     func has(_ zh: String) -> Bool { cards[zh] != nil }

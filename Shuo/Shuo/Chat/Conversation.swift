@@ -103,21 +103,6 @@ final class Conversation: ObservableObject {
     private var work: Task<Void, Never>?
     private let stopFlag = AtomicFlag()
 
-    // TEMPORARY (screenshots in the simulator)
-    func debugSeed() {
-        guard turns.isEmpty else { return }
-        var mine = Turn(role: .learner, text: "我昨天去商店", pinyin: Pinyin.romanize("我昨天去商店"))
-        mine.tones = Pinyin.spokenSyllables(in: mine.text).enumerated().map { i, s in
-            ToneCheck(id: i, syllable: s, verdict: i == 2 ? .wrong(heard: 2) : .good)
-        }
-        mine.correction = Correction(better: "我昨天去了商店", pinyin: Pinyin.romanize("我昨天去了商店"),
-                                     english: "I went to the shop yesterday",
-                                     note: "A finished action in the past needs 了 after the verb.")
-        var theirs = Turn(role: .partner, text: "你买了什么？", pinyin: Pinyin.romanize("你买了什么？"))
-        theirs.english = "What did you buy?"
-        turns = [mine, theirs]
-    }
-
     // MARK: Controls
 
     /// The mic button: start listening, send what was said, or interrupt the reply and listen.

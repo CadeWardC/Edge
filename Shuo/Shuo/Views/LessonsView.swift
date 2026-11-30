@@ -91,7 +91,6 @@ struct LessonLink: View {
 /// One lesson: meet each phrase (hear it, say it), then a short listening quiz. Finishing puts the phrases in review.
 struct LessonView: View {
     let lesson: Lesson
-    var debugStep = 0   // TEMPORARY (screenshots in the simulator)
     @EnvironmentObject private var study: Study
     @EnvironmentObject private var coach: Coach
     @Environment(\.dismiss) private var dismiss
@@ -139,16 +138,7 @@ struct LessonView: View {
         .navigationTitle(lesson.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar(.hidden, for: .tabBar)
-        .onAppear {
-            if quiz.isEmpty { quiz = Self.makeQuiz(lesson) }
-            if debugStep > 0 {
-                step = debugStep
-                if UserDefaults.standard.bool(forKey: "debugAttempt"), lesson.items.indices.contains(step - 1) {
-                    coach.debugAttempt(lesson.items[step - 1].zh)
-                }
-                if step > phraseCount, step < lastStep { picked = 1 }
-            }
-        }
+        .onAppear { if quiz.isEmpty { quiz = Self.makeQuiz(lesson) } }
         .onDisappear { coach.stop() }
     }
 

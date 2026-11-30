@@ -82,7 +82,6 @@ private struct StoryLink: View {
 
 struct StoryView: View {
     let story: Story
-    var debugShowText = false   // TEMPORARY (screenshots in the simulator)
     @EnvironmentObject private var study: Study
     @EnvironmentObject private var coach: Coach
     @State private var showText = false
@@ -159,7 +158,6 @@ struct StoryView: View {
         .toolbar(.hidden, for: .tabBar)
         .onAppear {
             if orders.isEmpty { orders = story.questions.map { Array($0.options.indices).shuffled() } }
-            if debugShowText { showText = true; picked = [0: 0, 1: 1] }
             addedToReview = story.lines.allSatisfy { study.has($0.zh) }
         }
         .onDisappear { stopReading() }

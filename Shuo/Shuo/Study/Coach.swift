@@ -47,9 +47,6 @@ final class Coach: ObservableObject {
     private var speechRate: Double { UserDefaults.standard.object(forKey: "speechRate") as? Double ?? 1 }
     private var voiceID: Int { UserDefaults.standard.object(forKey: "kokoroVoice") as? Int ?? 3 }
 
-    // TEMPORARY (screenshots in the simulator)
-    func debugSet(_ a: Attempt) { attempt = a }
-
     // MARK: Speaking
 
     /// Says Chinese aloud and returns once it has finished. False if something else interrupted it.

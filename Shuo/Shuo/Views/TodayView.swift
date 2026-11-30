@@ -5,27 +5,9 @@ struct RootView: View {
     enum Tab: Hashable { case today, lessons, review, talk }
 
     @EnvironmentObject private var study: Study
-    @State private var tab: Tab = RootView.debugStartTab
-
-    // TEMPORARY (screenshots in the simulator): removed again before this branch is finished
-    static var debugStartTab: Tab {
-        switch UserDefaults.standard.string(forKey: "startTab") {
-        case "lessons": return .lessons
-        case "review": return .review
-        case "talk": return .talk
-        default: return .today
-        }
-    }
+    @State private var tab: Tab = .today
 
     var body: some View {
-        if let screen = UserDefaults.standard.string(forKey: "debugScreen") {
-            DebugScreen(name: screen)
-        } else {
-            tabs.onAppear { DebugScreen.seedIfAsked() }
-        }
-    }
-
-    private var tabs: some View {
         TabView(selection: $tab) {
             TodayView(tab: $tab)
                 .tabItem { Label("Today", systemImage: "sun.max") }
