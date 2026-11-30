@@ -1,13 +1,16 @@
-name: Publish Warcamp (GitHub Pages)
+name: Publish the games (GitHub Pages)
 
-# The browser game in Warcamp/. Needs Settings > Pages > Source: "GitHub Actions" to be switched on once.
+# The browser games: the menu in Arcade/ at the top of the site, and each game in its own folder below it
+# (/Warcamp/, /Belay/). Needs Settings > Pages > Source: "GitHub Actions" to be switched on once.
 
 on:
   push:
     branches: ["main"]
     paths:
+      - "Arcade/**"
       - "Warcamp/**"
-      - ".github/workflows/warcamp-pages.yml"
+      - "Belay/**"
+      - ".github/workflows/games-pages.yml"
   workflow_dispatch:
 
 permissions:
@@ -17,7 +20,7 @@ permissions:
   id-token: write
 
 concurrency:
-  group: warcamp-pages
+  group: games-pages
   cancel-in-progress: true
 
 jobs:
@@ -31,18 +34,21 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Play whole games headless
+      - name: "Warcamp: play whole games headless"
         run: node Warcamp/test/sim.test.mjs
-      - name: Every file the game loads is in the repository
-        run: node Warcamp/test/assets.test.mjs
-      - name: Give this release its own file addresses, so phones never mix it with an older one
-        run: Warcamp/tools/stamp.sh Warcamp "${GITHUB_SHA::10}"
-      - name: Leave tests and docs out of the site
-        run: rm -rf Warcamp/test Warcamp/tools Warcamp/docs Warcamp/PLAN.md Warcamp/README.md
+      - name: "Belay: climb the wall headless"
+        run: node Belay/test/sim.test.mjs
+      - name: Every file the games and the menu load is in the repository
+        run: |
+          node Warcamp/test/assets.test.mjs
+          node Belay/test/assets.test.mjs
+          node Arcade/test/site.test.mjs
+      - name: Put the site together, each release with its own file addresses, so phones never mix it with an older one
+        run: Arcade/tools/build.sh _site "${GITHUB_SHA::10}"
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: Warcamp
+          path: _site
 
   deploy:
     needs: build

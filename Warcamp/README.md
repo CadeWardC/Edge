@@ -36,10 +36,15 @@ python3 -m http.server 8000 --directory Warcamp
 # open http://localhost:8000
 ```
 
-On a phone it has to be served over HTTPS. `.github/workflows/warcamp-pages.yml` publishes this folder with
-GitHub Pages whenever `Warcamp/` changes on `main`. To switch it on: repository Settings › Pages › Source:
-**GitHub Actions**. The game is then at `https://<user>.github.io/<repo>/`, and "Add to Home Screen" (iPhone:
-Share menu; Android: the Install button in the menu) makes it an app.
+On a phone it has to be served over HTTPS. `.github/workflows/games-pages.yml` publishes the site with GitHub
+Pages whenever a game changes on `main`: the menu of games ([Arcade](../Arcade/README.md)) at the top and Warcamp
+at `https://<user>.github.io/<repo>/Warcamp/`. To switch it on: repository Settings › Pages › Source:
+**GitHub Actions**. "Add to Home Screen" (iPhone: Share menu; Android: the Install button in the menu) makes it an
+app.
+
+Warcamp used to be at the top of the site. Anyone who installed it from there now opens the menu of games first
+and taps Warcamp; saved games and settings are kept. To open straight into Warcamp again, remove it from the Home
+Screen and add it again from the new address.
 
 ## iPhone and iPad
 
@@ -102,7 +107,7 @@ No build step and no dependencies to install: plain ES modules and a canvas.
 | `js/net.js` | Room codes and connections. |
 | `js/main.js` | Menus, lobby, controls, game loop. |
 | `sw.js`, `manifest.webmanifest` | Offline cache and install. Add new files to the list in `sw.js`. |
-| `tools/stamp.sh` | Run by the publish workflow: gives each release its own file addresses (`main.js?v=…`), so a browser never mixes two releases. |
+| `../Arcade/tools/stamp.sh` | Run by the publish workflow: gives each release its own file addresses (`main.js?v=…`), so a browser never mixes two releases. |
 
 The host steps the simulation ten times a second and sends every screen a snapshot. Other players send only
 their orders. The host draws from the same snapshots, so single player and multiplayer run the same code.

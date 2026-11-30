@@ -1,6 +1,6 @@
 // Offline support. Each release is downloaded whole into its own cache, and its scripts and styles have
 // addresses that carry the release's version (file.js?v=VERSION), so the page never runs a mix of old and new.
-// tools/stamp.sh sets VERSION and the addresses when the site is published.
+// Arcade/tools/stamp.sh sets VERSION and the addresses when the site is published.
 const VERSION = 'dev';
 const CACHE = 'warcamp-' + VERSION;
 const V = VERSION === 'dev' ? '' : '?v=' + VERSION;
@@ -13,8 +13,9 @@ self.addEventListener('install', e => {
   // cache: 'reload' goes to the server, never to a copy the browser kept from an earlier release.
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
+// The games on this site share one cache store, so only Warcamp's older caches are cleared.
 self.addEventListener('activate', e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('warcamp-') && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
