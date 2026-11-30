@@ -3,6 +3,7 @@ import SwiftUI
 /// Spaced review of every phrase learned: each comes back just before it would be forgotten.
 /// Cards alternate between hearing the Chinese (what does it mean?) and seeing the English (say it in Chinese).
 struct ReviewView: View {
+    var debugStart = false   // TEMPORARY (screenshots in the simulator)
     @EnvironmentObject private var study: Study
     @EnvironmentObject private var coach: Coach
     @State private var queue: [Card] = []
@@ -32,6 +33,13 @@ struct ReviewView: View {
             }
         }
         .onDisappear { if !queue.isEmpty { coach.stop() } }
+        .onAppear {
+            if debugStart, queue.isEmpty {
+                DebugScreen.seedIfAsked()
+                start()
+                revealed = UserDefaults.standard.bool(forKey: "debugReveal")
+            }
+        }
     }
 
     // MARK: Before and after a session

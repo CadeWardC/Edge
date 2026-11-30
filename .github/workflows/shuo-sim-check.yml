@@ -1,0 +1,82 @@
+name: TEMPORARY Shuō simulator screenshots
+
+# Builds Shuō for the simulator, opens each new screen and prints small screenshots into the log.
+# Only for checking this branch; removed before the branch is finished.
+
+on:
+  push:
+    branches: ["claude/practical-ritchie-bot80y"]
+    paths:
+      - ".github/workflows/shuo-sim-check.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  screens:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Cache sherpa-onnx
+        uses: actions/cache@v4
+        with:
+          path: vendor
+          key: sherpa-ios-${{ hashFiles('scripts/fetch-sherpa-ios.sh') }}
+      - run: ./scripts/fetch-sherpa-ios.sh
+      - run: |
+          brew install xcodegen
+          cd Shuo && xcodegen generate
+      - name: Build for the simulator
+        run: |
+          mkdir -p build
+          xcodebuild -project Shuo/Shuo.xcodeproj -scheme Shuo -configuration Debug -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' -derivedDataPath build/sim \
+            CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=YES ARCHS=arm64 \
+            build > build/sim.log 2>&1 || { grep -E "error:|Undefined symbol|ld: " build/sim.log | sort -u | head -60; tail -30 build/sim.log; exit 1; }
+      - name: Screenshots
+        run: |
+          APP=build/sim/Build/Products/Debug-iphonesimulator/Shuo.app
+          xcrun simctl list devices available | grep -i iphone | head -20
+          UDID=$(xcrun simctl list devices available | grep -E "iPhone 1[5-9]( Pro)? \(" | head -1 | grep -oE "[0-9A-F-]{36}")
+          echo "simulator $UDID"
+          xcrun simctl boot "$UDID"
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl install "$UDID" "$APP"
+          mkdir -p shots
+          shot() {
+            name=$1; shift
+            xcrun simctl terminate "$UDID" com.cadewardc.shuo 2>/dev/null || true
+            xcrun simctl launch "$UDID" com.cadewardc.shuo "$@" > /dev/null
+            sleep "${WAIT:-6}"
+            xcrun simctl io "$UDID" screenshot "shots/$name.png" > /dev/null 2>&1
+            sips -Z 900 -s format jpeg -s formatOptions 45 "shots/$name.png" --out "shots/$name.jpg" > /dev/null
+            echo "=====BEGIN $name"
+            base64 -i "shots/$name.jpg" | fold -w 120
+            echo "=====END $name"
+          }
+          WAIT=15 shot today-empty
+          shot today -debugSeed 1
+          shot lessons -startTab lessons
+          shot review-empty -startTab review
+          shot review-due -startTab review -debugSeed 1
+          shot review-hear -debugScreen review -debugSeed 1
+          shot review-answer -debugScreen review -debugSeed 1 -debugReveal 1
+          shot review-say -debugScreen review -debugSeed 2
+          shot talk -startTab talk -debugSeed 1
+          shot lesson-intro -debugScreen lesson
+          shot lesson-phrase -debugScreen lesson -debugStep 3 -debugAttempt 1
+          shot lesson-quiz -debugScreen lesson -debugStep 9
+          shot lesson-done -debugScreen lesson -debugStep 13
+          shot tones -debugScreen tones
+          shot stories -debugScreen stories
+          shot story -debugScreen story
+          shot story-text -debugScreen story -debugStep 1
+          shot deck -debugScreen deck -debugSeed 1
+          xcrun simctl ui "$UDID" appearance dark
+          shot dark-today -debugSeed 1
+          shot dark-lesson -debugScreen lesson -debugStep 3 -debugAttempt 1
+          echo "crash logs:"; ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i shuo || echo none
