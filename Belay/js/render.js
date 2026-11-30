@@ -1,6 +1,6 @@
 // Drawing. It draws a "view": the simulation itself on the device that runs it, or the same shape rebuilt
 // from snapshots on the others.
-import { W, ROW, CAMP_ROWS, G, T_CRUMBLE, T_ICE, T_REST, mulberry, mix } from './sim.js';
+import { W, ROW, CAMP_ROWS, G, T_CRUMBLE, T_ICE, T_SPRING, T_MOVE, SPRING, FLOW_MAX, holdX, mulberry, mix } from './sim.js';
 
 export const COLORS = ['#ff8a3d', '#3ec5ff', '#b9e34b', '#ff7ab8'];
 const INK = '#1a1420';
@@ -44,6 +44,8 @@ const parts = [];
 export function burst(x, y, color, n = 8, speed = 160) {
   for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, v = speed * (.3 + Math.random() * .7); parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v + 60, life: .5 + Math.random() * .3, color, r: 2 + Math.random() * 3 }); }
 }
+const pops = [];
+export function pop(x, y, text, color = '#fff') { pops.push({ x, y, text, color, life: .9 }); }
 const snow = Array.from({ length: 70 }, () => ({ x: Math.random(), y: Math.random(), v: .15 + Math.random() * .3, s: 1 + Math.random() * 2 }));
 
 export const cam = { y: 120, sc: 1, ox: 0, w: 0, h: 0 };
@@ -102,12 +104,23 @@ export function draw(ctx, v, world, ui) {
       if (r) ctx.fillText(`CAMP ${r / CAMP_ROWS}  ·  ${r * ROW / 40} m`, sx(W / 2), y - 12 * sc);
       continue;
     }
+    if (hs.gem && !v.taken.has(r)) {
+      const x = sx(hs.gem.x), y = sy(hs.gem.y) + Math.sin(v.t * 3 + r) * 3 * sc, R = 10 * sc, wd = R * (.55 + .45 * Math.abs(Math.cos(v.t * 2.2 + r)));
+      ctx.fillStyle = 'rgba(255,214,102,.22)'; ctx.beginPath(); ctx.arc(x, y, R * 2, 0, 6.283); ctx.fill();
+      ctx.fillStyle = '#ffd166'; ctx.strokeStyle = INK; ctx.lineWidth = Math.max(1.2, 2 * sc);
+      ctx.beginPath(); ctx.moveTo(x, y - R * 1.25); ctx.lineTo(x + wd, y); ctx.lineTo(x, y + R * 1.25); ctx.lineTo(x - wd, y); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.beginPath(); ctx.moveTo(x, y - R * 1.25); ctx.lineTo(x + wd * .45, y - R * .2); ctx.lineTo(x - wd * .3, y - R * .1); ctx.closePath(); ctx.fill();
+    }
     for (const o of hs) {
       if (v.broken.has(o.id)) continue;
-      const x = sx(o.x), y = sy(o.y), R = 13 * sc, left = v.crumble.get(o.id);
+      const x = sx(holdX(o, v.t)), y = sy(o.y), R = 13 * sc, left = v.crumble.get(o.id);
+      if (o.t === T_MOVE) {
+        ctx.strokeStyle = 'rgba(0,0,0,.28)'; ctx.lineWidth = Math.max(2, 5 * sc); ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(sx(o.x - o.a), y); ctx.lineTo(sx(o.x + o.a), y); ctx.stroke();
+      }
       const shake = left != null ? Math.sin(v.t * 60 + o.id) * 2 * sc : 0;
       ctx.fillStyle = 'rgba(0,0,0,.3)'; ctx.beginPath(); ctx.ellipse(x + 2 * sc, y + 5 * sc, R * 1.15, R * .8, 0, 0, 6.283); ctx.fill();
-      ctx.fillStyle = o.t === T_ICE ? '#6fdcff' : o.t === T_CRUMBLE ? rgb(mixc(z.hold, [196, 112, 82], .55)) : rgb(z.hold);
+      ctx.fillStyle = o.t === T_ICE ? '#6fdcff' : o.t === T_SPRING ? '#8be36b' : o.t === T_MOVE ? '#d9b8ff' : o.t === T_CRUMBLE ? rgb(mixc(z.hold, [196, 112, 82], .55)) : rgb(z.hold);
       ctx.strokeStyle = INK; ctx.lineWidth = Math.max(1.2, 2 * sc);
       ctx.beginPath();
       // Ice is a hard-edged shard, so it reads as different from rock by shape as well as colour.
@@ -115,6 +128,14 @@ export function draw(ctx, v, world, ui) {
       else ctx.ellipse(x + shake, y, R * 1.15, R * .82, ((o.id * 37) % 60 - 30) / 100, 0, 6.283);
       ctx.fill(); ctx.stroke();
       ctx.fillStyle = 'rgba(255,255,255,.45)'; ctx.beginPath(); ctx.ellipse(x + shake - R * .3, y - R * .28, R * .42, R * .2, -.3, 0, 6.283); ctx.fill();
+      if (o.t === T_SPRING) {
+        ctx.strokeStyle = INK; ctx.lineWidth = Math.max(1.2, 2 * sc);
+        ctx.beginPath(); ctx.moveTo(x - R * .5, y + R * .15); ctx.lineTo(x, y - R * .4); ctx.lineTo(x + R * .5, y + R * .15); ctx.stroke();
+      }
+      if (o.t === T_MOVE) {
+        ctx.fillStyle = INK;
+        for (const d of [-1, 1]) { ctx.beginPath(); ctx.moveTo(x + d * R * .75, y); ctx.lineTo(x + d * R * .3, y - R * .35); ctx.lineTo(x + d * R * .3, y + R * .35); ctx.closePath(); ctx.fill(); }
+      }
       if (o.t === T_CRUMBLE) {
         ctx.strokeStyle = 'rgba(40,16,10,.8)'; ctx.lineWidth = Math.max(1, 1.5 * sc);
         ctx.beginPath(); ctx.moveTo(x + shake - R * .6, y - R * .2); ctx.lineTo(x + shake - R * .1, y + R * .1); ctx.lineTo(x + shake + R * .1, y - R * .3); ctx.lineTo(x + shake + R * .6, y + R * .25); ctx.stroke();
@@ -164,6 +185,12 @@ export function draw(ctx, v, world, ui) {
       ctx.strokeStyle = low ? '#fff' : f > .6 ? '#8be36b' : f > .3 ? '#ffd166' : '#ff5d5d'; ctx.lineWidth = Math.max(2, 3.2 * sc);
       ctx.beginPath(); ctx.arc(x, y, R + 7 * sc, -Math.PI / 2, -Math.PI / 2 + 6.283 * f); ctx.stroke();
     }
+    // flow: one spark for each clean catch in a row
+    for (let k = 0; k < (c.flow || 0); k++) {
+      const a = -Math.PI / 2 + (k - (c.flow - 1) / 2) * .42, fr = R + 15 * sc;
+      ctx.fillStyle = c.flow >= FLOW_MAX ? '#fff' : '#ffd166'; ctx.strokeStyle = INK; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(x + Math.cos(a) * fr, y + Math.sin(a) * fr, Math.max(2, 3 * sc), 0, 6.283); ctx.fill(); ctx.stroke();
+    }
     if (ui.mine.length === 2 && ui.mine.includes(i) && v.t < 6) {
       ctx.fillStyle = '#fff'; ctx.font = `800 ${Math.round(11 * sc + 5)}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
       ctx.fillText(ui.mine[0] === i ? 'LEFT' : 'RIGHT', x, y - R - 22 * sc);
@@ -174,7 +201,7 @@ export function draw(ctx, v, world, ui) {
   for (const a of ui.aims) {
     const c = cs[a.i];
     if (!c || a.power <= 0) continue;
-    const speed = (a.air ? 330 : v.jump) * a.power, vx = a.dx * speed, vy = a.dy * speed;
+    const speed = (a.air ? 330 : v.jump * (1 + .03 * (c.flow || 0)) * (c.hold >= 0 && world.hold(c.hold).t === T_SPRING ? SPRING : 1)) * a.power, vx = a.dx * speed, vy = a.dy * speed;
     ctx.fillStyle = '#fff';
     for (let k = 1; k <= 9; k++) {
       const t = k * .055, px = c.x + vx * t, py = c.y + vy * t - (a.air ? 0 : G * t * t / 2);
@@ -202,6 +229,15 @@ export function draw(ctx, v, world, ui) {
     p.vy -= 900 * dt; p.x += p.vx * dt; p.y += p.vy * dt;
     ctx.globalAlpha = Math.min(1, p.life * 3); ctx.fillStyle = p.color;
     ctx.beginPath(); ctx.arc(sx(p.x), sy(p.y), p.r * sc, 0, 6.283); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  for (let i = pops.length - 1; i >= 0; i--) {
+    const p = pops[i];
+    p.life -= dt; if (p.life <= 0) { pops.splice(i, 1); continue; }
+    p.y += 50 * dt;
+    ctx.globalAlpha = Math.min(1, p.life * 2.5); ctx.font = `800 ${Math.round(13 * sc + 6)}px system-ui, sans-serif`;
+    ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.strokeText(p.text, sx(p.x), sy(p.y)); ctx.fillStyle = p.color; ctx.fillText(p.text, sx(p.x), sy(p.y));
   }
   ctx.globalAlpha = 1;
 

@@ -8,13 +8,19 @@ together with rope on a wall that never ends, and a storm climbs after them. The
 - **Alone** you climb with two climbers, one for each thumb: the left half of the screen moves one, the right half
   the other.
 - **Together**, 2 to 4 people on their own phones get one climber each on the same rope.
-- **Swipe** to leap from a hold, **hold a thumb down** in the air to catch the next one, **tap** to let go and hang
+- **Swipe** to leap from a hold, **press a thumb down** in the air to catch the next one, **tap** to let go and hang
   on the rope, and swipe while hanging to kick off the wall and swing.
+- **Clean catches** are the skill of it: press just before the hold (within a fifth of a second), not long before.
+  A clean catch gives strength back and adds a spark of **flow**; each spark, up to five, makes that climber's jumps
+  harder. A late catch costs strength and puts the flow out, and a press that catches nothing spoils the next.
 - Whoever is holding on catches whoever falls. Holding a partner's weight uses up strength; hanging on the rope, or
   everyone being on a hold, brings it back.
-- Every 40 m there is a ledge. Get the whole team onto it and each player picks one piece of **gear** for the team
-  (longer rope, chalk, spring legs, helmets and so on) while the storm waits. A run is a new wall every time.
-- Higher up: holds that crumble, icy holds that wear you out, falling rocks and gusts of wind.
+- **Gems** sit away from the easy line of holds. Every 40 m there is a ledge: get the whole team onto it and the
+  storm waits while each player picks one piece of **gear** for nothing (longer rope, chalk, spring legs, helmets
+  and so on) and the team's gems buy more. A run is a new wall every time.
+- Holds: cracked ones crumble, icy shards wear you out, green **springs** launch a jump a third harder, and purple
+  ones **slide** from side to side with whoever is on them. Higher up there are falling rocks and gusts of wind.
+- **Today's wall** is one wall for everybody, new each day, with a best of its own.
 - **Offline**: after the first visit the game is cached and climbing alone needs no connection.
 
 ## Play it
@@ -52,8 +58,8 @@ node Belay/test/sim.test.mjs
 ```
 
 Climbs without a browser: every row of the wall can be reached from the one below, teams of 1 to 4 computer climbers
-get past the second camp, the same seed gives the same climb, the storm ends a run, and bad input from the network
-is ignored. Adding `?net=local` to the URL connects tabs of one browser to each other without the internet,
+get past the second camp, the same seed gives the same climb, the storm ends a run, clean and late catches, gems and
+the camp shop work as described, and bad input from the network is ignored. Adding `?net=local` to the URL connects tabs of one browser to each other without the internet,
 `?bot` lets the computer climb for you (`?bot=climb` leaves the gear to you) and `?seed=7` picks the wall; all three are for testing.
 
 The difficulty has only been tuned against the computer climber and short test sessions. The numbers to change after

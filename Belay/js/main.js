@@ -1,7 +1,7 @@
 // Menus, controls, the game loop, and who runs the climb: this device (alone or as host) or another one.
 import * as S from './sim.js';
 import { makeBot, botStep } from './bot.js';
-import { draw, fit, burst, COLORS } from './render.js';
+import { draw, fit, burst, pop, COLORS } from './render.js';
 import { hostRoom, joinRoom, makeCode } from './net.js';
 
 const $ = id => document.getElementById(id);
@@ -17,7 +17,10 @@ let mode = 'menu';            // menu (bots climb behind it) | solo | host | cli
 let sim = null, view = null, world = null, bot = makeBot();
 let me = 0, paused = false, acc = 0, tick = 0, last = performance.now();
 let room = null, conn = null, code = '', nextId = 1, lobby = [], evBuf = [], snaps = [];
-let shownCamp = 0, overShown = false, perksShown = '', bestM = +store.get('best', 0) || 0;
+let shownCamp = 0, overShown = false, perksShown = '', bestM = +store.get('best', 0) || 0, daily = false;
+// The daily climb is one wall for everybody, new each day, with a best of its own.
+const today = () => { const d = new Date(); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); };
+const bestKey = () => daily ? 'daily-' + today() : 'best';
 const aims = new Map();
 
 // ---------- screens ----------
@@ -49,9 +52,14 @@ function beep(f, dur = .08, type = 'triangle', vol = .12, slide = 0) {
 }
 function fx(e) {
   const c = view && view.climbers[e.i];
-  if (e.k === 'jump') beep(300, .12, 'triangle', .1, 260);
+  if (e.k === 'jump') beep(e.spring ? 420 : 300, e.spring ? .2 : .12, 'triangle', .1, e.spring ? 600 : 260);
   else if (e.k === 'kick') beep(220, .08, 'square', .05, 120);
-  else if (e.k === 'grab') { if (c) burst(c.x, c.y, 'rgba(255,240,210,.9)', 6, 120); beep(e.t === S.T_ICE ? 900 : 520, .05, 'square', .06); }
+  else if (e.k === 'grab') {
+    if (c) { burst(c.x, c.y, e.clean ? '#ffd166' : 'rgba(255,240,210,.9)', e.clean ? 10 : 5, e.clean ? 170 : 110); if (e.clean) pop(c.x, c.y + 44, e.flow >= S.FLOW_MAX ? 'FLOW!' : e.flow > 1 ? 'CLEAN ×' + e.flow : 'CLEAN', '#ffd166'); }
+    if (e.clean) beep(520 + e.flow * 90, .09, 'triangle', .1, 120); else beep(e.t === S.T_ICE ? 900 : 380, .05, 'square', .05);
+  }
+  else if (e.k === 'gem') { burst(e.x, e.y, '#ffd166', 10, 160); pop(e.x, e.y + 20, '+1', '#ffd166'); beep(880, .07, 'sine', .1); setTimeout(() => beep(1320, .1, 'sine', .1), 70); }
+  else if (e.k === 'gear') beep(660, .12, 'triangle', .09, 300);
   else if (e.k === 'slip') beep(260, .3, 'sawtooth', .08, -200);
   else if (e.k === 'crumble') { burst(e.x, e.y, '#b9795a', 14, 220); beep(120, .2, 'sawtooth', .1, -60); }
   else if (e.k === 'rock') { burst(e.x, e.y, '#5a5260', 12, 240); beep(90, .25, 'square', .12, -40); }
@@ -66,9 +74,13 @@ function attract() {
   sim = S.create((Math.random() * 2 ** 31) | 0, [0, 1, 2]); world = sim.world; view = sim; bot = makeBot();
   setMode('menu');
 }
-function startSolo() { sim = S.create(newSeed(), [0]); world = sim.world; view = sim; me = 0; bot = makeBot(); setMode('solo'); }
+function startSolo(isDaily) {
+  daily = isDaily === true; bestM = +store.get(bestKey(), 0) || 0;
+  sim = S.create(daily ? today() : newSeed(), [0]); world = sim.world; view = sim; me = 0; bot = makeBot(); setMode('solo');
+}
 function startHosted() {
   const seed = newSeed();
+  daily = false; bestM = +store.get('best', 0) || 0;
   sim = S.create(seed, lobby.map(p => p.id)); world = sim.world; view = sim; me = 0; evBuf = []; tick = 0;
   for (const p of lobby) if (p.conn) p.conn.send({ k: 'start', seed, you: p.id });
   setMode('host');
@@ -112,6 +124,7 @@ function fromPlayer(p, m) {
   else if (m.k === 'go' && own) S.letGo(sim, i);
   else if (m.k === 'reach' && own) S.setReach(sim, i, m.on);
   else if (m.k === 'pick') S.pick(sim, p.id, i);
+  else if (m.k === 'ready') S.ready(sim, p.id);
 }
 function sendLobby() {
   const players = lobby.map(({ id, name }) => ({ id, name }));
@@ -142,7 +155,7 @@ async function join() {
     if (!m || typeof m !== 'object' || conn !== c) return;
     if (m.k === 'lobby') { me = m.you; if (mode === 'menu') { drawLobby(m.players, me, false); show('lobby'); } }
     else if (m.k === 'no') { conn = null; c.close(); show('menu'); $('mMsg').textContent = m.why; }
-    else if (m.k === 'start') { world = S.makeWorld(m.seed); me = m.you; snaps = []; view = null; setMode('client'); }
+    else if (m.k === 'start') { daily = false; bestM = +store.get('best', 0) || 0; world = S.makeWorld(m.seed); me = m.you; snaps = []; view = null; setMode('client'); }
     else if (m.k === 's' && mode === 'client') {
       snaps.push({ at: performance.now(), d: m });
       if (snaps.length > 12) snaps.shift();
@@ -153,10 +166,11 @@ async function join() {
   c.send({ k: 'name', name: myName() });
 }
 // Broken holds stay broken, so they are remembered from every snapshot; events play as they arrive.
-const brokenSeen = new Set();
+const brokenSeen = new Set(), takenSeen = new Set();
 function seen(d) {
-  if (!snaps[1]) brokenSeen.clear();
+  if (!snaps[1]) { brokenSeen.clear(); takenSeen.clear(); }
   for (const id of d.b) brokenSeen.add(id);
+  for (const r of d.gt || []) takenSeen.add(r);
   if (view) for (const e of d.ev || []) fx(e);
 }
 // The other devices draw a moment behind the host and glide between the two snapshots around that moment.
@@ -168,10 +182,10 @@ function clientView(now) {
   const a = snaps[k], b = snaps[k + 1] || a, f = a === b ? 1 : clamp((rt - a.at) / (b.at - a.at), 0, 1), d = b.d, lerp = (p, q) => p + (q - p) * f;
   return {
     t: lerp(a.d.t, d.t), stormY: lerp(a.d.sy, d.sy), broken: brokenSeen, crumble: new Map(d.cr),
-    climbers: d.c.map(c => { const p = a.d.c.find(o => o[6] === c[6]) || c; return { x: lerp(p[0], c[0]), y: lerp(p[1], c[1]), hold: f < 1 ? p[2] : c[2], st: c[3], reach: !!c[4], owner: c[5], col: c[6] }; }),
+    climbers: d.c.map(c => { const p = a.d.c.find(o => o[6] === c[6]) || c; return { x: lerp(p[0], c[0]), y: lerp(p[1], c[1]), hold: f < 1 ? p[2] : c[2], st: c[3], reach: !!c[4], owner: c[5], col: c[6], flow: c[7] || 0 }; }),
     rocks: d.r.map((o, i) => { const p = a.d.r.length === d.r.length ? a.d.r[i] : o; return { x: lerp(p[0], o[0]), y: lerp(p[1], o[1]) }; }),
     wind: d.w ? { dir: d.w[0], t0: d.w[1], dur: d.w[2] } : null, camp: d.camp, best: d.best, campsDone: d.done,
-    L: d.L, stMax: d.sm, reachR: d.rr, jump: d.jp, perks: d.perks, over: !!d.over,
+    gems: d.g || 0, taken: takenSeen, L: d.L, stMax: d.sm, reachR: d.rr, jump: d.jp, perks: d.perks, over: !!d.over,
   };
 }
 
@@ -182,6 +196,7 @@ function doAct(i, dx, dy) { if (local()) S.act(sim, i, dx, dy); else if (conn) c
 function doLetGo(i) { if (local()) S.letGo(sim, i); else if (conn) conn.send({ k: 'go', i }); }
 function doReach(i, on) { if (local()) S.setReach(sim, i, on); else if (conn) conn.send({ k: 'reach', i, on }); }
 function doPick(i) { if (local()) S.pick(sim, me, i); else if (conn) conn.send({ k: 'pick', i }); }
+function doReady() { if (local()) S.ready(sim, me); else if (conn) conn.send({ k: 'ready' }); }
 
 cv.addEventListener('pointerdown', e => {
   if (mode === 'menu' || paused || !view || view.camp || view.over) return;
@@ -231,12 +246,13 @@ function hud() {
   const m = Math.max(0, Math.floor(view.best / S.M));
   $('hM').textContent = m;
   $('hBest').textContent = bestM ? (m > bestM ? 'New best' : 'Best ' + bestM + ' m') : '';
+  $('gems').textContent = '◆ ' + view.gems;
   const pk = JSON.stringify(view.perks);
   if (pk !== perksShown) {
     perksShown = pk; const box = $('perks'); box.textContent = '';
     for (const k in view.perks) { const s = document.createElement('span'); s.textContent = S.PERKS[k].name + (view.perks[k] > 1 ? ' ×' + view.perks[k] : ''); box.append(s); }
   }
-  $('tip').textContent = view.campsDone ? '' : 'Swipe to jump  ·  hold to catch';
+  $('tip').textContent = view.campsDone ? '' : 'Swipe to jump  ·  press just before a hold to catch it clean';
   $('tip').style.opacity = view.t < 9 && !view.campsDone && !view.camp ? 1 : 0;
 
   if (view.camp) {
@@ -253,21 +269,24 @@ function hud() {
       });
       show('camp');
     }
-    const many = Object.keys(camp.picks).length, team = new Set(view.climbers.map(c => c.owner)).size;
-    $('cHint').textContent = (team > 1 ? `Each climber picks one for the team (${many} of ${team} in). ` : 'Pick gear for the team. ') + Math.max(0, Math.ceil(camp.t)) + ' s';
+    const team = new Set(view.climbers.map(c => c.owner)).size, picked = camp.picks[me] != null, done = !!camp.ready[me];
+    $('cHint').textContent = (!picked ? (team > 1 ? 'Each climber picks one piece of gear for the team.' : 'Pick one piece of gear.') : `Gems buy more: ${camp.price} ◆ each. The team has ${view.gems} ◆.`) + '\n' + Math.max(0, Math.ceil(camp.t)) + ' s left';
     [...$('cCards').children].forEach((b, i) => {
-      const votes = Object.values(camp.picks).filter(v => v === i).length;
+      const k = camp.offers[i], full = (view.perks[k] || 0) >= S.PERKS[k].max;
       b.classList.toggle('on', camp.picks[me] === i);
-      b.disabled = camp.picks[me] != null;
-      b.lastChild.textContent = team > 1 && votes ? votes + ' picked' : '';
+      b.disabled = done || full || (picked && view.gems < camp.price);
+      b.lastChild.textContent = full ? 'As good as it gets' : !picked ? 'Free' : 'Buy for ' + camp.price + ' ◆' + ((view.perks[k] || 0) ? '  ·  have ' + view.perks[k] : '');
     });
+    $('cGo').hidden = !picked; $('cGo').disabled = done;
+    $('cGo').textContent = done ? 'Waiting for the others' : 'Climb on';
   } else if (shownCamp && !$('camp').hidden) show(null);
 
   if (view.over && !overShown) {
     overShown = true; aims.clear();
     $('oM').textContent = m;
-    if (m > bestM) { bestM = m; store.set('best', m); $('oBest').textContent = 'Your best climb yet.'; }
-    else $('oBest').textContent = 'Best ' + bestM + ' m';
+    $('oTitle').textContent = daily ? "Today's wall" : 'The storm took the team';
+    if (m > bestM) { bestM = m; store.set(bestKey(), m); $('oBest').textContent = daily ? 'Your best on this wall today.' : 'Your best climb yet.'; }
+    else $('oBest').textContent = 'Best ' + bestM + ' m' + (daily ? ' today' : '');
     $('oAgain').hidden = mode === 'client';
     if (mode === 'client') $('oBest').textContent += '  ·  Waiting for the host to climb again.';
     show('over');
@@ -307,12 +326,15 @@ function frame(now) {
 
 // ---------- buttons ----------
 function menuText() {
-  $('mBest').textContent = bestM ? 'Your best climb: ' + bestM + ' m' : '';
+  const all = +store.get('best', 0) || 0, day = +store.get('daily-' + today(), 0) || 0;
+  $('mBest').textContent = [all ? 'Best climb ' + all + ' m' : '', day ? 'today\'s wall ' + day + ' m' : ''].filter(Boolean).join('  ·  ');
   $('mSound').textContent = soundOn ? 'Sound on' : 'Sound off';
 }
 $('name').value = store.get('name', '');
 $('name').onchange = () => store.set('name', $('name').value.trim().slice(0, 12));
-$('mSolo').onclick = startSolo;
+$('mSolo').onclick = () => startSolo(false);
+$('mDaily').onclick = () => startSolo(true);
+$('cGo').onclick = doReady;
 $('mHost').onclick = host;
 $('mJoin').onclick = join;
 $('code').addEventListener('keydown', e => { if (e.key === 'Enter') join(); });
@@ -326,7 +348,7 @@ $('pauseBtn').onclick = () => { if (view && (view.over || view.camp)) return; pa
 $('pResume').onclick = () => { paused = false; show(null); };
 $('pQuit').onclick = leave;
 $('oMenu').onclick = leave;
-$('oAgain').onclick = () => { if (mode === 'host') startHosted(); else startSolo(); };
+$('oAgain').onclick = () => { if (mode === 'host') startHosted(); else startSolo(daily); };
 document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'solo' && view && !view.over && !view.camp) { paused = true; aims.clear(); show('pause'); } });
 addEventListener('pagehide', () => { if (conn) conn.close(); if (room) room.close(); });
 { const ver = new URL(import.meta.url).searchParams.get('v'); $('mVer').textContent = 'Version ' + (ver ? ver.slice(0, 7) : 'dev'); }
