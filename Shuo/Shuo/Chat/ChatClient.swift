@@ -67,7 +67,8 @@ struct ChatClient {
     }
 
     /// One chat completion. With `json`, the model is asked for a JSON object (where the model supports it).
-    func complete(_ messages: [Message], model: String, json: Bool, temperature: Double = 0.8) async throws -> String {
+    func complete(_ messages: [Message], model: String, json: Bool, temperature: Double = 0.8,
+                  maxTokens: Int = 800) async throws -> String {
         struct Format: Encodable { let type: String }
         struct Body: Encodable {
             let model: String
@@ -82,7 +83,7 @@ struct ChatClient {
             model: model, messages: messages,
             temperature: sentTemperature(temperature, reasoning: reasoning),
             response_format: json && !reasoning ? Format(type: "json_object") : nil,
-            max_tokens: reasoning ? 8_000 : 800))
+            max_tokens: reasoning ? 8_000 : maxTokens))
         let (data, response) = try await URLSession.shared.data(for: r)
         try check(response, data)
         struct Reply: Decodable {

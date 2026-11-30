@@ -52,7 +52,7 @@ struct ChatView: View {
     private var welcome: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("你好！").font(.system(size: 40, weight: .bold))
-            Text("Tap the mic and speak Mandarin. Your partner answers out loud, and each of your syllables gets a tone check.")
+            Text("Tap the mic and speak Mandarin. Your partner answers out loud, each of your syllables gets a tone check, and mistakes are corrected under what you said.")
                 .foregroundStyle(.secondary)
             if Provider(rawValue: talk.providerRaw)?.apiKey == nil {
                 Label("Add a DeepSeek or Kimi API key in Settings first.", systemImage: "key")
@@ -201,14 +201,19 @@ private struct TurnView: View {
                 if turn.role == .partner { Spacer(minLength: 40) }
             }
             .overlay(alignment: turn.role == .learner ? .bottomLeading : .bottomTrailing) {
-                if !turn.audio.isEmpty || turn.role == .partner {
-                    Button { talk.replay(turn) } label: {
-                        Image(systemName: "speaker.wave.2.fill").font(.caption)
-                            .padding(6)
-                            .background(.thinMaterial, in: Circle())
+                HStack(spacing: 6) {
+                    if turn.role == .partner && !turn.english.isEmpty {
+                        KeepButton(chinese: turn.text, english: turn.english)
                     }
-                    .offset(x: turn.role == .learner ? 4 : -4)
+                    if !turn.audio.isEmpty || turn.role == .partner {
+                        Button { talk.replay(turn) } label: {
+                            Image(systemName: "speaker.wave.2.fill").font(.caption)
+                                .padding(6)
+                                .background(.thinMaterial, in: Circle())
+                        }
+                    }
                 }
+                .offset(x: turn.role == .learner ? 4 : -4)
             }
             if showTimings, let timing = turn.timing {
                 Text(timing)
@@ -220,11 +225,78 @@ private struct TurnView: View {
                 SuggestionsCard(turn: turn, showPinyin: showPinyin, showEnglish: showEnglish)
                     .padding(.trailing, 40)
             }
+            if turn.role == .learner, let correction = turn.correction {
+                CorrectionCard(correction: correction, showPinyin: showPinyin, showEnglish: showEnglish)
+                    .padding(.leading, 40)
+            }
             if turn.role == .learner && checkTones && !turn.tones.isEmpty {
                 ToneStrip(checks: turn.tones)
                     .padding(.leading, 40)
             }
         }
+    }
+}
+
+/// Adds a sentence to the review deck (a check mark once it is there).
+private struct KeepButton: View {
+    let chinese: String
+    let english: String
+    @EnvironmentObject private var study: Study
+
+    var body: some View {
+        Button {
+            study.add([Phrase(zh: chinese, en: english)])
+        } label: {
+            Image(systemName: study.has(chinese) ? "checkmark" : "plus").font(.caption)
+                .padding(6)
+                .background(.thinMaterial, in: Circle())
+        }
+        .disabled(study.has(chinese))
+        .accessibilityLabel(study.has(chinese) ? "In your review" : "Add to review")
+    }
+}
+
+/// "Better": how a native speaker would have said the learner's message, and why.
+private struct CorrectionCard: View {
+    let correction: Correction
+    let showPinyin: Bool
+    let showEnglish: Bool
+    @EnvironmentObject private var talk: Conversation
+    @EnvironmentObject private var study: Study
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label("Better", systemImage: "pencil.line")
+                .font(.caption.bold())
+                .foregroundStyle(.secondary)
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(correction.better).font(.body)
+                    if showPinyin { Text(correction.pinyin).font(.caption).foregroundStyle(.secondary) }
+                    if showEnglish && !correction.english.isEmpty {
+                        Text(correction.english).font(.caption2).foregroundStyle(.tertiary)
+                    }
+                    if !correction.note.isEmpty { Text(correction.note).font(.caption).foregroundStyle(.secondary) }
+                }
+                .textSelection(.enabled)
+                Spacer(minLength: 4)
+                Button { talk.sayAloud(correction.better) } label: {
+                    Image(systemName: "speaker.wave.2.fill")
+                }
+                .buttonStyle(.borderless)
+                Button {
+                    study.add([Phrase(zh: correction.better, en: correction.english.isEmpty ? correction.note : correction.english)])
+                } label: {
+                    Image(systemName: study.has(correction.better) ? "checkmark" : "plus.circle").font(.title3)
+                }
+                .buttonStyle(.borderless)
+                .disabled(study.has(correction.better))
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.orange.opacity(0.3)))
     }
 }
 

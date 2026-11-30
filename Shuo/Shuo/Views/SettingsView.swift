@@ -37,12 +37,13 @@ struct SettingsView: View {
                     Toggle("Show pinyin", isOn: $showPinyin)
                     Toggle("Show English", isOn: $showEnglish)
                     Toggle("Check my tones", isOn: $checkTones)
+                    Toggle("Correct my Chinese", isOn: $talk.correctMe)
                     Toggle("Suggest what to say", isOn: $talk.suggestReplies)
                         .onChange(of: talk.suggestReplies) { talk.suggestionsToggled() }
                 } header: {
                     Text("Conversation")
                 } footer: {
-                    Text("The tone check measures the pitch of each syllable you say and compares it with the dictionary tone (with tone sandhi). It is a rough guide: it only marks a tone wrong when it is fairly sure. Suggest what to say shows three short answers under each reply, to hear and repeat or send; it costs one small extra request per reply.")
+                    Text("The tone check measures the pitch of each syllable you say and compares it with the dictionary tone (with tone sandhi). It is a rough guide: it only marks a tone wrong when it is fairly sure. Correct my Chinese shows a better way to say your message when something was off, with the reason; it costs one small extra request per message. Suggest what to say shows three short answers under each reply, to hear and repeat or send; it costs one small extra request per reply.")
                 }
 
                 Section {

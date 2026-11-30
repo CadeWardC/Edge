@@ -22,6 +22,15 @@ struct Suggestion: Equatable, Identifiable {
     let english: String
 }
 
+/// A better way to say what the learner said.
+struct Correction: Equatable {
+    let better: String
+    let pinyin: String
+    let english: String
+    /// Why, in English.
+    let note: String
+}
+
 /// One message in the conversation.
 struct Turn: Identifiable, Equatable {
     enum Role: Equatable { case learner, partner }
@@ -41,10 +50,12 @@ struct Turn: Identifiable, Equatable {
     /// Things the learner could say back (when "Suggest what to say" is on).
     var suggestions: [Suggestion] = []
     var suggesting = false
+    /// A better way to say the learner's message (when "Correct my Chinese" is on and something was off).
+    var correction: Correction?
 
     static func == (a: Turn, b: Turn) -> Bool {
         a.id == b.id && a.text == b.text && a.english == b.english && a.tones == b.tones && a.audio.count == b.audio.count && a.timing == b.timing
-            && a.suggestions == b.suggestions && a.suggesting == b.suggesting
+            && a.suggestions == b.suggestions && a.suggesting == b.suggesting && a.correction == b.correction
     }
 }
 
@@ -83,6 +94,7 @@ final class Conversation: ObservableObject {
     @AppStorage("speechRate") var speechRate = 1.0
     @AppStorage("kokoroVoice") var kokoroVoice = 3
     @AppStorage("suggestReplies") var suggestReplies = false
+    @AppStorage("correctMe") var correctMe = true
 
     var provider: Provider { Provider(rawValue: providerRaw) ?? .deepseek }
 
@@ -135,7 +147,9 @@ final class Conversation: ObservableObject {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, !state.isBusy else { return }
         stopSpeaking()
-        turns.append(Turn(role: .learner, text: t, pinyin: Pinyin.romanize(t)))
+        let turn = Turn(role: .learner, text: t, pinyin: Pinyin.romanize(t))
+        turns.append(turn)
+        said(turn.id)
         work = Task { await reply(since: Date()) }
     }
 
@@ -243,6 +257,7 @@ final class Conversation: ObservableObject {
         turn.audioRate = Self.inputRate
         turn.timing = String(format: "heard in %.1f s", Date().timeIntervalSince(stoppedAt))
         turns.append(turn)
+        said(turn.id)
         let id = turn.id
         let rate = Self.inputRate
         // the tone check runs alongside the request
@@ -372,6 +387,56 @@ final class Conversation: ObservableObject {
         var reply = raw
         while let last = reply.last, "-—–_=*\n ".contains(last) { reply.removeLast() }
         return (reply.trimmingCharacters(in: .whitespacesAndNewlines), "", false)
+    }
+
+    /// The learner said something: it counts for the day's plan, and gets checked for mistakes.
+    private func said(_ turnID: UUID) {
+        Study.shared.log(.talk)
+        if correctMe { correct(turnID) }
+    }
+
+    /// Checks the learner's message for mistakes (a small separate request, so it never slows the reply down).
+    /// Nothing is shown when the message was fine.
+    private func correct(_ turnID: UUID) {
+        guard let index = turns.firstIndex(where: { $0.id == turnID }), turns[index].role == .learner,
+              turns[index].text.contains(where: Pinyin.isHanzi) else { return }
+        let provider = self.provider
+        guard provider.apiKey != nil else { return }
+        let text = turns[index].text
+        let before = turns[..<index].last(where: { $0.role == .partner })?.text ?? ""
+        let system = """
+        You check what a learner of Mandarin said in a conversation. The text comes from speech recognition, so \
+        ignore punctuation and wrong characters that sound the same as the right ones. If it is correct and natural \
+        enough, answer {"ok": true}. Only if there is a real mistake in grammar or word choice, or a native speaker \
+        would clearly say it another way, answer {"ok": false, "better": "the sentence as a native speaker would \
+        say it, in simplified characters", "english": "its English translation", "note": "one short sentence in \
+        English saying what was wrong"}. \
+        Answer with a JSON object only.
+        """
+        let user = (before.isEmpty ? "" : "The partner said: \(before)\n") + "The learner said: \(text)"
+        Task {
+            guard let raw = try? await ChatClient(provider: provider).complete(
+                [.init(role: "system", content: system), .init(role: "user", content: user)],
+                model: provider.model, json: true, temperature: 0.2),
+                  let found = Self.parseCorrection(raw, original: text),
+                  let i = turns.firstIndex(where: { $0.id == turnID }) else { return }
+            turns[i].correction = found
+        }
+    }
+
+    static func parseCorrection(_ raw: String, original: String) -> Correction? {
+        guard let start = raw.firstIndex(of: "{"), let end = raw.lastIndex(of: "}"), start < end,
+              let data = String(raw[start...end]).data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              (obj["ok"] as? Bool) != true,
+              let better = (obj["better"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              better.contains(where: Pinyin.isHanzi) else { return nil }
+        // the same words with other punctuation is not a correction
+        let bare = { (s: String) in s.filter(Pinyin.isHanzi) }
+        guard bare(better) != bare(original) else { return nil }
+        let note = (obj["note"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let english = (obj["english"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return Correction(better: better, pinyin: Pinyin.romanize(better), english: english, note: note)
     }
 
     /// Asks for three short things the learner could say back to a reply (a small request after the reply,

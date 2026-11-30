@@ -27,7 +27,7 @@ struct ToneCheck: Equatable, Identifiable, Sendable {
 enum ToneChecker {
     /// Compares the tones heard in the recording with the tones the transcript calls for.
     static func check(samples: [Float], sampleRate: Double, transcript: String) -> [ToneCheck] {
-        let syllables = Pinyin.syllables(in: transcript)
+        let syllables = Pinyin.spokenSyllables(in: transcript)
         guard !syllables.isEmpty else { return [] }
         let heard = ToneAnalyzer.estimate(samples: samples, sampleRate: sampleRate, syllableCount: syllables.count)
 

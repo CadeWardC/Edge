@@ -6,9 +6,11 @@ struct ShuoApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ChatView()
+            RootView()
                 .environmentObject(Conversation.shared)
                 .environmentObject(ModelStore.shared)
+                .environmentObject(Study.shared)
+                .environmentObject(Coach.shared)
                 .onAppear {
                     KeyboardDismisser.shared.install()
                     SpeechEngines.shared.warmUp()   // load the models before the first turn

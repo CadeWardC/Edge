@@ -16,15 +16,26 @@ enum Pinyin {
     }
 
     private static let table: [String: String] = {
-        guard let url = Bundle.main.url(forResource: "pinyin", withExtension: "tsv"),
-              let text = try? String(contentsOf: url, encoding: .utf8) else { return [:] }
         var t = [String: String](minimumCapacity: 70_000)
-        for line in text.split(separator: "\n") {
-            guard let tab = line.firstIndex(of: "\t") else { continue }
-            t[String(line[..<tab])] = String(line[line.index(after: tab)...])
+        // pinyin-extra.tsv holds corrections (everyday neutral tones, 儿 as -r) and wins over the main table
+        for name in ["pinyin", "pinyin-extra"] {
+            guard let url = Bundle.main.url(forResource: name, withExtension: "tsv"),
+                  let text = try? String(contentsOf: url, encoding: .utf8) else { continue }
+            for line in text.split(separator: "\n") {
+                guard !line.hasPrefix("#"), let tab = line.firstIndex(of: "\t") else { continue }
+                t[String(line[..<tab])] = String(line[line.index(after: tab)...])
+            }
         }
         return t
     }()
+
+    /// The reading of 儿 when it is only the -r on the syllable before it (哪儿 nǎr).
+    static let erhua = "r5"
+
+    /// The syllables that are said on their own, for the tone check: the -r of 儿 is part of the one before it.
+    static func spokenSyllables(in text: String) -> [Syllable] {
+        syllables(in: text).filter { $0.numbered != erhua }
+    }
 
     static func isHanzi(_ c: Character) -> Bool {
         guard let v = c.unicodeScalars.first?.value, c.unicodeScalars.count == 1 else { return false }
@@ -95,7 +106,8 @@ enum Pinyin {
         return s
     }
 
-    /// Pinyin of a sentence for display, with dictionary tones: "你好吗？" -> "nǐ hǎo ma?"
+    /// Pinyin of a sentence for display: "你好吗？" -> "nǐ hǎo ma?". Tones are the dictionary ones, except 一 and 不,
+    /// which are written the way they are said (yí ge, bú shì), as textbooks do.
     static func romanize(_ text: String) -> String {
         let punctuation: [Character: String] = ["，": ",", "。": ".", "？": "?", "！": "!", "：": ":", "；": ";",
                                                 "、": ",", "“": "\"", "”": "\"", "（": "(", "）": ")"]
@@ -103,7 +115,15 @@ enum Pinyin {
         var run = ""
         func flush() {
             guard !run.isEmpty else { return }
-            let words = syllables(in: run).map(\.marked).joined(separator: " ")
+            var parts: [String] = []
+            for s in syllables(in: run) {
+                if s.numbered == erhua, !parts.isEmpty {
+                    parts[parts.count - 1] += "r"
+                } else {
+                    parts.append(s.character == "一" || s.character == "不" ? s.spokenMarked : s.marked)
+                }
+            }
+            let words = parts.joined(separator: " ")
             if !words.isEmpty {
                 if let last = out.last, !last.isWhitespace, !"(\"".contains(last) { out += " " }
                 out += words
