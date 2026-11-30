@@ -35,6 +35,9 @@ struct TodayView: View {
     @Binding var tab: RootView.Tab
     @EnvironmentObject private var study: Study
     @State private var showSettings = false
+    /// The lesson opened from the plan. Held here so it stays the same lesson while it is open
+    /// (finishing it moves the plan on to the next one).
+    @State private var openLesson: Lesson?
 
     private var due: Int { study.dueCount }
     private var reviewDone: Bool { due == 0 && study.count(.review) > 0 }
@@ -56,9 +59,9 @@ struct TodayView: View {
                                 detail: reviewDetail, done: reviewDone, chevron: true)
                     }
                     if let lesson = study.nextLesson {
-                        NavigationLink { LessonView(lesson: lesson) } label: {
+                        Button { openLesson = lesson } label: {
                             PlanRow(icon: "book", title: "Lesson: \(lesson.title)", detail: lesson.goal,
-                                    done: study.count(.lesson) > 0)
+                                    done: study.count(.lesson) > 0, chevron: true)
                         }
                     } else {
                         Button { tab = .lessons } label: {
@@ -87,6 +90,9 @@ struct TodayView: View {
                 }
             }
             .navigationTitle("Shuō 说")
+            .navigationDestination(item: $openLesson) { lesson in
+                LessonView(lesson: lesson)
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showSettings = true } label: { Image(systemName: "gearshape") }
@@ -99,7 +105,8 @@ struct TodayView: View {
     private var reviewDetail: String {
         if study.cards.isEmpty { return "Your phrases will come back here after your first lesson" }
         if due > 0 { return "\(due) phrases due" }
-        return study.count(.review) > 0 ? "Done for now" : "Nothing due right now"
+        let next = study.nextDue.map { ". Next " + $0.formatted(.relative(presentation: .named)) } ?? ""
+        return (study.count(.review) > 0 ? "Done for now" : "Nothing due right now") + next
     }
 
     private var summary: some View {

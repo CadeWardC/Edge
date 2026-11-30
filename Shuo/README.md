@@ -1,7 +1,32 @@
-# Shuō 说: speak Mandarin, hear it back, check your tones
+# Shuō 说: learn to speak and understand Mandarin
 
-A separate iPhone app from Edge. Speak Mandarin; Shuō understands you on the phone, a DeepSeek or Kimi model replies in
-Mandarin (with pinyin and English), the reply is spoken, and every syllable you said gets a tone check.
+A separate iPhone app from Edge. Shuō gives you a plan for the day and everything to carry it out: lessons to hear
+and say back, a review that brings each phrase back before you forget it, tone drills, stories to listen to, and a
+conversation partner who answers out loud and corrects you.
+
+## What is in it
+
+- **Today:** the day's plan (review, one lesson, tones, one story, a few turns of conversation), about 20 minutes,
+  with your streak and the last seven days.
+- **Lessons:** 25 lessons in five units, 200 things to say, each with a short note on the pattern it teaches. You
+  hear each phrase (also slowly), say it back, see whether you were understood and get a tone check of every syllable.
+  A listening quiz ends the lesson. **A lesson about anything:** type a topic and the chat model writes one at your level.
+- **Review:** every phrase you have learned comes back on a spaced schedule (again, hard, good, easy). Cards alternate
+  between hearing the Chinese and saying what it means, and seeing the English and saying it in Chinese.
+- **Tones:** two-syllable words, because tones change next to each other. Hear a word and pick the tone of each
+  syllable, or say it and have it checked.
+- **Listen:** short stories read aloud with the text hidden until you want it, a tap on any sentence to hear it alone,
+  and questions at the end. Five come with the app; the chat model writes more on any topic.
+- **Talk:** speak Mandarin; Shuō understands you on the phone, a DeepSeek or Kimi model replies in Mandarin (with
+  pinyin and English), the reply is spoken, and every syllable you said gets a tone check. When something you said was
+  off, a better way to say it appears under your message with the reason (**Correct my Chinese**, on by default; one
+  small extra request per message). **+** on a reply or a correction puts the sentence in your review.
+
+Lessons, review, tones and the stories that come with the app work without an API key. The course lives in
+`scripts/course.txt`; `scripts/build-course.py` turns it into `Shuo/Resources/course.json` and checks every line
+against the pinyin dictionary (`--show` prints the readings).
+
+## How it works
 
 - **Recognition:** [SenseVoice-Small](https://github.com/FunAudioLLM/SenseVoice) (int8, 2025-09-09) on device via
   sherpa-onnx; the iPhone's Mandarin recognizer until it is downloaded.
@@ -11,6 +36,11 @@ Mandarin (with pinyin and English), the reply is spoken, and every syllable you 
   the iPhone's Chinese voice until it is downloaded.
 - **Tone check:** pitch tracking (YIN) of your recording, split into syllables and matched against the four tone
   shapes, compared with the dictionary tones (`Resources/pinyin.tsv`, from mozillazg's pinyin data) after tone sandhi.
+  `Resources/pinyin-extra.tsv` corrects everyday words (neutral tones, 儿 as -r) and wins over the main table. In
+  lessons and review the check is against the phrase you were asked to say, not against what was recognized.
+- **Review schedule:** a phrase first comes back ten minutes after its lesson, then after 1 day, 3 days, and from
+  there each interval is the last one times the card's ease (2.5 to start; lower after "again" or "hard", higher after
+  "easy"). Progress is kept in `Application Support/study.json` on the phone.
 - **Hands-free:** the mic reopens after every reply; it pauses itself after 20 seconds of silence.
 - **Suggest what to say** (off by default): three short answers under each reply, with pinyin and English, to hear and repeat or send.
 - **Balance & usage:** Settings shows what is left on the DeepSeek (`/user/balance`) or Kimi (`/users/me/balance`)
