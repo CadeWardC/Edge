@@ -7,7 +7,27 @@ struct RootView: View {
     @EnvironmentObject private var study: Study
     @State private var tab: Tab = .today
 
+    // TEMPORARY (screenshots in the simulator)
     var body: some View {
+        switch UserDefaults.standard.string(forKey: "debugScreen") {
+        case "path": NavigationStack { PathView() }.onAppear { seed() }
+        case "guide": NavigationStack { GuideView() }
+        case "guide2": NavigationStack { ScrollViewReader { proxy in GuideView().onAppear { } } }
+        case "lessons": LessonsView()
+        case "tones": NavigationStack { ToneTrainerView() }
+        case "story": NavigationStack { StoryView(story: Course.shared.stories[0]) }
+        default: tabs.onAppear { seed() }
+        }
+    }
+
+    private func seed() {
+        guard UserDefaults.standard.bool(forKey: "debugSeed") else { return }
+        for l in Course.shared.units[0].lessons { Study.shared.finish(l) }
+        Study.shared.finish(Course.shared.units[1].lessons[0])
+        Study.shared.log(.tones, 55); Study.shared.log(.talk, 12); Study.shared.log(.story, 1)
+    }
+
+    private var tabs: some View {
         TabView(selection: $tab) {
             TodayView(tab: $tab)
                 .tabItem { Label("Today", systemImage: "sun.max") }
