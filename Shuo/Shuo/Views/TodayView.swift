@@ -54,6 +54,30 @@ struct TodayView: View {
                 }
 
                 Section {
+                    NavigationLink { PathView() } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack {
+                                Label("Stage \(study.currentStage.id) of \(LearningPath.stages.count): \(study.currentStage.title)",
+                                      systemImage: "map")
+                                    .font(.subheadline.weight(.semibold))
+                                Spacer(minLength: 4)
+                                Text("\(Int((study.fraction(study.currentStage) * 100).rounded()))%")
+                                    .font(.subheadline.monospacedDigit())
+                                    .foregroundStyle(.secondary)
+                            }
+                            ProgressView(value: study.fraction(study.currentStage))
+                            Text(study.currentStage.outcome).font(.caption).foregroundStyle(.secondary)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                    NavigationLink { GuideView() } label: {
+                        Label("How to learn: what the research says", systemImage: "graduationcap")
+                    }
+                } header: {
+                    Text("Your path")
+                }
+
+                Section {
                     Button { tab = .review } label: {
                         PlanRow(icon: "rectangle.stack", title: "Review",
                                 detail: reviewDetail, done: reviewDone, chevron: true)

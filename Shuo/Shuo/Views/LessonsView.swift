@@ -6,6 +6,9 @@ struct LessonsView: View {
     @State private var topic = ""
     @State private var making = false
     @State private var error: String?
+    @AppStorage("usedTopicIdeas") private var usedIdeasRaw = ""
+
+    private var usedIdeas: Set<String> { Set(usedIdeasRaw.split(separator: "|").map(String.init)) }
 
     var body: some View {
         NavigationStack {
@@ -20,6 +23,18 @@ struct LessonsView: View {
                         if making { Spacer(); ProgressView() }
                     }
                     if let error { Text(error).font(.footnote).foregroundStyle(.orange) }
+                    FlowLayout(spacing: 6) {
+                        ForEach(ideas, id: \.self) { idea in
+                            Button(idea) {
+                                topic = idea
+                                make()
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(making)
+                        }
+                    }
+                    .padding(.vertical, 2)
                 } header: {
                     Text("A lesson about anything")
                 } footer: {
@@ -50,6 +65,12 @@ struct LessonsView: View {
         }
     }
 
+    /// A few topics not yet made into a lesson.
+    private var ideas: [String] {
+        let made = Set(study.myLessons.map { $0.title.lowercased() })
+        return Array(LearningPath.topicIdeas.filter { !made.contains($0) && !usedIdeas.contains($0) }.prefix(6))
+    }
+
     private func make() {
         let wanted = topic.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !wanted.isEmpty, !making else { return }
@@ -59,6 +80,7 @@ struct LessonsView: View {
             do {
                 let lesson = try await Generator.lesson(about: wanted)
                 study.keep(lesson)
+                if LearningPath.topicIdeas.contains(wanted) { usedIdeasRaw += (usedIdeasRaw.isEmpty ? "" : "|") + wanted }
                 topic = ""
             } catch {
                 self.error = error.localizedDescription

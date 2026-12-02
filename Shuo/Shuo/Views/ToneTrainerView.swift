@@ -15,6 +15,11 @@ struct ToneTrainerView: View {
     @State private var word = ToneTrainerView.randomWord(not: nil)
     @State private var picks: [Int] = [0, 0]
     @State private var run = 0          // right answers in a row
+    /// A different speaker for each word trains the ear to hear the tone, not one person's voice.
+    @AppStorage("toneVoices") private var varyVoices = true
+    @State private var speaker = Coach.voices.randomElement() ?? 3
+
+    private var voice: Int? { varyVoices ? speaker : nil }
     @State private var counted = false
 
     private var syllables: [Pinyin.Syllable] { Pinyin.spokenSyllables(in: word.zh) }
@@ -68,7 +73,7 @@ struct ToneTrainerView: View {
         VStack(spacing: 18) {
             Text("Which tones do you hear?").font(.headline)
             Button {
-                Task { await coach.speak(word.zh) }
+                Task { await coach.speak(word.zh, voice: voice) }
             } label: {
                 Image(systemName: "speaker.wave.2.fill")
                     .font(.system(size: 34))
@@ -77,11 +82,15 @@ struct ToneTrainerView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Hear it again")
-            Button("Slowly") { Task { await coach.speak(word.zh, slow: true) } }
+            Button("Slowly") { Task { await coach.speak(word.zh, slow: true, voice: voice) } }
                 .font(.footnote)
 
             ForEach(Array(syllables.enumerated()), id: \.offset) { index, syllable in
                 toneRow(index, syllable)
+            }
+            if ModelStore.isInstalled(.voice) {
+                Toggle("A different voice each word", isOn: $varyVoices)
+                    .font(.footnote)
             }
 
             if checked {
@@ -102,7 +111,7 @@ struct ToneTrainerView: View {
                 .padding(.top, 4)
             }
         }
-        .task(id: word.zh) { await coach.speak(word.zh) }
+        .task(id: word.zh) { await coach.speak(word.zh, voice: voice) }
     }
 
     private func toneRow(_ index: Int, _ syllable: Pinyin.Syllable) -> some View {
@@ -164,6 +173,7 @@ struct ToneTrainerView: View {
     private func next() {
         coach.stop()
         coach.clearAttempt()
+        speaker = Coach.voices.filter { $0 != speaker }.randomElement() ?? speaker
         word = ToneTrainerView.randomWord(not: word)
         picks = [Int](repeating: 0, count: max(1, Pinyin.spokenSyllables(in: word.zh).count))
         counted = false

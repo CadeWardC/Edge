@@ -85,6 +85,8 @@ struct StoryView: View {
     @EnvironmentObject private var study: Study
     @EnvironmentObject private var coach: Coach
     @State private var showText = false
+    /// Leaves a gap after each sentence to say it back (shadowing).
+    @AppStorage("storyGaps") private var gaps = false
     @State private var current: Int?            // the sentence being read
     @State private var playing = false          // the whole story is being read
     @State private var reading: Task<Void, Never>?
@@ -119,7 +121,9 @@ struct StoryView: View {
                     Toggle("Show text", isOn: $showText)
                         .fixedSize()
                 }
-                Text("Listen first without the text, as often as you like. Tap a sentence to hear it alone.")
+                Toggle("Pause to repeat each sentence", isOn: $gaps)
+                    .font(.subheadline)
+                Text("Listen first without the text, as often as you like. Tap a sentence to hear it alone. With the pause on, say each sentence back in the gap, copying its melody.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
 
@@ -231,7 +235,9 @@ struct StoryView: View {
                 current = index
                 let completed = await coach.speak(story.lines[index].zh)
                 if !completed || Task.isCancelled { break }
-                try? await Task.sleep(nanoseconds: 350_000_000)
+                // with gaps: about as long as the sentence took, to say it back
+                let pause = gaps ? 1.2 + 0.28 * Double(story.lines[index].zh.count) : 0.35
+                try? await Task.sleep(nanoseconds: UInt64(pause * 1_000_000_000))
             }
             if !Task.isCancelled {
                 current = nil

@@ -49,15 +49,19 @@ final class Coach: ObservableObject {
 
     // MARK: Speaking
 
+    /// The Mandarin voices of the downloaded voice model (ten women, ten men), for drills that change the speaker.
+    static let voices = Array(3...12) + Array(58...67)
+
     /// Says Chinese aloud and returns once it has finished. False if something else interrupted it.
+    /// `voice` picks one of the model's speakers instead of the one chosen in Settings.
     @discardableResult
-    func speak(_ text: String, slow: Bool = false) async -> Bool {
+    func speak(_ text: String, slow: Bool = false, voice: Int? = nil) async -> Bool {
         stop()
         token += 1
         let mine = token
         phase = .speaking
         speakingText = text
-        let samples = await voice(for: text)
+        let samples = await self.voice(for: text, speaker: voice)
         guard mine == token else { return false }
         let rate = speechRate
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
@@ -77,9 +81,9 @@ final class Coach: ObservableObject {
 
     /// The Kokoro voice saying `text` (kept for a while, so hearing a phrase again is instant).
     /// Nil when the voice isn't downloaded or failed; the iPhone's voice is used then.
-    private func voice(for text: String) async -> [Float]? {
+    private func voice(for text: String, speaker: Int? = nil) async -> [Float]? {
         guard ModelStore.isInstalled(.voice) else { return nil }
-        let sid = voiceID
+        let sid = speaker ?? voiceID
         let speed = speechRate
         let key = "\(sid)|\(speed)|\(text)"
         if let cached = voiceCache[key] { return cached }
