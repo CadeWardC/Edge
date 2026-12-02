@@ -40,7 +40,7 @@ struct ToneTrainerView: View {
                 .padding(.horizontal)
             }
             VStack(spacing: 6) {
-                Text("\(study.count(.tones)) of \(Study.tonesGoal) today" + (run >= 3 ? " · \(run) right in a row" : ""))
+                Text("\(study.count(.tones)) today (goal \(Study.tonesGoal))" + (run >= 3 ? " · \(run) right in a row" : ""))
                     .font(.footnote.monospacedDigit())
                     .foregroundStyle(.secondary)
                 BigButton(title: "Next word", prominent: mode == .say || checked) { next() }

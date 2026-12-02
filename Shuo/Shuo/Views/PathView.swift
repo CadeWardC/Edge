@@ -101,10 +101,10 @@ struct GuideView: View {
                 Section {
                     VStack(alignment: .leading, spacing: 8) {
                         Label(p.title, systemImage: p.icon).font(.headline)
-                        Text(p.finding).font(.subheadline)
+                        Text(p.finding).font(.subheadline).fixedSize(horizontal: false, vertical: true)
                         VStack(alignment: .leading, spacing: 4) {
                             Text("In Shuō").font(.caption.bold()).foregroundStyle(.secondary)
-                            Text(p.inShuo).font(.subheadline)
+                            Text(p.inShuo).font(.subheadline).fixedSize(horizontal: false, vertical: true)
                         }
                         .padding(10)
                         .frame(maxWidth: .infinity, alignment: .leading)
