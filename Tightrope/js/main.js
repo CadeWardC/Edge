@@ -5,6 +5,7 @@ import * as S from './sim.js';
 import { makeBot, botInput } from './bot.js';
 import { draw, fit, COLORS } from './render.js';
 import { hostRoom, joinRoom, makeCode } from './net.js';
+import { makeChat, clean, tooSoon } from './chat.js';
 
 const $ = id => document.getElementById(id);
 const cv = $('c'), ctx = cv.getContext('2d');
@@ -110,7 +111,7 @@ function startHosted() {
 function leave() {
   if (conn) { const c = conn; conn = null; c.close(); }
   if (room) { for (const p of lobby) if (p.conn) p.conn.close(); room.close(); room = null; }
-  lobby = []; clearTimeout(afterTimer);
+  lobby = []; clearTimeout(afterTimer); chat.sync();
   attract(); screen('menu'); menuText();
 }
 
@@ -184,6 +185,20 @@ function showOver(res) {
   screen('over');
 }
 
+// ---------- chat ----------
+// A line goes to the host, who passes it on to everybody with the name and colour of whoever said it.
+const chat = makeChat({
+  place: { top: 'calc(max(8px, env(safe-area-inset-top)) + 84px)', right: 'max(12px, env(safe-area-inset-right))' },
+  active: () => !!(conn || room),
+  send: text => { if (conn) conn.send({ k: 'chat', text }); else if (room && lobby[0]) said(lobby[0], text); },
+});
+function said(p, text) {
+  text = clean(text);
+  if (!text || tooSoon(p)) return;
+  const m = { k: 'chat', name: p.name, c: COLORS[(mode === 'host' ? p.slot : lobby.indexOf(p)) % COLORS.length] || COLORS[0], text };
+  send(m); chat.got(m);
+}
+
 // ---------- multiplayer: host ----------
 const myName = () => ($('name').value.trim() || 'Walker').slice(0, 12);
 function send(m) { for (const p of lobby) if (p.conn) p.conn.send(m); }
@@ -218,6 +233,7 @@ async function host() {
 function fromPlayer(p, m) {
   if (!m || typeof m !== 'object') return;
   if (m.k === 'name') { if (mode === 'menu') { p.name = String(m.name || 'Walker').slice(0, 12); sendLobby(); } return; }
+  if (m.k === 'chat') { said(p, m.text); return; }
   if (mode !== 'host' || !run || !run.roster[p.slot] || run.roster[p.slot].bot) return;
   if (m.k === 'w' && phase === 'race') { const r = S.report(m, race.C); if (r) heard(run.ws[p.slot], r); }
   else if (m.k === 'ready' && phase === 'after' && m.n === run.n) { ready[p.slot] = true; nextAct(); if (phase === 'after' && picked) $('aHint').textContent = 'Waiting for the others to choose.'; }
@@ -252,6 +268,7 @@ async function join() {
     if (!m || typeof m !== 'object' || conn !== c) return;
     if (m.k === 'lobby') { if (mode === 'menu') { drawLobby(m.players, m.you, false); screen('lobby'); } }
     else if (m.k === 'no') { conn = null; c.close(); screen('menu'); $('mMsg').textContent = m.why; }
+    else if (m.k === 'chat') chat.got(m);
     else if (m.k === 'show' && Array.isArray(m.roster) && m.roster.length === S.ROPES) {
       setMode('client');
       startShow(m.seed | 0, m.roster.map(p => ({ name: String(p.name || '').slice(0, 12), bot: !!p.bot })), clamp(m.you | 0, 0, S.ROPES - 1), false);
