@@ -19,6 +19,9 @@ side by side; you keep your balance, walk forward and try to be first across.
   hat, sea legs, safety line, fast ladder). Whoever is last on points gets a fourth to choose from.
 - **Alone or together, it is the same show.** Every rope a person does not take is walked by the computer. Each
   show you win makes the computer's walkers a little better.
+- **Versus or Together.** The host of a room chooses. Versus is a rope each. Together, everyone balances one
+  walker against the computer's three: it walks while at least half the players hold a thumb down, leans by the
+  average of their weight shifts, and keeps the prop most of them choose after each act.
 - **Today's show** is the same five ropes for everybody, new each day.
 - **Offline**: after the first visit the game is cached and playing alone needs no connection.
 
@@ -39,6 +42,9 @@ straight to the host's (WebRTC through [PeerJS](https://peerjs.com), free public
 Unlike Belay, every phone walks its own walker, so your balance never waits for the network; the phones only tell
 each other where their walkers are. The host's phone walks the computer's walkers, decides when an act is over and
 keeps the points, so the host should keep the game on screen. If a player leaves, the computer walks their rope.
+Together is the exception to each phone walking its own walker: the host's phone walks the shared one from
+everybody's thumbs, so the other players feel the network's delay, and the shared walker tips a little more slowly
+to make up for it.
 
 ## How it is built
 

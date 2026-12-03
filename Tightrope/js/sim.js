@@ -45,9 +45,10 @@ export function showPlan(seed) {
   return [...v.slice(0, ACTS - 1), VENUES.length - 1];
 }
 
-export function makeCourse(seed, n) {
+// `ease`: a walker shared by several thumbs tips a little more slowly.
+export function makeCourse(seed, n, ease = false) {
   const venue = VENUES[showPlan(seed)[n]], r = rng(mix(seed, 101 + n)), hard = n / (ACTS - 1);
-  const C = { n, venue, L: 120 + n * 30, A: TIP + TIP_HARD * hard, wob: .9 + .5 * hard, gusts: [], birds: [], slack: [], finale: n === ACTS - 1 };
+  const C = { n, venue, L: 120 + n * 30, A: (TIP + TIP_HARD * hard) * (ease ? .85 : 1), wob: .9 + .5 * hard, gusts: [], birds: [], slack: [], finale: n === ACTS - 1 };
   if (venue.wind > 0) {
     for (let t = 4 + r() * 3; t < CAP;) {
       const dur = 1.3 + r() * 1.2;
@@ -157,6 +158,20 @@ export function step(w, inp, C, t) {
     if (w.line > 0) { w.line--; w.back = w.d; w.ev.push({ k: 'fall', line: true }); }
     else { w.back = Math.floor(w.d / POST) * POST; w.ev.push({ k: 'fall' }); }
   } else if (w.d >= C.L) { w.d = C.L; w.st = 'done'; w.fin = t; w.v = 0; w.th = 0; w.om = 0; w.bird = null; w.ev.push({ k: 'done' }); }
+}
+
+// Several players on one walker. They walk while at least half of them hold a thumb down, and their weight
+// shift is the average of those who are holding. inputs: one { go, u } a player; a missing one is a lifted thumb.
+export function together(inputs) {
+  const on = inputs.filter(i => i && i.go);
+  if (!on.length || on.length * 2 < inputs.length) return { go: false, u: 0 };
+  return { go: true, u: on.reduce((s, i) => s + clamp(+i.u || 0, -1, 1), 0) / on.length };
+}
+// The prop a shared walker keeps: the one most players chose; between equals, the first on offer.
+export function chosen(offer, votes) {
+  let best = null, most = 0;
+  for (const k of offer) { const n = votes.filter(v => v === k).length; if (n > most) { best = k; most = n; } }
+  return best;
 }
 
 // Finishers by time, then everyone else by how far they got. Returns indexes into `ws`.

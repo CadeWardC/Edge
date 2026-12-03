@@ -2,7 +2,7 @@
 // Walks the ropes without a browser: every act of a show can be crossed, the same seed gives the same show,
 // letting go of the controls ends in a fall, the props do what they say, and bad reports from the network
 // are thrown away.
-import { DT, ACTS, POST, CAP, WAIT, SPEED, FALL_T, PERKS, VENUES, showPlan, makeCourse, makeWalker, resetWalker, step, order, actOver, offers, addPerk, report, windAt, gustNear, slackAt } from '../js/sim.js';
+import { DT, ACTS, POST, CAP, WAIT, SPEED, FALL_T, PERKS, VENUES, showPlan, makeCourse, makeWalker, resetWalker, step, order, actOver, offers, addPerk, report, windAt, gustNear, slackAt, together, chosen } from '../js/sim.js';
 import { makeBot, botInput } from '../js/bot.js';
 
 let failed = 0;
@@ -114,6 +114,20 @@ for (const seed of [1, 2, 99, 20261203]) {
   const C = makeCourse(8, 4), g = C.gusts[0], z = C.slack[0];
   ok(windAt(C, g.t0 - .1) === 0 && Math.sign(windAt(C, g.t0 + g.dur / 2)) === g.dir && gustNear(C, g.t0 - 1) === g && gustNear(C, g.t0 - 2) === null, 'a gust is warned of before it blows');
   ok(!z || (slackAt(C, (z.d0 + z.d1) / 2) === z && slackAt(C, z.d0 - 1) === null), 'a slack stretch is found between its ends');
+}
+
+// One walker for everybody.
+{
+  const eq = (a, go, u) => a.go === go && Math.abs(a.u - u) < 1e-9;
+  ok(eq(together([{ go: true, u: .4 }]), true, .4) && eq(together([{ go: false, u: .4 }]), false, 0), 'alone on a shared walker, your thumb is the walker\'s');
+  ok(eq(together([{ go: true, u: 1 }, { go: true, u: -.5 }]), true, .25) && eq(together([{ go: true, u: 9 }, { go: true, u: 0 }]), true, .5), 'two thumbs down: the walker takes the average, and nobody counts for more than a full shift');
+  ok(eq(together([{ go: true, u: .6 }, { go: false, u: -1 }]), true, .6) && eq(together([{ go: true, u: .6 }, null, { go: false, u: 0 }]), false, 0) && eq(together([]), false, 0), 'the walker walks while at least half are holding, on the shift of those who are');
+  ok(chosen(['pole', 'feet', 'hat'], ['feet', 'hat', 'feet']) === 'feet' && chosen(['pole', 'feet', 'hat'], ['hat', 'feet']) === 'feet' && chosen(['pole'], ['nonsense']) === null, 'the shared walker keeps the prop most players chose');
+  ok(makeCourse(5, 2, true).A < makeCourse(5, 2).A && makeCourse(5, 2, true).L === makeCourse(5, 2).L, 'a shared walker tips a little more slowly on the same rope');
+  // Two computer players sharing one walker get it across.
+  const C = makeCourse(31, 1, true), w = makeWalker(0, 31), a = makeBot(.7, 1), b = makeBot(.5, 2); resetWalker(w);
+  let t = 0; for (; w.st !== 'done' && t < CAP; t += DT) { step(w, together([botInput(a, w, C, t), botInput(b, w, C, t)]), C, t); w.ev.length = 0; }
+  ok(w.st === 'done', `two computer players sharing one walker get across (${w.fin.toFixed(0)} s, ${w.falls} falls)`);
 }
 
 // Reports from other phones.

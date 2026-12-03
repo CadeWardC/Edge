@@ -20,12 +20,13 @@ const BOTS = ['Pip', 'Dot', 'Zam'];
 const SKILLS = { 0: [], 1: [.55], 2: [.4, .7], 3: [.35, .55, .75] };
 
 let mode = 'menu';            // menu (the computer walks behind it) | solo | host | client
-let run = null;               // the show: { seed, daily, roster, ws, pts, time, n }
+let run = null;               // the show: { seed, daily, together, roster, ws, pts, time, n }
 let race = null;              // the act under way: { C, t, bots, over }
 let phase = 'race';           // race | after (results and props) | over (the show has ended)
 let me = 0, paused = false, acc = 0, tick = 0, last = performance.now(), snap = true;
 let room = null, conn = null, code = '', nextId = 1, lobby = [], ready = [], afterTimer = 0, picked = false;
 let ptr = null, autoBot = null;
+let teamMode = false, votes = {};   // the host's choice in the lobby: one walker for everybody; and who chose which prop
 const keys = new Set();
 const today = () => { const d = new Date(); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); };
 
@@ -66,8 +67,8 @@ function fx(e) {
 
 // ---------- a show and its acts ----------
 const newSeed = () => (params.get('seed') | 0) || ((Math.random() * 2 ** 31) | 0) || 1;
-function startShow(seed, roster, mine, daily) {
-  run = { seed, daily: !!daily, roster, ws: roster.map((p, i) => Object.assign(S.makeWalker(i, seed), { name: p.name })), pts: roster.map(() => 0), time: roster.map(() => 0), n: 0 };
+function startShow(seed, roster, mine, daily, together) {
+  run = { seed, daily: !!daily, together: !!together, roster, ws: roster.map((p, i) => Object.assign(S.makeWalker(i, seed), { name: p.name })), pts: roster.map(() => 0), time: roster.map(() => 0), n: 0 };
   me = mine;
   const box = $('track'); box.textContent = '';
   roster.forEach((_, i) => { const d = document.createElement('i'); d.style.background = COLORS[i]; if (i === me) d.className = 'me'; box.append(d); });
@@ -75,7 +76,8 @@ function startShow(seed, roster, mine, daily) {
 function startAct(n) {
   run.n = n;
   for (const w of run.ws) { S.resetWalker(w); w.td = 0; w.tth = 0; }
-  race = { C: S.makeCourse(run.seed, n), t: -S.LEAD, bots: run.roster.map((p, i) => p.bot ? makeBot(p.skill, S.mix(run.seed, 700 + n * 10 + i)) : null), over: false, count: '', gust: null };
+  for (const p of lobby) p.inp = null;
+  race = { C: S.makeCourse(run.seed, n, run.together), t: -S.LEAD, bots: run.roster.map((p, i) => p.bot ? makeBot(p.skill, S.mix(run.seed, 700 + n * 10 + i)) : null), over: false, count: '', gust: null };
   phase = 'race'; snap = true; ptr = null; tick = 0; acc = 0; picked = false; paused = false; clearTimeout(afterTimer);
   autoBot = params.has('bot') ? makeBot(+params.get('bot') || .7, 5) : null;
   $('hVenue').textContent = race.C.venue.name;
@@ -101,11 +103,12 @@ function startSolo(daily) {
   startAct(0);
 }
 function startHosted() {
-  const seed = newSeed(), roster = makeRoster(lobby.map(p => p.name));
-  lobby.forEach((p, i) => { p.slot = i; });
+  // Together, everybody shares the first rope's walker and the computer walks the other three.
+  const seed = newSeed(), tog = teamMode, roster = makeRoster(tog ? ['The troupe'] : lobby.map(p => p.name));
+  lobby.forEach((p, i) => { p.slot = tog ? 0 : i; });
   setMode('host');
-  for (const p of lobby) if (p.conn) p.conn.send({ k: 'show', seed, you: p.slot, roster: roster.map(({ name, bot }) => ({ name, bot })) });
-  startShow(seed, roster, 0, false);
+  for (const p of lobby) if (p.conn) p.conn.send({ k: 'show', seed, you: p.slot, tog, roster: roster.map(({ name, bot }) => ({ name, bot })) });
+  startShow(seed, roster, 0, false, tog);
   startAct(0);
 }
 function leave() {
@@ -143,31 +146,42 @@ function showAfter(res) {
   run.pts = res.pts; run.time = res.time; ptr = null; paused = false;
   const venue = race.C.venue.name;
   if (res.n >= S.ACTS - 1) { showOver(res); return; }
-  phase = 'after'; ready = run.roster.map(p => p.bot);
+  phase = 'after'; ready = run.roster.map(p => p.bot); votes = {};
+  const tog = run.together;
   $('aTitle').textContent = `Act ${res.n + 1} · ${venue}`;
   const place = res.ord.indexOf(me);
   $('aSub').textContent = (res.fin[me] ? `You were ${ORD[place]} across, in ${res.fin[me].toFixed(1)} s.` : `You got ${res.d[me]} m along the rope and came ${ORD[place]}.`) + ' Time or distance, points for the act, and the total:';
   rows($('aRows'), res.ord, res, false);
   const extra = lastOnPoints(res.pts, me), offer = S.offers(run.seed, res.n, me, run.ws[me].perks, extra ? 4 : 3), box = $('aCards');
   box.textContent = '';
-  const hint = () => { $('aHint').textContent = picked ? (ready.every(Boolean) || mode === 'solo' ? '' : 'Waiting for the others to choose.') : 'Choose a prop to keep for the rest of the show.' + (extra ? ' You are last on points, so you get four to choose from.' : ''); };
+  const hint = () => { $('aHint').textContent = picked ? (ready.every(Boolean) || mode === 'solo' ? '' : 'Waiting for the others to choose.') : (tog ? 'Everyone chooses. The troupe keeps the prop most of you choose.' : 'Choose a prop to keep for the rest of the show.') + (extra ? ' You are last on points, so you get four to choose from.' : ''); };
   for (const k of offer) {
     const b = document.createElement('button'), n = document.createElement('b'), d = document.createElement('span'), have = run.ws[me].perks[k] || 0;
     n.textContent = S.PERKS[k].name + (have ? `  (you have ${have})` : ''); d.textContent = S.PERKS[k].desc; b.append(n, d);
     b.onclick = () => {
       if (picked) return;
-      picked = true; S.addPerk(run.ws[me], k); b.classList.add('on'); beep(660, .12, 'triangle', .09, 300);
+      picked = true; b.classList.add('on'); beep(660, .12, 'triangle', .09, 300);
       for (const o of box.children) o.disabled = true;
-      ready[me] = true; hint();
+      // A shared walker's prop is settled by the host once everyone has chosen.
+      if (tog) { hint(); if (conn) conn.send({ k: 'ready', n: res.n, pick: k }); else { votes[0] = k; tally(); } return; }
+      S.addPerk(run.ws[me], k); ready[me] = true; hint();
       if (conn) conn.send({ k: 'ready', n: res.n }); else nextAct();
     };
     box.append(b);
   }
   hint(); screen('after');
-  if (!offer.length) { picked = true; ready[me] = true; hint(); if (conn) conn.send({ k: 'ready', n: res.n }); }
+  if (!offer.length) { picked = true; ready[me] = true; hint(); if (conn && !tog) conn.send({ k: 'ready', n: res.n }); }
   // Nobody is kept waiting for long by a player who does not choose.
-  if (mode === 'host') afterTimer = setTimeout(() => { if (phase === 'after') startAct(run.n + 1); }, 30000);
+  if (mode === 'host') afterTimer = setTimeout(() => { if (phase !== 'after') return; if (run.together) tally(true); if (phase === 'after') startAct(run.n + 1); }, 30000);
   if (authority() && !offer.length) nextAct();
+}
+// Together: once every player has chosen (or time is up), the troupe takes the prop most of them chose.
+function tally(force) {
+  if (!run || !run.together || phase !== 'after' || !authority() || ready[0]) return;
+  if (!force && !lobby.every(p => votes[p.id])) return;
+  const best = S.chosen(S.offers(run.seed, run.n, 0, run.ws[0].perks, lastOnPoints(run.pts, 0) ? 4 : 3), lobby.map(p => votes[p.id]));
+  if (best && S.addPerk(run.ws[0], best)) { send({ k: 'prop', n: run.n, p: best }); if (lobby.length > 1) toast('The troupe takes the ' + S.PERKS[best].name.toLowerCase()); }
+  ready[0] = true; nextAct();
 }
 function nextAct() { if (authority() && phase === 'after' && ready.every(Boolean)) startAct(run.n + 1); }
 function showOver(res) {
@@ -195,7 +209,7 @@ const chat = makeChat({
 function said(p, text) {
   text = clean(text);
   if (!text || tooSoon(p)) return;
-  const m = { k: 'chat', name: p.name, c: COLORS[(mode === 'host' ? p.slot : lobby.indexOf(p)) % COLORS.length] || COLORS[0], text };
+  const m = { k: 'chat', name: p.name, c: COLORS[(mode === 'host' && !run.together ? p.slot : Math.max(0, lobby.indexOf(p))) % COLORS.length], text };
   send(m); chat.got(m);
 }
 
@@ -207,7 +221,7 @@ async function host() {
   code = makeCode();
   try { room = await hostRoom(code); } catch (e) { $('mMsg').textContent = 'Could not open a room: ' + (e.message || e.type || e); return; }
   $('mMsg').textContent = '';
-  lobby = [{ id: 0, name: myName(), conn: null, slot: 0 }]; nextId = 1;
+  lobby = [{ id: 0, name: myName(), conn: null, slot: 0 }]; nextId = 1; teamMode = false;
   room.onconn = c => {
     if (mode !== 'menu' || lobby.length >= S.ROPES) { c.send({ k: 'no', why: mode !== 'menu' ? 'That show has already started.' : 'Every rope is taken.' }); setTimeout(() => c.close(), 300); return; }
     const p = { id: nextId++, name: 'Walker', conn: c, slot: -1 };
@@ -216,7 +230,8 @@ async function host() {
     c.onclose = () => {
       if (!lobby.includes(p)) return;
       lobby = lobby.filter(o => o !== p);
-      if (mode === 'host' && run && run.roster[p.slot]) {
+      if (mode === 'host' && run && run.together) { toast(p.name + ' left the troupe'); tally(); }
+      else if (mode === 'host' && run && run.roster[p.slot]) {
         // The computer takes over the rope of a player who leaves.
         const r = run.roster[p.slot], w = run.ws[p.slot];
         r.bot = true; r.skill = .55; ready[p.slot] = true;
@@ -235,19 +250,27 @@ function fromPlayer(p, m) {
   if (m.k === 'name') { if (mode === 'menu') { p.name = String(m.name || 'Walker').slice(0, 12); sendLobby(); } return; }
   if (m.k === 'chat') { said(p, m.text); return; }
   if (mode !== 'host' || !run || !run.roster[p.slot] || run.roster[p.slot].bot) return;
+  if (run.together) {
+    // Everybody is on one walker: players send what their thumb is doing, and which prop they would take.
+    if (m.k === 'in' && phase === 'race' && m.n === run.n) p.inp = { go: !!m.go, u: clamp(+m.u || 0, -1, 1) };
+    else if (m.k === 'ready' && phase === 'after' && m.n === run.n && typeof m.pick === 'string' && S.PERKS[m.pick]) { votes[p.id] = m.pick; tally(); }
+    return;
+  }
   if (m.k === 'w' && phase === 'race') { const r = S.report(m, race.C); if (r) heard(run.ws[p.slot], r); }
   else if (m.k === 'ready' && phase === 'after' && m.n === run.n) { ready[p.slot] = true; nextAct(); if (phase === 'after' && picked) $('aHint').textContent = 'Waiting for the others to choose.'; }
 }
 function sendLobby() {
   const players = lobby.map(({ id, name }) => ({ id, name }));
-  for (const p of lobby) if (p.conn) p.conn.send({ k: 'lobby', players, you: p.id, code });
-  drawLobby(players, 0, true);
+  for (const p of lobby) if (p.conn) p.conn.send({ k: 'lobby', players, you: p.id, code, tog: teamMode });
+  drawLobby(players, 0, true, teamMode);
 }
-function drawLobby(players, you, hosting) {
+function drawLobby(players, you, hosting, tog) {
   $('lCode').textContent = code;
   const spare = S.ROPES - players.length;
-  $('lHint').textContent = hosting ? (players.length < 2 ? 'Share this code. ' : '') + (spare ? `The computer walks the other ${spare === 1 ? 'rope' : spare + ' ropes'}.` : 'Every rope is taken.') : 'Waiting for the host to start.';
-  $('lStart').hidden = !hosting;
+  const what = tog ? 'Together: everyone balances one walker against the computer\'s three.' : 'Versus: a rope each. ' + (spare ? `The computer walks the other ${spare === 1 ? 'rope' : spare + ' ropes'}.` : 'Every rope is taken.');
+  $('lHint').textContent = hosting ? (players.length < 2 ? 'Share this code. ' : '') + what : what + ' Waiting for the host to start.';
+  $('lStart').hidden = !hosting; $('lMode').hidden = !hosting;
+  $('lMode').textContent = tog ? 'Change to Versus' : 'Change to Together';
   const box = $('lPlayers'); box.textContent = '';
   players.forEach((p, i) => {
     const d = document.createElement('div'), dot = document.createElement('i'), s = document.createElement('small');
@@ -266,17 +289,18 @@ async function join() {
   conn = c;
   c.ondata = m => {
     if (!m || typeof m !== 'object' || conn !== c) return;
-    if (m.k === 'lobby') { if (mode === 'menu') { drawLobby(m.players, m.you, false); screen('lobby'); } }
+    if (m.k === 'lobby') { if (mode === 'menu') { drawLobby(m.players, m.you, false, !!m.tog); screen('lobby'); } }
     else if (m.k === 'no') { conn = null; c.close(); screen('menu'); $('mMsg').textContent = m.why; }
     else if (m.k === 'chat') chat.got(m);
     else if (m.k === 'show' && Array.isArray(m.roster) && m.roster.length === S.ROPES) {
       setMode('client');
-      startShow(m.seed | 0, m.roster.map(p => ({ name: String(p.name || '').slice(0, 12), bot: !!p.bot })), clamp(m.you | 0, 0, S.ROPES - 1), false);
+      startShow(m.seed | 0, m.roster.map(p => ({ name: String(p.name || '').slice(0, 12), bot: !!p.bot })), m.tog ? 0 : clamp(m.you | 0, 0, S.ROPES - 1), false, !!m.tog);
       race = null; phase = 'race';
     }
     else if (!run || mode !== 'client') return;
     else if (m.k === 'act' && m.n >= 0 && m.n < S.ACTS) startAct(m.n | 0);
-    else if (m.k === 'r' && race && phase === 'race' && Array.isArray(m.w)) m.w.forEach((a, i) => { const r = i !== me && a && S.report({ n: m.n, d: a[0], th: a[1], st: a[2], fin: a[3], b: a[4], go: a[5] }, race.C); if (r && run.ws[i]) heard(run.ws[i], r); });
+    else if (m.k === 'r' && race && phase === 'race' && Array.isArray(m.w)) m.w.forEach((a, i) => { const r = (i !== me || run.together) && a && S.report({ n: m.n, d: a[0], th: a[1], st: a[2], fin: a[3], b: a[4], go: a[5] }, race.C); if (r && run.ws[i]) heard(run.ws[i], r); });
+    else if (m.k === 'prop' && run.together && m.n === run.n && typeof m.p === 'string' && S.addPerk(run.ws[0], m.p)) toast('The troupe takes the ' + S.PERKS[m.p].name.toLowerCase());
     else if (m.k === 'end' && race && m.n === run.n && phase === 'race' && [m.ord, m.gain, m.pts, m.time, m.fin, m.d].every(a => Array.isArray(a) && a.length === S.ROPES)) showAfter(m);
   };
   c.onclose = () => { if (conn === c) { conn = null; toast('The host left'); leave(); } };
@@ -285,9 +309,10 @@ async function join() {
 // What another device says about its walker. The walker glides to where it says it is.
 function heard(w, r) {
   w.td = r.d; w.tth = r.th; w.v = r.go ? S.SPEED : 0; w.bird = r.bird ? { s: r.bird } : null;
-  if (r.st === 'fall' && w.st !== 'fall') { w.st = 'fall'; w.ft = S.FALL_T; w.fs = Math.sign(r.th) || 1; w.back = w.d; }
+  const shared = run.together && w === run.ws[me];   // on the other phones a shared walker is only heard of, so its sounds are made here
+  if (r.st === 'fall' && w.st !== 'fall') { w.st = 'fall'; w.ft = S.FALL_T; w.fs = Math.sign(r.th) || 1; w.falls++; w.back = Math.floor(w.d / S.POST) * S.POST; if (shared) fx({ k: 'fall' }); }
   else if (r.st === 'walk' && w.st !== 'walk') { w.st = 'walk'; w.d = r.d; w.th = r.th; }
-  else if (r.st === 'done' && w.st !== 'done') { w.st = 'done'; w.fin = r.fin; w.d = r.d; w.th = 0; w.v = 0; }
+  else if (r.st === 'done' && w.st !== 'done') { w.st = 'done'; w.fin = r.fin; w.d = r.d; w.th = 0; w.v = 0; if (shared) fx({ k: 'done' }); }
 }
 function glide(w) {
   if (w.st === 'fall') { w.ft = Math.max(.01, w.ft - S.DT); return; }
@@ -331,13 +356,19 @@ function stepAll() {
   const { ws, roster } = run, { C } = race;
   race.t += S.DT; tick++;
   ws.forEach((w, i) => {
-    if (i === me && mode !== 'menu') { S.step(w, myInput(w), C, race.t); for (const e of w.ev) fx(e); }
+    if (i === me && mode !== 'menu' && run.together && mode === 'client') glide(w);   // the host walks the shared walker
+    else if (i === me && mode !== 'menu') {
+      const mine = myInput(w);
+      S.step(w, run.together ? S.together([mine, ...lobby.filter(p => p.conn).map(p => p.inp)]) : mine, C, race.t);
+      for (const e of w.ev) fx(e);
+    }
     else if (authority() && roster[i].bot) S.step(w, botInput(race.bots[i], w, C, race.t), C, race.t);
     else glide(w);
     w.ev.length = 0;
   });
-  if (tick % 4 === 0) {
-    if (mode === 'client' && conn) { const a = wire(ws[me]); conn.send({ k: 'w', n: run.n, d: a[0], th: a[1], st: a[2], fin: a[3], b: a[4], go: a[5] }); }
+  if (tick % (run.together ? 2 : 4) === 0) {
+    if (mode === 'client' && conn && run.together) { const a = myInput(ws[me]); conn.send({ k: 'in', n: run.n, go: a.go ? 1 : 0, u: +clamp(a.u, -1, 1).toFixed(2) }); }
+    else if (mode === 'client' && conn) { const a = wire(ws[me]); conn.send({ k: 'w', n: run.n, d: a[0], th: a[1], st: a[2], fin: a[3], b: a[4], go: a[5] }); }
     else if (mode === 'host') send({ k: 'r', n: run.n, w: ws.map(wire) });
   }
   if (authority() && !race.over && S.actOver(ws, race.t)) { race.over = true; const r = race; setTimeout(() => { if (race === r && phase === 'race') endAct(); }, mode === 'menu' ? 2500 : 1400); }
@@ -357,7 +388,7 @@ function hud() {
   let tip = '';
   if (w.st === 'done') { const first = Math.min(...ws.filter(o => o.st === 'done').map(o => o.fin)); tip = `Across in ${w.fin.toFixed(1)} s` + (race.over ? '' : `  ·  the others have ${Math.max(0, Math.ceil(first + S.WAIT - t))} s`); }
   else if (w.st === 'fall') tip = w.back === w.d ? 'Caught by your safety line' : 'Climbing back up at ' + (w.back ? `the ${w.back} m post` : 'the start');
-  else if (run.n === 0 && t < 9 && !w.falls) tip = 'Hold to walk  ·  slide your thumb to balance  ·  let go to steady yourself';
+  else if (run.n === 0 && t < 9 && !w.falls) tip = run.together && mode !== 'solo' ? 'One walker for all of you  ·  it walks while half of you hold  ·  your shifts are averaged' : 'Hold to walk  ·  slide your thumb to balance  ·  let go to steady yourself';
   else { const first = ws.filter(o => o.st === 'done'); if (first.length && !race.over) tip = `${Math.max(0, Math.ceil(Math.min(...first.map(o => o.fin)) + S.WAIT - t))} s left to get across`; }
   text($('tip'), tip); $('tip').style.opacity = tip ? 1 : 0;
 }
@@ -402,6 +433,7 @@ $('pHelp').onclick = () => { helpBack = 'pause'; screen('help'); };
 $('hClose').onclick = () => screen(helpBack);
 $('lBack').onclick = leave;
 $('lStart').onclick = startHosted;
+$('lMode').onclick = () => { teamMode = !teamMode; sendLobby(); };
 function pause() { if (phase !== 'race' || mode === 'menu') return; paused = true; ptr = null; keys.clear(); $('pTitle').textContent = mode === 'solo' ? 'Paused' : 'The show goes on'; screen('pause'); }
 $('pauseBtn').onclick = pause;
 $('pResume').onclick = () => { paused = false; if (phase === 'race') screen(null); };
