@@ -712,6 +712,10 @@ function players(s) {
     if (a.st !== 'foot') { if (c && !(a.st === 'in' && s.in && s.in.foot)) { a.x = c.x; a.y = c.y; } continue; }
     if (push) { a.gx = clamp(a.x + a.jx / push * 24, 6, W - 6); a.gy = clamp(a.y + a.jy / push * 24, 6, W - 6); a.want = null; a.goin = null; a.stick = true; }
     else if (a.stick) { a.stick = false; a.gx = null; }
+    if (push && a.jy < -.3 && (a.ecd = (a.ecd || 0) - DT) <= 0) {      // pushing up at a door: in you go
+      const i = s.pois.findIndex(p => (p.crates.length || p.surv) && hyp(a.x - p.x, a.y - p.y - 18) < 11);
+      if (i >= 0) { a.ecd = 1.5; a.x = s.pois[i].x; a.y = s.pois[i].y + 18; const e = act(s, { k: 'enter', poi: i }, a.id); if (e) s.ev.push({ k: 'cant', by: a.id, why: e }); if (a.st !== 'foot') continue; }
+    }
     if (a.goin != null) {                                // on the way to a place, to go in on foot
       const p = s.pois[a.goin]; a.gx = p.x; a.gy = p.y + 18;
       if (hyp(a.x - p.x, a.y - p.y - 18) < 12) { const i = a.goin, e = act(s, { k: 'enter', poi: i }, a.id); a.goin = null; a.gx = null; if (e) s.ev.push({ k: 'cant', by: a.id, why: e }); if (a.st !== 'foot') continue; }

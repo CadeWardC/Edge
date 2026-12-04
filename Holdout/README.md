@@ -23,7 +23,7 @@ or with up to three friends holding the same camp, each on their own phone.
   towers), and a friend who stands over them gets them up on the spot.
 - **Every fifth round is a boss**, and each is tougher than the last: the Butcher, the Alpha Hound and its pack of
   dogs, the Colossus, then the same three again half as tough again each time.
-- **You are a survivor on the map**, not a hand in the sky: push the stick (or tap the ground) to walk. On foot you shoot what comes
+- **You are a survivor on the map**, not a hand in the sky: push the left stick to walk; taps never move anybody. On foot you shoot what comes
   close and mend what you stand next to. Get in the truck and the same stick drives it.
 - **What nobody has seen is black.** The camp sees a ring around itself; the rest of the map, and the places to
   loot, have to be found on foot or by truck. Ground nobody is looking at now is dim and shows no zombies.
@@ -37,9 +37,9 @@ or with up to three friends holding the same camp, each on their own phone.
   there is not.
 - **Solid walls**: nobody walks through walls, towers, the bunker or the buildings in town; taps find the way
   round. A **gate** is a wall your own people pass through and zombies have to break.
-- **The truck**: tap a marked place to send it there; tap bare ground to lay waypoints. It burns fuel, zombies
+- **The truck**: steer it with the stick and let go beside a place to park there. It burns fuel, zombies
   claw at it, and it takes a ram plow, armor plating, headlights, cargo racks and a bigger tank.
-- **Going inside**: tap a place and you walk there and go in; no truck needed. On foot the bag holds four crates
+- **Going inside**: walk up to a door and push up to go in; no truck needed. On foot the bag holds four crates
   and you carry it home yourself (slower, and lost if you go down). With the truck parked there, it holds what the
   truck has room for. Each place has
   its own rooms, dark until you have looked into them. The sticks work as they do outside; stop beside a crate to search it, push down onto

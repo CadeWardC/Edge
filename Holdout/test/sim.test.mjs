@@ -403,5 +403,12 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   act(s, { k: 'aim', x: 0, y: 0 }); p.zin.length = 0; me.x = (DOOR % IW) * 16 + 8; me.y = (IH - 1) * 16 + 4; act(s, { k: 'stick', x: 0, y: 1 }); step(s); step(s);
   ok(!s.in && a.st === 'foot', 'pushing down onto the mat walks you out');
 }
+{
+  // no taps to walk: you go in by walking up to the door
+  const s = create(9); s.timer = 1e9; const a = s.ps[0], p = s.pois.find(p => p.crates.length);
+  a.x = p.x + 4; a.y = p.y + 40; act(s, { k: 'stick', x: 0, y: -1 });
+  for (let i = 0; i < 4 / DT && !s.in; i++) step(s);
+  ok(s.in && s.in.foot && a.st === 'in', 'walking up to a door with the stick takes you in');
+}
 if (failed) { console.error(failed + ' failed'); process.exit(1); }
 console.log('all good');

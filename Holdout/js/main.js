@@ -397,7 +397,7 @@ for (const k in THROW) {
 
 
 function tap(cx, cy, kind) {
-  if (mine(s)) { const [x, y] = R.inTile(cx, cy); if (cmd({ k: 'walk', x, y }, true)) sfx('tap'); else sfx('err'); return; }
+  if (mine(s)) return;                                 // inside a place everything is done with the sticks
   const [wx, wy] = R.toWorld(cx, cy), tx = Math.floor(wx / T), ty = Math.floor(wy / T), c = s.car;
   if (s.ps[me] && s.ps[me].st === 'down' && !build) { cmd({ k: 'ping', x: wx, y: wy }, true); return; }       // down: all a tap can do is point
   const finger = Math.max(14, 24 * R.cam.dpr / R.cam.sc);                     // a fingertip, in world pixels
@@ -412,21 +412,16 @@ function tap(cx, cy, kind) {
     const p = s.pois[pi], name = POI[p.type].name;
     if (c && c.at === pi && c.by === me) { cmd({ k: 'enter', poi: pi }); return; }
     if (!p.crates.length && !p.surv) return toast(`${name}: EMPTY UNTIL THE NEXT BOSS FALLS`);
-    if (!drive) { if (cmd({ k: 'enter', poi: pi })) { if (s.ps[me] && s.ps[me].st === 'foot') toast(`ON FOOT TO THE ${name}`); follow = false; } return; }      // no truck needed: walk there and go in
-    if (cmd({ k: 'go', poi: pi, clear: !drive || !c.wp.length || c.wp[0].home })) { toast(drive ? `TRUCK TO THE ${name}` : `TO THE TRUCK, THEN THE ${name}`); sfx('engine'); follow = true; if (panel !== 'car') open('car', true); }
+    const a = s.ps[me];                                  // nobody is sent anywhere by a tap: walk or drive up to the door
+    if (!drive && a && a.st === 'foot' && Math.hypot(a.x - p.x, a.y - p.y - 18) < 16) cmd({ k: 'enter', poi: pi });
+    else toast(drive ? `${name}: PARK AT THE DOOR, THEN TAP IT` : `${name}: WALK UP TO THE DOOR TO GO IN`);
     return;
   }
-  if (c && c.state !== 'wreck' && Math.hypot(c.x - wx, c.y - wy) < finger) { if (!drive && c.by < 0) cmd({ k: 'board' }, true); return open('car'); }
-  if (drive && c) {
-    if (Math.abs(wx - HQX) < 20 && Math.abs(wy - HQY - 6) < 28) { cmd({ k: 'home' }); return; }
-    if (cmd({ k: 'go', x: wx, y: wy, clear: c.wp.length && c.wp[0].home })) sfx('engine');
-    return;
-  }
+  if (c && c.state !== 'wreck' && Math.hypot(c.x - wx, c.y - wy) < finger) { const a = s.ps[me]; if (!drive && c.by < 0 && a && a.st === 'foot') { if (Math.hypot(c.x - a.x, c.y - a.y) < 30) cmd({ k: 'board' }, true); else toast('WALK UP TO THE TRUCK TO GET IN'); } return open('car'); }
   const b = bldAt(s, tx, ty);
   if (b && panel !== 'sel') { sel = b; return open('sel'); }
   if (!b && Math.abs(wx - HQX) < 16 && Math.abs(wy - HQY) < 16 && panel !== 'camp') return open('camp');
-  if (panel) open('');
-  cmd({ k: 'move', x: wx, y: wy });                                           // anywhere else: walk there
+  if (panel) open('');                                 // anywhere else a tap does nothing: the sticks do the walking
 }
 
 // ---- the loop ----
