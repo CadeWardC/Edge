@@ -137,6 +137,41 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   ok(n > 150 && worst < 60, `working out the paths again after a wall goes up is quick (${worst.toFixed(1)} ms at worst)`);
 }
 
+// ---- the players themselves: on foot at the camp, in the truck, down and up again ----
+{
+  const s = create(5, 2), a = s.ps[0], b = s.ps[1];
+  ok(s.ps.length === 2 && a.st === 'foot' && Math.hypot(a.x - b.x, a.y - b.y) > 4, 'every player has somebody standing at the camp');
+  act(s, { k: 'move', x: a.x + 60, y: a.y + 40 }, 0);
+  const x0 = a.x; for (let i = 0; i < 5 / DT; i++) step(s);
+  ok(Math.abs(a.x - x0 - 60) < 2 && b.gx == null, 'a tap sends your own player walking, and nobody else');
+  s.res = { cash: 999, mat: 999, food: 30, gun: 5, med: 2, fuel: 50 };
+  act(s, { k: 'buycar' }, 0);
+  ok(!act(s, { k: 'go', poi: 0, clear: true }, 0) && a.want && s.car.by < 0, 'sent off from a distance, the player walks to the truck first');
+  for (let i = 0; i < 8 / DT && s.car.by < 0; i++) step(s);
+  ok(s.car.by === 0 && a.st === 'car' && s.car.wp.length === 1, 'then climbs in and drives');
+  ok(act(s, { k: 'go', poi: 1 }, 1) === 'SOMEBODY ELSE IS DRIVING' && act(s, { k: 'board' }, 1) === 'SOMEBODY ELSE IS DRIVING', 'one driver at a time');
+  for (let i = 0; i < 3 / DT; i++) step(s);
+  ok(Math.hypot(a.x - s.car.x, a.y - s.car.y) < 1, 'the driver goes where the truck goes');
+  ok(!act(s, { k: 'exit' }, 0) && a.st === 'foot' && s.car.by < 0, 'and can get out anywhere');
+  const cx = s.car.x; for (let i = 0; i < 2 / DT; i++) step(s);
+  ok(s.car.x === cx && s.car.state === 'out', 'the truck waits where it was left');
+  ok(!act(s, { k: 'board' }, 1), 'somebody else can take it');
+  for (let i = 0; i < 60 / DT && s.car.by < 0; i++) step(s);
+  ok(s.car.by === 1, 'by walking over to it');
+  act(s, { k: 'home' }, 1); for (let i = 0; i < 60 / DT && s.car.state !== 'home'; i++) step(s);
+  ok(s.car.state === 'home' && b.st === 'foot' && s.car.by < 0, 'back at camp the driver gets out');
+  const z = { id: 9999, type: 'brute', x: b.x + 4, y: b.y, hp: 1e6, max: 1e6, spd: 10, cd: 0, hitcd: 0, ox: 0, oy: 0, lit: 0, lurk: -1, hx: 0, hy: 0, wx: 0, wy: 0, wt: 0, chase: false, dir: 1 };
+  s.zs.push(z); s.phase = 'wave'; s.kind = 'scav'; s.timer = 999; b.hp = 20;
+  const hp = z.hp; for (let i = 0; i < 20 / DT && b.st !== 'down'; i++) step(s);
+  ok(z.hp < hp && b.st === 'down', 'on foot a player shoots what is near, and goes down when hurt too badly');
+  ok(act(s, { k: 'move', x: 100, y: 100 }, 1) === 'YOU ARE DOWN', 'down means out of it for a moment');
+  s.zs = []; for (let i = 0; i < 10 / DT && b.st === 'down'; i++) step(s);
+  ok(b.st === 'foot' && b.hp === b.max, 'then they are back on their feet at the camp');
+  const w = bldAt(s, C, C - 5); w.hp = 5; act(s, { k: 'move', x: w.x, y: w.y + 14 }, 0);
+  for (let i = 0; i < 12 / DT; i++) step(s);
+  ok(a.fix > 0 && w.hp > 60, 'standing by something damaged, a player mends it');
+}
+
 // ---- playing together: the rules for several players, and a guest's copy kept in step by the host's pictures ----
 {
   const a = create(77, 1), b = create(77, 4);
@@ -147,7 +182,7 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   const h = create(31, 2), g = create(31, 2); g.me = 1;
   ok(JSON.stringify(h.pois.map(p => [p.tx, p.ty, [...p.tiles]])) === JSON.stringify(g.pois.map(p => [p.tx, p.ty, [...p.tiles]])), 'both phones lay out the same map from the seed');
   h.res = { cash: 999, mat: 999, food: 30, gun: 5, med: 2, fuel: 50 };
-  act(h, { k: 'build', type: 'gun', x: 20, y: 22 }, 1); act(h, { k: 'buycar' }, 1); act(h, { k: 'go', poi: 3, clear: true }, 0); act(h, { k: 'start' }, 1);
+  act(h, { k: 'build', type: 'gun', x: 20, y: 22 }, 1); act(h, { k: 'buycar' }, 1); act(h, { k: 'go', poi: 3, clear: true }, 1); act(h, { k: 'start' }, 1);
   const sync = () => apply(g, JSON.parse(JSON.stringify(snap(h))));
   for (let i = 0; i < 40 / DT && h.car.at < 0; i++) { step(h); if (i % 3 === 0) sync(); }
   sync();
@@ -164,7 +199,8 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   ease(g, .1);
   ok(Math.abs(g.in.me.x - h.in.me.x) < 2 && Math.abs(g.in.me.y - h.in.me.y) < 2, 'and stands where the host says');
   ok(JSON.stringify(snap(h)).length < 20000, 'a picture of the camp is small enough to send ten times a second');
-  ok(!act(h, { k: 'bail' }, 1) && !h.in && h.ev.some(e => e.k === 'ko' && e.by === 1), 'a player who drops out while inside leaves the place empty');
+  ok(g.ps[1].st === 'in' && g.ps[0].st === 'foot', 'and knows who is where');
+  ok(!act(h, { k: 'bail' }, 1) && !h.in && h.ev.some(e => e.k === 'ko' && e.by === 1) && h.car.by < 0 && h.ps[1].gone, 'a player who drops out while inside leaves the place and the truck empty');
   sync(); ok(!g.in, 'and the guest is told');
 }
 if (failed) { console.error(failed + ' failed'); process.exit(1); }

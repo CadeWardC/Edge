@@ -1,6 +1,6 @@
 # Holdout
 
-A pixel-art base defense and scavenging game that runs in the browser and installs as an app (PWA). Zombies come at
+A base defense and scavenging game that runs in the browser and installs as an app (PWA). Zombies come at
 a bunker in waves; you wall it in, put towers up, and send a truck out to the ruins for what the camp needs. Alone,
 or with up to three friends holding the same camp, each on their own phone.
 
@@ -10,9 +10,13 @@ or with up to three friends holding the same camp, each on their own phone.
   come from all come from the run's seed. After round 15 you can keep going for as long as the walls stand.
 - **Every fifth round is a boss**, and each is tougher than the last: the Butcher, the Alpha Hound and its pack of
   dogs, the Colossus, then the same three again half as tough again each time.
-- **Together**: one player hosts and gives the others a four-letter code. Everybody shares one camp, one purse and
-  one truck; anyone can build, start the round or drive, and one at a time goes inside a place while the rest keep
-  the walls up. Waves and bosses grow with the number of players, nobody can pause, and there is a chat.
+- **You are a survivor on the map**, not a hand in the sky: tap the ground to walk. On foot you shoot what comes
+  close, mend what you stand next to, and can be knocked down for a few seconds. Get in the truck to drive it.
+- **What nobody has seen is black.** The camp sees a ring around itself; the rest of the map, and the places to
+  loot, have to be found on foot or by truck. Ground nobody is looking at now is dim and shows no zombies.
+- **Together**: one player hosts and gives the others a four-letter code. Everybody has a player of their own and shares one camp, one purse and
+  one truck; anyone can build or start the round, and one at a time drives and goes inside a place while the rest
+  keep the walls up. Waves and bosses grow with the number of players, nobody can pause, and there is a chat.
 - **The round after a boss is for scavenging**: few zombies, and every place on the map is full of crates again.
 - **Build** inside the ring around the bunker: walls (wood, then metal, then concrete), gun towers, sniper nests,
   flamers, searchlights, barbed wire (dogs all but stop on it) and landmines. Tap anything you built to upgrade,
@@ -54,8 +58,8 @@ sound made with the Web Audio API.
 | --- | --- |
 | `js/data.js` | Every number that sets the balance: buildings, zombies, bosses, places, crates, the truck and its upgrades. Start here to add or tune something. |
 | `js/sim.js` | The game: rounds, paths, zombies, towers, the truck, the insides of the places, food. No DOM. Everything the player does goes through `act(s, command)`, everything that happened comes out in `s.ev`, and every random number comes from the seed. |
-| `js/sprites.js` | The pictures. Characters and icons are rows of letters (one letter, one pixel); buildings are stacked rectangles. |
-| `js/render.js` | Drawing: the world at a whole number of screen pixels per pixel, the night and fog sheet with holes cut for lights, weather, markers. |
+| `js/sprites.js` | The pictures: every person, zombie, building and icon is a small function that draws smooth outlined shapes. |
+| `js/render.js` | Drawing: the painted ground, everything standing on it back to front, the fog of war, the night and weather sheet with holes cut for lights, markers. |
 | `js/audio.js` | Sound effects. |
 | `js/main.js` | Menus, the lobby, the HUD, panels, touch controls and the game loop. |
 | `js/sync.js` | Playing together: the host's game written down small (`snap`), laid over a guest's copy (`apply`) and smoothed between pictures (`ease`). No DOM. |
@@ -65,8 +69,8 @@ sound made with the Web Audio API.
 Adding things, step by step:
 
 - **A tower, trap or wall level**: an entry in `BUILD` (`data.js`), its behaviour in `towers()` (`sim.js`) if it is
-  a new kind, and a picture in `sprites.js`. The build menu and the upgrade panel pick it up from the table.
-- **A zombie or boss**: an entry in `ZOM` (and `BOSSES`), a sprite in `initSprites()`, and its place in the waves in
+  a new kind, and a drawing in `sprites.js`. The build menu and the upgrade panel pick it up from the table.
+- **A zombie or boss**: an entry in `ZOM` (and `BOSSES`), a look in `ZLOOK` (`sprites.js`), and its place in the waves in
   `startRound()`.
 - **A place to loot or a truck upgrade**: an entry in `POI` or `CARUP`.
 - **Playing together**: the host's phone runs `sim.js` and sends a picture of it ten times a second. A guest's taps

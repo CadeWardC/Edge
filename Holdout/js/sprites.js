@@ -1,5 +1,6 @@
-// Every picture in the game is drawn here, in code, onto small canvases: nothing is downloaded.
-// Characters and icons are written as rows of letters (one letter, one pixel); buildings are stacked rectangles.
+// Every picture in the game is drawn here, in code: nothing is downloaded. Things are drawn straight onto the
+// game's canvas as smooth shapes with a dark outline (the same hand as Warcamp), in world units: a tile is 16.
+// Only the little icons are kept as pictures, because the page's buttons and counters use them too.
 import { POI } from './data.js';
 
 export const PAL = {
@@ -7,153 +8,205 @@ export const PAL = {
   r: '#b13e53', R: '#5d275d', o: '#ef7d57', y: '#ffcd75', u: '#41a6f6', U: '#3b5dc9', n: '#29366f', c: '#73eff7',
   d: '#c28a52', D: '#8a5a34', b: '#6e4428', t: '#f0c8a0', s: '#8a6fa8', S: '#5d4a7a', p: '#3b4466', e: '#ffcd75',
 };
-const K = PAL.k;
+export const INK = '#241f2e';
+export const PCOL = ['#ffcd75', '#73eff7', '#a7f070', '#ef7d57'];            // one colour per player
 const cv = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
 
-export function mk(rows, swap) {
-  const w = Math.max(...rows.map(r => r.length)), c = cv(w, rows.length), x = c.getContext('2d');
-  rows.forEach((r, j) => { for (let i = 0; i < r.length; i++) { const ch = r[i]; if (ch === '.' || ch === ' ') continue; x.fillStyle = (swap && swap[ch]) || PAL[ch] || '#f0f'; x.fillRect(i, j, 1, 1); } });
-  return c;
+export function rr(g, x, y, w, h, r) {
+  g.beginPath();
+  g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
 }
-function flip(c) { const o = cv(c.width, c.height), x = o.getContext('2d'); x.translate(c.width, 0); x.scale(-1, 1); x.drawImage(c, 0, 0); return o; }
-function grow(c, k) { const o = cv(c.width * k, c.height * k), x = o.getContext('2d'); x.imageSmoothingEnabled = false; x.drawImage(c, 0, 0, o.width, o.height); return o; }
-function rot(c, q) {
-  if (!q) return c;
-  const o = cv(q % 2 ? c.height : c.width, q % 2 ? c.width : c.height), x = o.getContext('2d');
-  x.imageSmoothingEnabled = false; x.translate(o.width / 2, o.height / 2); x.rotate(q * Math.PI / 2); x.drawImage(c, -c.width / 2, -c.height / 2);
-  return o;
+const line = (g, x1, y1, x2, y2) => { g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke(); };
+const disc = (g, x, y, r) => { g.beginPath(); g.arc(x, y, r, 0, 7); };
+const oval = (g, x, y, rx, ry) => { g.beginPath(); g.ellipse(x, y, rx, ry, 0, 0, 7); };
+const pen = (g, w = .9) => { g.lineWidth = w; g.strokeStyle = INK; g.lineJoin = 'round'; g.lineCap = 'round'; };
+const fs = (g, col) => { g.fillStyle = col; g.fill(); g.stroke(); };
+const shadow = (g, x, y, rx, ry) => { g.fillStyle = 'rgba(0,0,0,.24)'; oval(g, x, y, rx, ry); g.fill(); };
+// A box seen from above and slightly in front: a top face, and a darker front face below it.
+function block(g, x, y, w, h, d, top, front, r = 2) {
+  g.fillStyle = front; rr(g, x, y + d, w, h, r); g.fill(); g.stroke();
+  g.fillStyle = top; rr(g, x, y, w, h, r); g.fill(); g.stroke();
 }
-function paint(w, h, fn) { const c = cv(w, h), x = c.getContext('2d'); fn((col, a, b, ww, hh) => { x.fillStyle = col; x.fillRect(a, b, ww, hh); }, x); return c; }
 
-const WALK = [[
-  '..kkkk..', '.kGgggk.', '.kGgegk.', '.kGggrk.', '..kssk..', '.kssgggk', '.ksskkk.', '.kssSk..', '.kpppk..', '.kp.pk..', '.kk.kk..',
-], [
-  '..kkkk..', '.kGgggk.', '.kGgegk.', '.kGggrk.', '..kssk..', '.kssgggk', '.ksskkk.', '.kssSk..', '.kpppk..', '..kpk...', '..kkk...',
-]];
-const DOG = [[
-  '.........kk.', 'k.......kbbk', 'kbbbbbbbbbek', '.kbbbbbbbkr.', '.kbkkkkkbk..', '.kk.....kk..',
-], [
-  '.........kk.', 'k.......kbbk', 'kbbbbbbbbbek', '.kbbbbbbbkr.', '..kbkkkbk...', '...kk.kk....',
-]];
-const BRUTE = [[
-  '...kkkkkk...', '..kGgggggk..', '..kGggegek..', '..kGgggrrk..', '.kksssssskk.', 'kggsssssgggk', 'kggsSsssgggk', 'kgksSsssskgk', '.kkssSsssk..', '..kpppppk...', '..kppkppk...', '..kpk.kpk...', '..kkk.kkk...',
-], [
-  '...kkkkkk...', '..kGgggggk..', '..kGggegek..', '..kGgggrrk..', '.kksssssskk.', 'kggsssssgggk', 'kggsSsssgggk', 'kgksSsssskgk', '.kkssSsssk..', '..kpppppk...', '..kppkppk...', '.kpk...kpk..', '.kkk...kkk..',
-]];
-const PERSON = ['..kkkk..', '.kbbbbk.', '.kbttbk.', '.kttttk.', '..kttk..', '.kuuuuk.', 'kukuukuk', 'ktkuuktk', '.kppppk.', '.kp..pk.', '.kk..kk.'];
-const WAVE = ['k.kkkk.k', 'tkbbbbkt', 'kkbttbkk', 'kuttttuk', '.kkttkk.', '.kuuuuk.', '.kuuuuk.', '.kuuuuk.', '.kppppk.', '.kp..pk.', '.kk..kk.'];
-
-const ICON = {
-  cash: ['..kkkk..', '.kyyyyk.', 'kyyooyyk', 'kyoyyyyk', 'kyoyyyyk', 'kyyooyyk', '.kyyyyk.', '..kkkk..'],
-  mat: ['kkkkkkkk', 'kddddddk', 'kkkkkkkk', 'kDDdDDDk', 'kkkkkkkk', 'kddddDdk', 'kkkkkkkk', '........'],
-  food: ['.kkkkkk.', 'kllllllk', 'kkkkkkkk', 'krrrrrrk', 'krwwrrrk', 'krrrrrrk', 'kkkkkkkk', '........'],
-  gun: ['........', 'kkkkkkkk', 'kllllllk', 'kkkkkmmk', '..kMkkk.', '..kMk...', '..kkk...', '........'],
-  med: ['kkkkkkkk', 'kwwrrwwk', 'kwwrrwwk', 'krrrrrrk', 'krrrrrrk', 'kwwrrwwk', 'kwwrrwwk', 'kkkkkkkk'],
-  fuel: ['.kkk.kk.', 'krrrkok.', 'krrrrrrk', 'krorrork', 'krroorrk', 'krorrork', 'krrrrrrk', 'kkkkkkkk'],
-  surv: ['..kkkk..', '.kbbbbk.', '.kttttk.', '.ktkktk.', '..kttk..', '.kuuuuk.', 'kuuuuuuk', 'kkkkkkkk'],
-  heart: ['.kk..kk.', 'krrkkrrk', 'krwrrrrk', 'krrrrrrk', '.krrrrk.', '..krrk..', '...kk...', '........'],
-  skull: ['.kkkkkk.', 'kwwwwwwk', 'kwkwwkwk', 'kwwwwwwk', '.kwkkwk.', '.kwwwwk.', '..kkkk..', '........'],
-  star: ['...kk...', '..kyyk..', 'kkkyykkk', 'kyyyyyyk', '.kyyyyk.', '.kyykyyk', 'kyk..kyk', 'kk....kk'],
-  truck: ['........', 'kkkkkk..', 'kddddkkk', 'kddddkuk', 'krrrrrrk', 'kkkrrkkk', '.kk..kk.', '........'],
+// ---- icons: 8 units across, drawn large and shrunk by whoever shows them ----
+const ICONS = {
+  cash(g) { disc(g, 4, 4, 3.2); fs(g, '#ffcd75'); g.strokeStyle = '#c98f3a'; g.lineWidth = .7; disc(g, 4, 4, 1.9); g.stroke(); },
+  mat(g) { for (const [y, c] of [[1, '#c28a52'], [3.2, '#a8733f'], [5.4, '#c28a52']]) { rr(g, .8, y, 6.4, 1.8, .6); fs(g, c); } },
+  food(g) { rr(g, 1.4, 1, 5.2, 6, 1); fs(g, '#b13e53'); g.fillStyle = '#f4f4f4'; g.fillRect(1.8, 3, 4.4, 1.6); g.fillStyle = '#94b0c2'; g.fillRect(1.8, 1.4, 4.4, .8); },
+  gun(g) { g.beginPath(); g.moveTo(.6, 2.2); g.lineTo(7.4, 2.2); g.lineTo(7.4, 4); g.lineTo(4.4, 4); g.lineTo(3.6, 6.8); g.lineTo(1.6, 6.8); g.lineTo(2, 4); g.lineTo(.6, 4); g.closePath(); fs(g, '#94b0c2'); },
+  med(g) { rr(g, .8, .8, 6.4, 6.4, 1.4); fs(g, '#f4f4f4'); g.fillStyle = '#b13e53'; g.fillRect(3.2, 1.8, 1.6, 4.4); g.fillRect(1.8, 3.2, 4.4, 1.6); },
+  fuel(g) { rr(g, 1.2, 1.6, 5.6, 5.6, 1); fs(g, '#ef7d57'); rr(g, 4.2, .5, 2, 1.6, .4); fs(g, '#b13e53'); g.strokeStyle = '#7a2a3a'; g.lineWidth = .7; line(g, 2.4, 3, 5.6, 6); line(g, 5.6, 3, 2.4, 6); },
+  surv(g) { g.beginPath(); g.arc(4, 8.4, 3.4, Math.PI, 0); g.closePath(); fs(g, '#41a6f6'); disc(g, 4, 3, 2.1); fs(g, '#f0c8a0'); g.fillStyle = '#6e4428'; g.beginPath(); g.arc(4, 2.6, 2.1, Math.PI, 0); g.fill(); },
+  heart(g) { g.beginPath(); g.moveTo(4, 7); g.bezierCurveTo(-1.5, 3.5, 1.5, -.5, 4, 2.4); g.bezierCurveTo(6.5, -.5, 9.5, 3.5, 4, 7); fs(g, '#b13e53'); },
+  skull(g) { g.beginPath(); g.arc(4, 3.4, 3, Math.PI * .85, Math.PI * .15); g.lineTo(5.6, 7.2); g.lineTo(2.4, 7.2); g.closePath(); fs(g, '#f4f4f4'); g.fillStyle = INK; disc(g, 2.8, 3.6, .9); g.fill(); disc(g, 5.2, 3.6, .9); g.fill(); g.fillRect(3.7, 5.6, .6, 1.4); },
+  star(g) { g.beginPath(); for (let i = 0; i < 10; i++) { const a = -1.5708 + i * .6283, r = i % 2 ? 1.5 : 3.5; g.lineTo(4 + Math.cos(a) * r, 4.2 + Math.sin(a) * r); } g.closePath(); fs(g, '#ffcd75'); },
+  truck(g) { rr(g, .6, 2.4, 4.4, 3, .6); fs(g, '#c28a52'); rr(g, 4.6, 3, 2.8, 2.4, .7); fs(g, '#b13e53'); g.fillStyle = INK; disc(g, 2.2, 5.9, 1); g.fill(); disc(g, 5.8, 5.9, 1); g.fill(); },
 };
-
-function wall(lv) {
-  return paint(16, 16, R => {
-    R(K, 0, 0, 16, 16);
-    if (lv === 0) { R(PAL.d, 1, 1, 14, 9); R(PAL.D, 1, 10, 14, 5); for (const x of [5, 10]) { R(PAL.D, x, 1, 1, 9); R(PAL.b, x, 10, 1, 5); } R(PAL.b, 1, 5, 14, 1); R(PAL.y, 2, 2, 2, 1); }
-    else if (lv === 1) { R(PAL.l, 1, 1, 14, 9); R(PAL.m, 1, 10, 14, 5); R(PAL.M, 1, 5, 14, 1); R(PAL.M, 8, 1, 1, 14); for (const [x, y] of [[2, 2], [13, 2], [2, 8], [13, 8], [2, 12], [13, 12]]) R(K, x, y, 1, 1); R(PAL.w, 3, 2, 3, 1); }
-    else { R('#c9d2da', 1, 1, 14, 9); R(PAL.l, 1, 10, 14, 5); R(PAL.w, 1, 1, 14, 2); R(PAL.m, 1, 12, 14, 1); R(PAL.m, 6, 4, 1, 3); R(PAL.m, 7, 6, 3, 1); R(PAL.m, 4, 10, 1, 2); R(PAL.m, 11, 13, 1, 2); }
-  });
-}
-function base(type) {
-  return paint(16, 16, R => {
-    if (type === 'gun') { R(K, 1, 2, 14, 13); R(K, 2, 1, 12, 15); R('#d9b877', 2, 2, 12, 12); R(PAL.D, 2, 12, 12, 2); for (const x of [5, 9, 13]) R(PAL.D, x, 2, 1, 10); R(PAL.D, 2, 6, 12, 1); R(PAL.M, 5, 4, 6, 6); R(K, 6, 5, 4, 4); }
-    else if (type === 'sniper') { R(K, 1, 0, 14, 16); R(PAL.d, 2, 1, 12, 10); R(PAL.D, 2, 11, 12, 4); R(PAL.b, 2, 4, 12, 1); R(PAL.b, 2, 8, 12, 1); R(K, 4, 11, 1, 4); R(K, 11, 11, 1, 4); R(PAL.b, 6, 12, 4, 1); R(PAL.M, 6, 3, 4, 5); }
-    else if (type === 'flame') { R(K, 1, 1, 14, 14); R(PAL.M, 2, 2, 12, 12); R(PAL.m, 2, 2, 12, 1); R(K, 3, 4, 6, 8); R(PAL.r, 4, 5, 4, 6); R(PAL.o, 4, 7, 4, 1); R(PAL.w, 4, 5, 1, 2); R(PAL.l, 10, 6, 3, 4); }
-    else { R(K, 1, 1, 14, 14); R(PAL.m, 2, 2, 12, 12); R(PAL.l, 2, 2, 12, 1); R(PAL.M, 2, 12, 12, 2); R(K, 4, 4, 8, 8); R(PAL.l, 5, 5, 6, 6); R(PAL.y, 6, 6, 4, 4); R(PAL.w, 7, 7, 2, 2); }
-  });
-}
-const wire = lv => paint(16, 16, R => {
-  const a = lv ? PAL.w : PAL.l, b = lv ? PAL.l : PAL.m;
-  for (let i = 0; i < 16; i += 2) { R(b, i, (i * 3 + 2) % 7 + 2, 1, 1); R(a, i + 1, (i * 5 + 1) % 6 + 8, 1, 1); }
-  for (let i = 1; i < 15; i++) { R(i % 3 ? b : a, i, 4 + (i % 4 < 2 ? 0 : 1), 1, 1); R(i % 3 ? b : a, i, 11 + (i % 4 < 2 ? 1 : 0), 1, 1); }
-  for (const x of [1, 7, 13]) { R(PAL.b, x, 2, 2, 12); R(K, x, 13, 2, 1); R(PAL.D, x, 2, 2, 1); }
-  if (lv) for (const x of [4, 10]) { R(PAL.w, x, 3, 1, 1); R(PAL.w, x + 1, 12, 1, 1); R(PAL.w, x, 7, 1, 1); }
-});
-const mine = on => paint(16, 16, R => { R(K, 5, 6, 6, 5); R(K, 6, 5, 4, 7); R(PAL.M, 6, 6, 4, 5); R(PAL.m, 6, 6, 4, 1); R(on ? PAL.r : PAL.R, 7, 7, 2, 2); });
-const hq = () => paint(32, 34, R => {
-  R(K, 0, 4, 32, 30); R(PAL.m, 1, 5, 30, 17); R(PAL.l, 1, 5, 30, 2); R(PAL.M, 1, 20, 30, 2);
-  for (const x of [8, 16, 24]) R(PAL.M, x, 7, 1, 13);
-  R(PAL.l, 1, 22, 30, 11); R('#c9d2da', 1, 22, 30, 1); R(PAL.m, 1, 31, 30, 2);
-  R(K, 12, 23, 8, 10); R(PAL.M, 13, 24, 6, 9); R(PAL.y, 18, 28, 1, 1);
-  for (const x of [4, 23]) { R(K, x, 24, 6, 5); R(PAL.y, x + 1, 25, 4, 3); R(PAL.o, x + 1, 27, 4, 1); }
-  R(K, 26, 0, 1, 10); R(PAL.r, 27, 0, 5, 4); R(PAL.R, 27, 3, 5, 1);
-  R(PAL.w, 4, 10, 1, 7); R(PAL.w, 7, 10, 1, 7); R(PAL.w, 5, 13, 2, 1);                // H on the roof
-});
-const pad = () => paint(32, 16, R => { R('#6b5340', 0, 0, 32, 16); R('#5d4836', 1, 1, 30, 14); for (let i = 0; i < 32; i += 4) { R(PAL.y, i, 0, 2, 1); R(PAL.y, i + 2, 15, 2, 1); } });
-const tree = v => paint(16, 20, R => {
-  R(PAL.b, 7, 13, 2, 6); R(K, 6, 18, 4, 1);
-  R(K, 3, 1, 10, 14); R(K, 1, 3, 14, 10); R(K, 2, 2, 12, 12);
-  R(PAL.C, 3, 2, 10, 12); R(PAL.C, 2, 3, 12, 10);
-  R(PAL.G, 4, 3, 7, 6); R(PAL.G, 3, 4, 9, 4); R(v ? PAL.g : PAL.G, 5, 4, 3, 2); R(PAL.C, 9, 8, 2, 2);
-});
-function place(type, icons) {
-  const d = POI[type];
-  return paint(36, 28, (R, x) => {
-    R(K, 0, 0, 36, 28); R(d.roof, 1, 1, 34, 14); R('rgba(26,28,44,.18)', 1, 12, 34, 3); R('rgba(255,255,255,.3)', 1, 1, 34, 1);
-    R(d.wall, 1, 15, 34, 12); R('rgba(26,28,44,.25)', 1, 25, 34, 2);
-    R(K, 15, 18, 6, 9); R(PAL.M, 16, 19, 4, 8);
-    for (const a of [4, 25]) { R(K, a, 18, 7, 5); R(PAL.n, a + 1, 19, 5, 3); R(PAL.c, a + 1, 19, 2, 1); }
-    R(K, 12, 2, 12, 12); R(PAL.w, 13, 3, 10, 10); x.drawImage(icons[d.icon], 14, 4);
-  });
-}
-function car(up) {
-  const body = up.armor > 1 ? PAL.m : up.armor ? PAL.l : PAL.r, hood = up.armor > 1 ? PAL.M : up.armor ? PAL.m : PAL.R;
-  return paint(24, 14, R => {
-    R(K, 4, 0, 4, 14); R(K, 14, 0, 4, 14); R(K, 1, 1, 19, 12);
-    R(body, 2, 2, 17, 10); R(PAL.b, 3, 3, 8, 8); R(PAL.D, 3, 3, 8, 1);
-    if (up.cargo) { R(PAL.d, 4, 5, 3, 3); R(PAL.d, 8, 7, 2, 3); } if (up.cargo > 1) R(PAL.y, 4, 9, 3, 1);
-    R(PAL.u, 13, 3, 2, 8); R(PAL.c, 13, 3, 2, 1); R(hood, 16, 3, 3, 8);
-    R(PAL.y, 19, 2, 1, 2); R(PAL.y, 19, 10, 1, 2);
-    if (up.lights) { R(PAL.w, 19, 2, 1, 3); R(PAL.w, 19, 9, 1, 3); R(PAL.w, 12, 2, 1, 1); R(PAL.w, 12, 11, 1, 1); }
-    if (up.ram) { R(K, 20, 0, 4, 14); R(PAL.l, 21, 1, 2, 12); R(PAL.w, 22, 1, 1, 12); R(PAL.m, 21, 6, 2, 2); }
-  });
-}
-
 export const S = {};
-const cars = new Map();
-export function carSprite(up) {
-  const key = `${up.ram}${up.armor}${up.lights}${up.cargo}`;
-  if (!cars.has(key)) { const c = car(up); cars.set(key, [0, 1, 2, 3].map(q => rot(c, q))); }
-  return cars.get(key);
-}
 export function initSprites() {
   if (S.icon) return;
-  S.icon = {}; for (const k in ICON) S.icon[k] = mk(ICON[k]);
-  const two = (rows, swap, k = 1) => { const r = rows.map(f => grow(mk(f, swap), k)); return { r, l: r.map(flip) }; };
-  S.z = {
-    walker: two(WALK), runner: two(WALK, { g: '#d8e6a0', G: '#94b0c2', s: PAL.r, S: PAL.R, p: PAL.M }),
-    dog: two(DOG, { b: PAL.m, e: PAL.r, r: PAL.r }), brute: two(BRUTE, { s: PAL.d, S: PAL.D }),
-    butcher: two(BRUTE, { s: PAL.w, S: PAL.r, g: '#c6d98a', p: PAL.R }, 2), alpha: two(DOG, { b: PAL.M, e: PAL.y, r: PAL.r }, 2),
-    colossus: two(BRUTE, { g: '#b48ad0', G: PAL.R, s: PAL.M, S: K, e: PAL.r, p: PAL.n }, 3),
-  };
-  S.person = mk(PERSON); S.wave = [mk(WAVE), mk(PERSON)];
-  S.wall = [0, 1, 2].map(wall); S.base = {}; for (const t of ['gun', 'sniper', 'flame', 'light']) S.base[t] = base(t);
-  S.wire = [0, 1].map(wire); S.mine = [mine(false), mine(true)];
-  S.hq = hq(); S.pad = pad(); S.tree = [tree(0), tree(1)];
-  S.poi = {}; for (const t in POI) S.poi[t] = place(t, S.icon);
-  // the inside of a place: a floor in the building's own colour, walls, things in the way, things to search
-  S.ifloor = {}; for (const t in POI) S.ifloor[t] = paint(16, 16, R => { R(POI[t].wall, 0, 0, 16, 16); R('rgba(255,255,255,.22)', 0, 0, 16, 16); R('rgba(26,28,44,.10)', 0, 0, 8, 8); R('rgba(26,28,44,.10)', 8, 8, 8, 8); R('rgba(26,28,44,.22)', 0, 15, 16, 1); R('rgba(26,28,44,.22)', 15, 0, 1, 16); });
-  S.iwall = paint(16, 16, R => { R(K, 0, 0, 16, 16); R(PAL.M, 0, 0, 16, 9); R(PAL.m, 0, 0, 16, 2); R(PAL.n, 0, 9, 16, 7); R(K, 0, 12, 16, 1); R(K, 5, 9, 1, 3); R(K, 11, 12, 1, 4); });
-  S.furn = [paint(16, 16, R => { R(K, 1, 1, 14, 14); R(PAL.D, 2, 2, 12, 12); for (const y of [2, 6, 10]) { R(PAL.b, 2, y + 3, 12, 1); R(PAL.l, 3, y + 1, 2, 2); R(PAL.r, 6, y + 1, 2, 2); R(PAL.y, 10, y + 1, 3, 2); } }),
-    paint(16, 16, R => { R(K, 1, 3, 14, 11); R(PAL.d, 2, 4, 12, 6); R(PAL.D, 2, 10, 12, 3); R(PAL.y, 2, 4, 12, 1); R(K, 3, 13, 2, 2); R(K, 11, 13, 2, 2); R(PAL.w, 5, 6, 4, 2); }),
-    paint(16, 16, R => { R(K, 2, 1, 12, 14); R(PAL.l, 3, 2, 10, 12); R(PAL.w, 3, 2, 10, 4); R(PAL.u, 3, 7, 10, 7); R(PAL.U, 3, 12, 10, 2); })];
-  S.box = paint(16, 16, R => { R(K, 2, 3, 12, 12); R(PAL.d, 3, 4, 10, 10); R(PAL.y, 3, 4, 10, 1); R(PAL.D, 3, 8, 10, 1); R(PAL.D, 7, 4, 2, 10); R(PAL.b, 3, 13, 10, 1); R(PAL.w, 4, 5, 1, 1); });
-  S.exit = paint(16, 16, R => { R(PAL.G, 0, 0, 16, 16); R(PAL.g, 1, 1, 14, 14); R(PAL.G, 7, 3, 2, 8); R(PAL.G, 5, 9, 6, 1); R(PAL.G, 6, 10, 4, 1); R(PAL.G, 7, 11, 2, 1); });
-  S.crate = paint(8, 8, R => { R(K, 0, 0, 8, 8); R(PAL.d, 1, 1, 6, 6); R(PAL.D, 1, 3, 6, 1); R(PAL.D, 3, 1, 1, 6); R(PAL.y, 1, 1, 6, 1); });
+  S.icon = {};
+  for (const k in ICONS) { const c = cv(48, 48), g = c.getContext('2d'); g.scale(6, 6); pen(g, .8); ICONS[k](g); S.icon[k] = c; }
 }
 // What a thing looks like on a button.
 export function bldIcon(type) {
-  if (type === 'wall') return S.wall[0]; if (type === 'wire') return S.wire[0]; if (type === 'mine') return S.mine[1];
-  return paint(16, 16, (R, x) => { x.drawImage(S.base[type], 0, 0); if (type !== 'light') { R(K, 8, 3, 7, 3); R(type === 'flame' ? PAL.o : PAL.l, 8, 4, type === 'sniper' ? 7 : 5, 1); } });
+  const c = cv(64, 64), g = c.getContext('2d');
+  g.scale(3.2, 3.2); g.translate(2, 3);
+  bld(g, { type, lv: 0, tx: 0, ty: 0, x: 8, y: 8, a: -.5, fire: 0, hp: 1, max: 1 }, 1);
+  return c;
+}
+
+// ---- people and zombies: feet at (x, y), `step` swings the legs, `face` is -1 or 1 ----
+export function person(g, x, y, face, step, col, o = {}) {
+  g.save(); g.translate(x, y);
+  if (o.down) { g.rotate(1.45 * face); g.globalAlpha = .75; } else shadow(g, 0, 0, 5, 2.2);
+  g.translate(0, -(step ? Math.abs(Math.sin(step)) * 1.2 : 0)); g.scale(face < 0 ? -1 : 1, 1); pen(g);
+  const sw = step ? Math.sin(step) * 1.6 : 0;
+  g.fillStyle = '#333c57'; g.fillRect(-2.6 + sw * .5, -3.4, 2, 3.4); g.fillRect(.6 - sw * .5, -3.4, 2, 3.4);
+  rr(g, -3.4, -9.6, 6.8, 6.8, 1.6); fs(g, col);
+  g.fillStyle = 'rgba(255,255,255,.25)'; g.fillRect(-2.6, -8.8, 1.8, 4.4);
+  disc(g, 0, -12, 3); fs(g, '#f0c8a0');
+  g.fillStyle = o.hair || '#6e4428'; g.beginPath(); g.arc(0, -12.4, 3, Math.PI * .95, Math.PI * .05); g.fill();
+  g.fillStyle = INK; g.fillRect(.7, -12.4, .9, 1.1); g.fillRect(2.1, -12.4, .7, 1.1);
+  if (o.wave) { g.strokeStyle = '#f0c8a0'; g.lineWidth = 1.4; line(g, -2.6, -8.6, -5, -13 - Math.sin(o.wave) * 1.6); line(g, 2.6, -8.6, 5, -13 + Math.sin(o.wave) * 1.6); }
+  else if (!o.bare) { g.strokeStyle = '#1a1c2c'; g.lineWidth = 1.5; line(g, 1.4, -6.6, 7.2, -7.4); g.strokeStyle = '#94b0c2'; g.lineWidth = .6; line(g, 2, -7, 7, -7.7); }
+  g.restore();
+}
+const ZLOOK = {
+  walker: { k: 'man', s: 1, skin: '#9bd06a', shirt: '#8a6fa8' }, runner: { k: 'man', s: .95, skin: '#d8e6a0', shirt: '#b13e53', lean: .25 },
+  brute: { k: 'man', s: 1.5, skin: '#7fbf5a', shirt: '#c28a52', wide: 1.35 }, dog: { k: 'dog', s: 1, fur: '#566c86' },
+  butcher: { k: 'man', s: 2.5, skin: '#c6d98a', shirt: '#f4f4f4', wide: 1.35, apron: '#b13e53' }, alpha: { k: 'dog', s: 2.2, fur: '#333c57', eye: '#ffcd75' },
+  colossus: { k: 'man', s: 3.6, skin: '#b48ad0', shirt: '#333c57', wide: 1.4, eye: '#ef7d57' },
+};
+export const zTall = type => { const L = ZLOOK[type]; return (L.k === 'dog' ? 9 : 15) * L.s; };
+export function zombie(g, type, x, y, face, step, still) {
+  const L = ZLOOK[type], s = L.s, sw = still ? 0 : Math.sin(step) * 1.5;
+  g.save(); g.translate(x, y); shadow(g, 0, 0, (L.k === 'dog' ? 7 : 5 * (L.wide || 1)) * s, 2.2 * s);
+  g.scale(face < 0 ? -s : s, s); pen(g, .9 / Math.sqrt(s));
+  if (L.k === 'dog') {
+    g.fillStyle = INK; for (const lx of [-4.4, -2.4, 2.2, 4.2]) g.fillRect(lx + (lx < 0 ? sw : -sw) * .7, -3, 1.3, 3);
+    g.strokeStyle = L.fur; g.lineWidth = 1.3; line(g, -5.6, -5.4, -8, -7.6 + sw * .4); pen(g, .9 / Math.sqrt(s));
+    oval(g, -.6, -5, 5.6, 2.7); fs(g, L.fur);
+    oval(g, 5.4, -6.4, 2.8, 2.3); fs(g, L.fur);
+    g.beginPath(); g.moveTo(4, -8.2); g.lineTo(4.6, -10.4); g.lineTo(5.8, -8.4); g.closePath(); fs(g, L.fur);
+    g.fillStyle = L.eye || '#ef7d57'; g.fillRect(5.8, -7.2, 1.1, 1); g.fillStyle = '#b13e53'; g.fillRect(6.4, -5.6, 1.8, .9);
+  } else {
+    const w = L.wide || 1;
+    if (L.lean) g.rotate(L.lean);
+    g.fillStyle = '#3b4466'; g.fillRect(-2.6 * w + sw * .5, -3.4, 2 * w, 3.4); g.fillRect(.6 * w - sw * .5, -3.4, 2 * w, 3.4);
+    rr(g, -3.4 * w, -9.6, 6.8 * w, 6.8, 1.6); fs(g, L.shirt);
+    if (L.apron) { g.fillStyle = L.apron; g.fillRect(-1.6 * w, -8, 3.2 * w, 4.8); }
+    g.strokeStyle = L.skin; g.lineWidth = 1.7; line(g, 1.5 * w, -8, 6.6 * w, -8.8 + sw * .5); line(g, .5 * w, -6.8, 6 * w, -6.4 - sw * .5); pen(g, .9 / Math.sqrt(s));
+    disc(g, .4, -12, 3); fs(g, L.skin);
+    g.fillStyle = L.eye || '#ffcd75'; g.fillRect(1, -12.6, 1, 1.1); g.fillRect(2.5, -12.6, .8, 1.1);
+    g.fillStyle = '#b13e53'; g.fillRect(1.4, -10.6, 1.6, .8);
+  }
+  g.restore();
+}
+
+// ---- what gets built ----
+const WALLC = [['#c9955c', '#8a5a34'], ['#a9bccb', '#566c86'], ['#dfe5ea', '#94b0c2']];
+export function bld(g, b, time) {
+  const x = b.tx * 16, y = b.ty * 16, t = b.type; pen(g);
+  if (t === 'wall') {
+    const [top, front] = WALLC[b.lv];
+    block(g, x + .6, y + .4, 14.8, 10.2, 4.6, top, front, 1.6);
+    g.strokeStyle = 'rgba(36,31,46,.35)'; g.lineWidth = .7;
+    if (b.lv === 0) { line(g, x + 5.4, y + 1.4, x + 5.4, y + 9.8); line(g, x + 10.6, y + 1.4, x + 10.6, y + 9.8); }
+    else if (b.lv === 1) { g.fillStyle = 'rgba(36,31,46,.55)'; for (const [a, c] of [[3, 2.6], [13, 2.6], [3, 8.4], [13, 8.4]]) { disc(g, x + a, y + c, .7); g.fill(); } }
+    else { line(g, x + 4, y + 3, x + 7, y + 6); line(g, x + 10, y + 12, x + 12, y + 14); }
+    g.fillStyle = 'rgba(255,255,255,.28)'; g.fillRect(x + 2, y + 1.6, 4, 1.2);
+  } else if (t === 'wire') {
+    g.fillStyle = '#6e4428'; for (const px of [2, 8, 14]) { rr(g, x + px - 1, y + 2, 2, 12, .6); g.fill(); g.stroke(); }
+    g.strokeStyle = b.lv ? '#f4f4f4' : '#94b0c2'; g.lineWidth = .8;
+    for (const wy of [5, 10.5]) { g.beginPath(); for (let i = 0; i <= 16; i += 2) g.lineTo(x + i, y + wy + (i % 4 ? 1.4 : -1.4)); g.stroke(); }
+  } else if (t === 'mine') {
+    shadow(g, x + 8, y + 10, 4, 1.6); disc(g, x + 8, y + 8, 3.4); fs(g, '#333c57');
+    g.fillStyle = (time * 2 | 0) % 2 ? '#ef7d57' : '#5d275d'; disc(g, x + 8, y + 8, 1.2); g.fill();
+  } else {
+    shadow(g, x + 9, y + 14, 8, 3);
+    const c = t === 'gun' ? ['#d9b877', '#8a5a34'] : t === 'sniper' ? ['#c28a52', '#6e4428'] : t === 'flame' ? ['#566c86', '#333c57'] : ['#94b0c2', '#566c86'];
+    block(g, x + 1.4, y + (t === 'sniper' ? -3 : 1), 13.2, t === 'sniper' ? 12 : 9.6, t === 'sniper' ? 7 : 4, c[0], c[1], 2.4);
+    const cx = b.x, cy = b.y - (t === 'sniper' ? 5 : 2.2);
+    if (t === 'light') {
+      disc(g, cx, cy, 4); fs(g, '#333c57');
+      g.fillStyle = '#ffcd75'; g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, 3.6, b.a - .7, b.a + .7); g.closePath(); g.fill();
+      disc(g, cx, cy, 1.4); g.fillStyle = '#f4f4f4'; g.fill();
+    } else {
+      const len = t === 'sniper' ? 10 : t === 'flame' ? 6 : 7, ex = cx + Math.cos(b.a) * len, ey = cy + Math.sin(b.a) * len;
+      g.strokeStyle = INK; g.lineWidth = t === 'flame' ? 3.6 : 2.6; line(g, cx, cy, ex, ey);
+      g.strokeStyle = t === 'flame' ? '#ef7d57' : t === 'sniper' ? '#f4f4f4' : '#94b0c2'; g.lineWidth = t === 'flame' ? 2 : 1.2; line(g, cx, cy, ex, ey);
+      pen(g); disc(g, cx, cy, 3.2); fs(g, '#566c86');
+      if (b.fire > 0 && t !== 'flame') { g.fillStyle = '#fff3c4'; disc(g, ex, ey, 2); g.fill(); }
+    }
+    g.fillStyle = '#ffcd75'; for (let i = 0; i <= b.lv; i++) { disc(g, x + 3.4 + i * 3, y + 14.4, 1); g.fill(); g.stroke(); }
+  }
+}
+export function hq(g, x, y, hurt) {
+  pen(g, 1); shadow(g, x + 1, y + 16, 19, 5);
+  block(g, x - 15.5, y - 16, 31, 20, 11, '#7d8fa3', '#566c86', 3);
+  g.fillStyle = '#94b0c2'; rr(g, x - 13, y - 13.6, 26, 15, 2); g.fill();
+  g.strokeStyle = '#f4f4f4'; g.lineWidth = 1.6; line(g, x - 9, y - 10, x - 9, y - 2); line(g, x - 4, y - 10, x - 4, y - 2); line(g, x - 9, y - 6, x - 4, y - 6);  // H on the roof
+  pen(g, 1); rr(g, x - 4, y + 5, 8, 10, 1.4); fs(g, '#333c57');
+  for (const wx of [-12, 7]) { rr(g, x + wx, y + 6.4, 5, 4, 1); fs(g, '#ffcd75'); }
+  g.lineWidth = 1.2; line(g, x + 11, y - 13, x + 11, y - 24); g.beginPath(); g.moveTo(x + 11, y - 24); g.lineTo(x + 18, y - 22); g.lineTo(x + 11, y - 19.6); g.closePath(); fs(g, '#b13e53');
+  if (hurt) { g.fillStyle = 'rgba(177,62,83,.45)'; rr(g, x - 15.5, y - 16, 31, 31, 3); g.fill(); }
+}
+export function pad(g, x, y) {
+  g.fillStyle = '#6b5340'; rr(g, x - 16, y - 8, 32, 16, 3); g.fill();
+  g.strokeStyle = '#ffcd75'; g.lineWidth = 1; g.setLineDash([3, 3]); rr(g, x - 15, y - 7, 30, 14, 2.4); g.stroke(); g.setLineDash([]);
+}
+export function tree(g, x, y, v) {
+  shadow(g, x + 1, y + 6, 6.4, 2.6); pen(g);
+  rr(g, x - 1.2, y, 2.4, 6, 1); fs(g, '#6e4428');
+  disc(g, x, y - 3, 6.6); fs(g, '#257179');
+  g.fillStyle = v ? '#4fc878' : '#38b764'; disc(g, x - 1.2, y - 4.6, 4.2); g.fill();
+  g.fillStyle = 'rgba(167,240,112,.55)'; disc(g, x - 2.2, y - 5.8, 1.8); g.fill();
+}
+export function place(g, type, x, y, alpha = 1) {
+  const d = POI[type];
+  g.save(); g.globalAlpha = alpha; pen(g, 1); shadow(g, x + 1, y + 12, 21, 4.6);
+  block(g, x - 18, y - 17, 36, 17, 11, d.roof, d.wall, 2.6);
+  g.fillStyle = 'rgba(255,255,255,.22)'; g.fillRect(x - 16, y - 15.4, 32, 2);
+  rr(g, x - 3, y + 2, 6, 9, 1); fs(g, '#333c57');
+  for (const wx of [-14, 7.5]) { rr(g, x + wx, y + 2.6, 6.5, 4.4, 1); fs(g, '#29366f'); g.fillStyle = '#73eff7'; g.fillRect(x + wx + .9, y + 3.4, 2.2, 1); }
+  rr(g, x - 6, y - 15, 12, 12, 2); fs(g, '#f4f4f4'); g.drawImage(S.icon[d.icon], x - 4.6, y - 13.6, 9.2, 9.2);
+  g.restore();
+}
+export function car(g, c, wreck) {
+  const up = c.up, body = up.armor > 1 ? '#566c86' : up.armor ? '#94b0c2' : '#b13e53', hood = up.armor > 1 ? '#333c57' : up.armor ? '#566c86' : '#8f2f43';
+  g.save(); g.translate(c.x, c.y); if (wreck) g.globalAlpha = .5;
+  shadow(g, 1, 3, 13, 8); g.rotate(c.a); pen(g);
+  g.fillStyle = INK; for (const [wx, wy] of [[-7, -7.6], [-7, 5.2], [5, -7.6], [5, 5.2]]) { rr(g, wx, wy, 5, 2.4, 1); g.fill(); }
+  rr(g, -11, -6.2, 21, 12.4, 2.6); fs(g, body);
+  rr(g, -10, -5, 10, 10, 1.4); fs(g, '#8a5a34');
+  if (up.cargo) { g.fillStyle = '#c28a52'; g.fillRect(-9, -3.6, 3.4, 3.4); g.fillRect(-5, 0, 3, 3.4); } if (up.cargo > 1) { g.fillStyle = '#ffcd75'; g.fillRect(-9, 1, 3, 2.4); }
+  rr(g, 1.4, -4.8, 3.4, 9.6, 1); fs(g, '#41a6f6'); g.fillStyle = hood; g.fillRect(5.6, -5, 3.4, 10);
+  g.fillStyle = up.lights ? '#fffbe0' : '#ffcd75'; g.fillRect(9.2, -5.2, 1.2, 2.6); g.fillRect(9.2, 2.6, 1.2, 2.6);
+  if (up.ram) { rr(g, 10.4, -7.4, 3, 14.8, 1); fs(g, '#94b0c2'); }
+  g.restore();
+}
+
+// ---- inside a place: a tile at (x, y) ----
+export function ifloor(g, type, x, y) {
+  g.fillStyle = POI[type].wall; g.fillRect(x, y, 16.2, 16.2); g.fillStyle = 'rgba(255,255,255,.26)'; g.fillRect(x, y, 16.2, 16.2);
+  g.strokeStyle = 'rgba(26,28,44,.14)'; g.lineWidth = .8; g.strokeRect(x + .4, y + .4, 15.4, 15.4);
+}
+export function iwall(g, x, y) { pen(g); g.fillStyle = '#29366f'; g.fillRect(x, y + 8, 16.2, 8.2); g.fillStyle = '#3d4a6e'; g.fillRect(x, y, 16.2, 9); g.fillStyle = '#566c86'; g.fillRect(x, y, 16.2, 2); g.strokeStyle = 'rgba(26,28,44,.5)'; g.lineWidth = .7; line(g, x, y + 9, x + 16, y + 9); }
+export function furn(g, v, x, y) {
+  pen(g); shadow(g, x + 8, y + 14, 7, 2);
+  if (v === 0) { block(g, x + 1.6, y + .6, 12.8, 9, 5, '#a8733f', '#6e4428', 1.4); for (const [a, c] of [[3, '#94b0c2'], [6.4, '#b13e53'], [10, '#ffcd75']]) { g.fillStyle = c; g.fillRect(x + a, y + 2.4, 2.4, 2.6); g.fillRect(x + a, y + 6, 2.4, 2.2); } }
+  else if (v === 1) { block(g, x + 1.4, y + 3.4, 13.2, 6.6, 3.6, '#d9b877', '#8a5a34', 1.6); g.fillStyle = '#f4f4f4'; g.fillRect(x + 5, y + 5, 4, 2.4); }
+  else { block(g, x + 2.6, y + .6, 10.8, 9.4, 5, '#dfe5ea', '#41a6f6', 1.6); g.fillStyle = '#94b0c2'; g.fillRect(x + 4, y + 2.4, 8, 1.2); }
+}
+export function box(g, x, y, glint) {
+  pen(g); shadow(g, x + 8, y + 14.4, 6.4, 2);
+  block(g, x + 2.6, y + 3, 10.8, 7, 4, '#d9a05e', '#8a5a34', 1.4);
+  g.strokeStyle = 'rgba(36,31,46,.5)'; g.lineWidth = .8; line(g, x + 8, y + 3.4, x + 8, y + 9.6); line(g, x + 3, y + 6.4, x + 13, y + 6.4);
+  if (glint) { g.fillStyle = '#fff'; disc(g, x + 11.4, y + 4.6, .8); g.fill(); }
+}
+export function exitMat(g, x, y) {
+  g.fillStyle = '#38b764'; g.fillRect(x, y, 16.2, 16.2); rr(g, x + 1.4, y + 1.4, 13.2, 13.2, 2); g.fillStyle = '#a7f070'; g.fill();
+  g.strokeStyle = '#257179'; g.lineWidth = 1.6; g.lineCap = 'round'; g.lineJoin = 'round'; line(g, x + 8, y + 3.6, x + 8, y + 11.6); g.beginPath(); g.moveTo(x + 5, y + 8.8); g.lineTo(x + 8, y + 11.8); g.lineTo(x + 11, y + 8.8); g.stroke();
 }

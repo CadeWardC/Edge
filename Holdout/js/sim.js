@@ -1,7 +1,7 @@
 // The game itself: the camp, the rounds, the zombies, the towers and the truck. No DOM and no network, so the
 // same code runs in the browser and in the headless tests. Everything the player does comes in through act(),
 // and every random number comes from the seed, so a run can be replayed (and later shared between phones).
-import { T, N, C, W, HQX, HQY, GX, GY, BUILD_R, FINAL, START, BUILD, SELL, ZOM, BOSSES, BOSS_GROW, POI, CRATE, CAR, CARUP, RES_NAME, MED_HEAL } from './data.js';
+import { T, N, C, W, HQX, HQY, GX, GY, BUILD_R, FINAL, START, BUILD, SELL, ZOM, BOSSES, BOSS_GROW, POI, CRATE, CAR, CARUP, RES_NAME, MED_HEAL, PLAYER } from './data.js';
 
 export const DT = 1 / 30;
 export const IW = 11, IH = 13, DOOR = 5 + (IH - 1) * IW;      // the inside of a place: tiles across and down, and its door
@@ -29,13 +29,14 @@ export function create(seed, players = 1) {
     seed, np, me: 0, r: seed | 0, t: 0, id: 1, round: 0, phase: 'build', kind: '', timer: 45, roundT: 0, endless: false,
     res: { ...START, cash: START.cash + 40 * (np - 1), mat: START.mat + 20 * (np - 1), food: START.food + 2 * (np - 1) }, surv: 2, hq: { hp: 300, max: 300 }, hqcd: 0, fed: 0, feast: false, kills: 0,
     grid: new Array(N * N).fill(null), blds: [], zs: [], q: [], car: null, pois: [], map: new Uint8Array(N * N),
-    in: null, wx: 'clear', night: 0, edges: [], next: null, ev: [], dirty: true, flow: new Float32Array(N * N), nxt: new Int16Array(N * N),
+    ps: [], in: null, wx: 'clear', night: 0, edges: [], next: null, ev: [], dirty: true, flow: new Float32Array(N * N), nxt: new Int16Array(N * N),
   };
   for (const [x, y] of [[C - 1, C - 1], [C, C - 1], [C - 1, C], [C, C]]) s.grid[x + y * N] = HQ;
   s.grid[C - 1 + (C + 1) * N] = PAD; s.grid[C + (C + 1) * N] = PAD;
   genMap(s);
   for (let x = C - 3; x <= C + 2; x++) { put(s, 'wall', x, C - 5); put(s, 'wall', x, C + 5); }
   put(s, 'gun', C + 2, C - 3);
+  for (let i = 0; i < np; i++) s.ps.push({ id: i, x: GX + (i - (np - 1) / 2) * 12, y: GY + 16, gx: null, gy: null, hp: PLAYER.hp, max: PLAYER.hp, cd: 0, dir: 1, st: 'foot', t: 0, want: null, moving: false });
   restock(s, 0);
   s.next = forecast(s, 1);
   return s;
@@ -127,7 +128,7 @@ function restock(s, tier) {
 // what they can see. Meanwhile the world outside carries on.
 function inside(s) {
   const I = s.in; if (!I) return;
-  const p = s.pois[I.poi], me = I.me, c = s.car, out = (k, extra) => { s.in = null; s.ev.push({ k, in: true, by: I.by, poi: I.poi, ...extra }); };
+  const p = s.pois[I.poi], me = I.me, c = s.car, out = (k, extra) => { s.in = null; const a = s.ps[I.by]; if (a && a.st === 'in') { a.st = c && c.state !== 'wreck' ? 'car' : 'foot'; if (a.st === 'foot') { a.gx = null; if (c) { a.x = c.x; a.y = c.y; } } } s.ev.push({ k, in: true, by: I.by, poi: I.poi, ...extra }); };
   if (!c || c.state !== 'out' || c.at !== I.poi) return out('ko', { why: 'truck' });
   const mt = itile(me.x, me.y);
   for (let i = 0; i < IW * IH; i++) if (!p.seen[i] && hyp(i % IW - mt % IW, (i / IW | 0) - (mt / IW | 0)) < 4.6 && los(p, mt, i)) p.seen[i] = 1;
@@ -302,8 +303,12 @@ function zombies(s) {
     z.lit = Math.max(0, z.lit - DT); z.cd -= DT; z.hitcd -= DT;
     let spd = z.spd, tx = HQX, ty = HQY, atk = null;
     const dc = car ? hyp(z.x - car.x, z.y - car.y) : 1e9;
+    let pl = null, dp = z.hunt ? 64 : 38;
+    for (const a of s.ps) if (a.st === 'foot') { const l = hyp(z.x - a.x, z.y - a.y); if (l < dp) { dp = l; pl = a; } }
+    z.hunt = !!pl;
     z.chase = dc < (z.chase ? 110 : 55);
-    if (z.chase) { tx = car.x; ty = car.y; if (dc < d.r + 10) atk = car; }
+    if (pl && dp <= dc && !(Math.abs(z.x - HQX) < 18 + d.r && Math.abs(z.y - HQY) < 18 + d.r)) { tx = pl.x; ty = pl.y; if (dp < d.r + 8) atk = pl; }
+    else if (z.chase) { tx = car.x; ty = car.y; if (dc < d.r + 10) atk = car; }
     else if (z.lurk >= 0) {
       if (z.wt <= s.t) { z.wx = z.hx + (rnd(s) - .5) * 44; z.wy = z.hy + (rnd(s) - .5) * 30; z.wt = s.t + 2 + rnd(s) * 4; }
       tx = z.wx; ty = z.wy; spd *= .35;
@@ -329,6 +334,7 @@ function zombies(s) {
       if (z.cd <= 0) {
         z.cd = 1 / d.rate;
         if (atk === HQ) { s.hq.hp -= d.dmg; s.ev.push({ k: 'hqhit' }); }
+        else if (atk === pl) { pl.hp -= d.dmg * .55; s.ev.push({ k: 'phit', x: pl.x, y: pl.y, by: pl.id }); }
         else if (atk === car) { car.hp -= d.dmg * .6 * (1 - .25 * car.up.armor); s.ev.push({ k: 'carhit', x: car.x, y: car.y }); }
         else hitBld(s, atk, d.dmg * (d.smash || 1));
       }
@@ -342,13 +348,13 @@ function zombies(s) {
 
 // The zombie a tower would shoot: within range (shorter in the dark unless something lights it up), closest to
 // getting in, or for snipers the toughest.
-function target(s, x, y, range, vis, tough) {
+function target(s, x, y, range, vis, tough, near) {
   let best = null, score = 1e9;
   for (const z of s.zs) {
     if (z.hp <= 0) continue;
     const r = (z.lit > 0 ? range : range * vis) + ZOM[z.type].r, dx = z.x - x, dy = z.y - y;
     if (dx * dx + dy * dy > r * r) continue;
-    const sc = tough ? -z.hp : hyp(z.x - HQX, z.y - HQY);
+    const sc = tough ? -z.hp : near ? dx * dx + dy * dy : hyp(z.x - HQX, z.y - HQY);
     if (sc < score) { score = sc; best = z; }
   }
   return best;
@@ -429,9 +435,10 @@ function truck(s) {
   }
   if (c.at >= 0) {                       // parked at a place until whoever went in comes out, or it is sent on
     const p = s.pois[c.at];
-    if (s.in || (!c.wp.length && c.cargo.length < c.cap && (p.surv || p.crates.length))) { guard(s, c); return; }
+    if (s.in || (c.idle && !c.wp.length) || (!c.wp.length && c.cargo.length < c.cap && (p.surv || p.crates.length))) { guard(s, c); return; }
     c.at = -1;
   }
+  if (!c.wp.length && (c.idle || c.by >= 0)) { guard(s, c); return; }      // it stays where its driver stopped or left it
   if (!c.wp.length) c.wp.push({ x: GX, y: GY, poi: -1, home: true });
   const w = c.wp[0], dx = w.x - c.x, dy = w.y - c.y, l = hyp(dx, dy);
   const tile = s.map[clamp(c.x / T | 0, 0, N - 1) + clamp(c.y / T | 0, 0, N - 1) * N];
@@ -453,12 +460,57 @@ function truck(s) {
       const got = {};
       for (const k of c.cargo) { if (k === 'surv') { s.surv++; got.surv = (got.surv || 0) + 1; } else { s.res[k] += CRATE[k]; got[k] = (got[k] || 0) + CRATE[k]; } }
       if (c.cargo.length) s.ev.push({ k: 'unload', got });
-      c.cargo = []; c.state = 'home'; c.a = 0; c.x = GX; c.y = GY;
+      c.cargo = []; c.state = 'home'; c.a = 0; c.x = GX; c.y = GY; alight(s, c);
     } else if (w.poi >= 0) { c.at = w.poi; s.ev.push({ k: 'parked', poi: w.poi }); }
   }
   guard(s, c);
   if (c.up.lights) for (const z of s.zs) if (hyp(z.x - c.x, z.y - c.y) < 70) z.lit = Math.max(z.lit, .3);
   if (c.hp <= 0) { c.state = 'wreck'; c.wt = 6; c.cargo = []; c.wp = []; c.at = -1; s.ev.push({ k: 'wreck', x: c.x, y: c.y }); }
+}
+
+// ---- the players: one each, on foot unless they are driving the truck or inside a place ----
+function alight(s, c, hurtBy = 0) {
+  const a = s.ps[c.by]; c.by = -1;
+  if (!a || a.st !== 'car') return;
+  a.st = 'foot'; a.x = clamp(c.x + 12 * (a.id % 2 ? -1 : 1), 6, W - 6); a.y = clamp(c.y + 12, 6, W - 6); a.gx = null; a.want = null; a.hp -= hurtBy;
+}
+function board(s, a) {
+  const c = s.car;
+  if (!c || c.state === 'wreck' || (c.by >= 0 && c.by !== a.id)) { a.want = null; return false; }
+  c.by = a.id; a.st = 'car'; a.gx = null; a.moving = false;
+  const w = a.want; a.want = null;
+  if (w && w.k !== 'board') act(s, w, a.id);
+  return true;
+}
+function players(s) {
+  const c = s.car, g = s.grid;
+  if (c && c.state === 'wreck' && c.by >= 0) alight(s, c, 30);
+  for (const a of s.ps) {
+    if (a.gone) continue;
+    if (a.st === 'down') { a.t -= DT; if (a.t <= 0) { a.st = 'foot'; a.hp = a.max; a.x = GX + (a.id - (s.np - 1) / 2) * 12; a.y = GY + 16; s.ev.push({ k: 'pup', by: a.id, x: a.x, y: a.y }); } continue; }
+    if (a.st !== 'foot') { if (c) { a.x = c.x; a.y = c.y; } continue; }
+    if (a.want && c) { a.gx = c.x; a.gy = c.y; if (hyp(c.x - a.x, c.y - a.y) < PLAYER.reach) { board(s, a); if (a.st !== 'foot') continue; } }
+    else if (a.want) a.want = null;
+    a.moving = false;
+    if (a.gx != null) {
+      const dx = a.gx - a.x, dy = a.gy - a.y, l = hyp(dx, dy);
+      if (l < 1.5) a.gx = null;
+      else {
+        const b = g[clamp(a.x / T | 0, 0, N - 1) + clamp(a.y / T | 0, 0, N - 1) * N];        // climbing over what has been built is slow
+        const mv = Math.min(l, PLAYER.spd * (blocks(b) ? .45 : b && b.type === 'wire' ? .6 : 1) * DT);
+        a.x += dx / l * mv; a.y += dy / l * mv; a.moving = true; if (Math.abs(dx) > 1) a.dir = dx > 0 ? 1 : -1;
+      }
+    }
+    a.cd -= DT;
+    if (a.cd <= 0) {
+      const z = target(s, a.x, a.y, PLAYER.range, visMul(s), false, true);
+      if (!z) a.cd = .12;
+      else { a.cd = 1 / (PLAYER.rate * fireMul(s)); a.dir = z.x > a.x ? 1 : -1; s.ev.push({ k: 'shot', w: 'hq', x: a.x, y: a.y - 7, tx: z.x, ty: z.y - 4 }); hurt(s, z, PLAYER.dmg); }
+    }
+    if (!a.moving) for (const b of s.blds) if (b.hp < b.max && b.type !== 'wire' && b.type !== 'mine' && hyp(b.x - a.x, b.y - a.y) < 22) { b.hp = Math.min(b.max, b.hp + PLAYER.fix * repairMul(s) * DT); a.fix = s.t; break; }
+    if (hyp(a.x - HQX, a.y - HQY) < 44) a.hp = Math.min(a.max, a.hp + 5 * DT);
+    if (a.hp <= 0) { a.st = 'down'; a.t = PLAYER.down; a.gx = null; a.want = null; s.ev.push({ k: 'pdown', by: a.id, x: a.x, y: a.y }); }
+  }
 }
 
 export function step(s) {
@@ -475,6 +527,7 @@ export function step(s) {
   if (s.phase === 'over') return;
   towers(s);
   truck(s);
+  players(s);
   inside(s);
   if (s.zs.some(z => z.hp <= 0)) s.zs = s.zs.filter(z => z.hp > 0);
   if (s.phase === 'wave') {
@@ -508,8 +561,19 @@ export function act(s, c, who = 0) {
   if (!c || typeof c !== 'object') return 'WHAT?';
   if (s.phase === 'over') return 'THE CAMP HAS FALLEN';
   if (s.phase === 'won') { if (c.k !== 'endless') return 'YOU MADE IT'; s.endless = true; s.phase = 'build'; s.timer = 25; return ''; }
-  const car = s.car;
+  const car = s.car, a = s.ps[who];
   switch (c.k) {
+    case 'move': {
+      if (!a || !(isFinite(c.x) && isFinite(c.y))) return 'WHERE?';
+      if (a.st === 'down') return 'YOU ARE DOWN'; if (a.st !== 'foot') return 'GET OUT OF THE TRUCK FIRST';
+      a.gx = clamp(c.x, 6, W - 6); a.gy = clamp(c.y, 6, W - 6); a.want = null; return '';
+    }
+    case 'board': case 'exit': {
+      if (!a || !car) return 'NO TRUCK'; if (a.st === 'down') return 'YOU ARE DOWN';
+      if (c.k === 'exit') { if (a.st !== 'car') return 'NOT IN THE TRUCK'; if (car.state === 'out') { car.wp = []; if (car.at < 0) car.idle = true; } alight(s, car); return ''; }
+      if (a.st !== 'foot') return ''; if (car.state === 'wreck') return 'THE TRUCK IS BEING TOWED HOME'; if (car.by >= 0) return 'SOMEBODY ELSE IS DRIVING';
+      a.want = { k: 'board' }; if (hyp(car.x - a.x, car.y - a.y) < PLAYER.reach) board(s, a); return '';
+    }
     case 'start': if (s.phase !== 'build') return 'THE ROUND IS ON'; s.timer = 0; return '';
     case 'build': {
       const d = BUILD[c.type]; if (!d) return 'WHAT?';
@@ -541,7 +605,7 @@ export function act(s, c, who = 0) {
     case 'buycar': {
       if (car) return 'YOU HAVE A TRUCK';
       const e = pay(s, CAR.cost); if (e) return e;
-      s.car = { x: GX, y: GY, a: 0, hp: CAR.hp, max: CAR.hp, fuel: CAR.tank, tank: CAR.tank, cap: CAR.cap, cargo: [], wp: [], at: -1, lt: 0, gcd: 0, cd: 0, slow: 0, wt: 0, state: 'home', up: { ram: 0, armor: 0, lights: 0, cargo: 0, tank: 0 } };
+      s.car = { x: GX, y: GY, a: 0, hp: CAR.hp, max: CAR.hp, fuel: CAR.tank, tank: CAR.tank, cap: CAR.cap, cargo: [], wp: [], at: -1, lt: 0, gcd: 0, cd: 0, slow: 0, wt: 0, by: -1, state: 'home', up: { ram: 0, armor: 0, lights: 0, cargo: 0, tank: 0 } };
       s.ev.push({ k: 'up', x: GX, y: GY }); return '';
     }
     case 'fuel': { if (!car) return 'NO TRUCK'; const e = pay(s, CAR.fuelCost); if (e) return e; s.res.fuel += CAR.fuelBuy; return ''; }
@@ -556,6 +620,12 @@ export function act(s, c, who = 0) {
     }
     case 'go': case 'home': {
       if (!car) return 'BUY A TRUCK FIRST'; if (car.state === 'wreck') return 'THE TRUCK IS BEING TOWED HOME'; if (s.in) return 'SOMEBODY IS STILL INSIDE';
+      if (a && a.st === 'down') return 'YOU ARE DOWN';
+      if (car.by >= 0 && car.by !== who) return 'SOMEBODY ELSE IS DRIVING';
+      if (a && a.st === 'foot') {                        // walk to the truck first, then do it
+        a.want = { ...c }; if (hyp(car.x - a.x, car.y - a.y) < PLAYER.reach) board(s, a); return '';
+      }
+      car.idle = false;
       const home = c.k === 'home', poi = home ? -1 : Number.isInteger(c.poi) && s.pois[c.poi] ? c.poi : -1;
       if (!home && !(isFinite(c.x) && isFinite(c.y)) && poi < 0) return 'WHERE?';
       if (home || c.clear) { car.wp = []; car.at = -1; }
@@ -567,17 +637,20 @@ export function act(s, c, who = 0) {
     case 'enter': {
       if (!car || car.state !== 'out' || car.at < 0 || car.at !== c.poi) return 'THE TRUCK IS NOT THERE';
       if (s.in) return s.in.by === who ? '' : 'SOMEBODY IS ALREADY INSIDE';
+      if (car.by !== who) return car.by >= 0 ? 'ONLY THE DRIVER CAN GO IN' : 'GET IN THE TRUCK FIRST';
       const p = s.pois[car.at];
       if (car.cargo.length >= car.cap) return 'THE TRUCK IS FULL';
       for (const z of p.zin) { z.awake = false; z.path = []; }
       s.in = { by: who, poi: car.at, bag: [], me: { x: (DOOR % IW) * T + 8, y: (IH - 1) * T + 8, hp: 70, max: 70, path: [DOOR - IW], goal: null, search: 0, cd: .5, dir: 1 } };
-      s.ev.push({ k: 'enter', in: true, by: who, poi: car.at }); return '';
+      if (a) a.st = 'in'; s.ev.push({ k: 'enter', in: true, by: who, poi: car.at }); return '';
     }
     case 'walk': return s.in && s.in.by === who ? walk(s, c.x | 0, c.y | 0) : 'NOT INSIDE';
     case 'leave': return s.in && s.in.by === who ? walk(s, DOOR % IW, IH - 1) : 'NOT INSIDE';
     case 'bail':                                       // the player inside has left the game: nobody is in there any more
-      if (!s.in || s.in.by !== who) return 'NOT INSIDE';
-      s.ev.push({ k: 'ko', in: true, by: who, poi: s.in.poi, why: 'left', n: s.in.bag.length }); s.in = null; return '';
+      if (s.in && s.in.by === who) { s.ev.push({ k: 'ko', in: true, by: who, poi: s.in.poi, why: 'left', n: s.in.bag.length }); s.in = null; }
+      if (car && car.by === who) { car.by = -1; car.idle = false; if (car.state === 'out' && !car.wp.length) car.wp.push({ x: GX, y: GY, poi: -1, home: true }); }
+      if (a) { a.gone = true; a.st = 'down'; a.t = 1e9; }
+      return '';
   }
   return 'WHAT?';
 }

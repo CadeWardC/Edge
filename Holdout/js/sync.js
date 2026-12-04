@@ -16,6 +16,7 @@ export function snap(s) {
     z: s.zs.map(z => [z.id, z.type, r1(z.x), r1(z.y), r1(z.hp), r1(z.max), z.dir, z.lit > 0 ? 1 : 0, z.lurk < 0 ? -1 : 0]),
     car: c && { ...c, x: r1(c.x), y: r1(c.y), a: r2(c.a), hp: r1(c.hp), fuel: r1(c.fuel), up: { ...c.up } },
     p: s.pois.map(p => [p.surv, p.crates]),
+    a: s.ps.map(a => [r1(a.x), r1(a.y), r1(a.hp), a.st, a.dir, a.moving ? 1 : 0, a.gone ? 1 : 0, a.gx == null ? null : Math.round(a.gx), a.gx == null ? null : Math.round(a.gy), r1(a.t), a.fix ? r1(a.fix) : 0]),
     in: I && {
       by: I.by, poi: I.poi, bag: I.bag, seen: Array.from(s.pois[I.poi].seen),
       me: { x: r1(I.me.x), y: r1(I.me.y), hp: r1(I.me.hp), max: I.me.max, dir: I.me.dir, search: r2(I.me.search), path: I.me.path, goal: I.me.goal && { exit: !!I.me.goal.exit } },
@@ -58,6 +59,7 @@ export function apply(s, m) {
     const c = s.car || (s.car = {}), { x, y, ...rest } = m.car;
     Object.assign(c, rest); aim(c, x, y, 60);
   }
+  m.a.forEach(([x, y, hp, st, dir, moving, gone, gx, gy, t, fix], i) => { const a = s.ps[i]; if (!a) return; if (a.st !== st) a.x = null; aim(a, x, y, 50); Object.assign(a, { hp, st, dir, moving: !!moving, gone: !!gone, gx, gy, t, fix, want: null }); });
   m.p.forEach(([surv, crates], i) => { s.pois[i].surv = surv; s.pois[i].crates = crates; });
   if (!m.in) s.in = null;
   else {
@@ -74,5 +76,6 @@ export function ease(s, dt) {
   for (const z of s.zs) go(z);
   for (const b of s.blds) if (b.fire > 0) b.fire -= dt;
   if (s.car) go(s.car);
+  for (const a of s.ps) go(a);
   if (s.in) { go(s.in.me); for (const z of s.pois[s.in.poi].zin) go(z); }
 }

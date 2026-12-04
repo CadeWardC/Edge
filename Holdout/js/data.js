@@ -56,3 +56,7 @@ export const CARUP = {
   tank: { name: 'BIG TANK', desc: '+60 fuel capacity.', cost: [{ cash: 60, mat: 15 }] },
 };
 export const MED_HEAL = 80;
+
+// A player on foot: how fast they walk, how far and how hard they shoot, how quickly they patch up what they stand
+// next to, how close they must be to climb into the truck, and how long they are out of the fight when they go down.
+export const PLAYER = { hp: 100, spd: 50, range: 74, dmg: 9, rate: 2.2, fix: 9, reach: 26, down: 8 };
