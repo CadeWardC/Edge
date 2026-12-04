@@ -9,7 +9,7 @@ struct RootView: View {
 
     var body: some View {
         TabView(selection: $tab) {
-            CityView(tab: $tab)
+            WorldView(tab: $tab)
                 .tabItem { Label("City", systemImage: "building.2") }
                 .tag(Tab.city)
             LessonsView()
@@ -29,7 +29,8 @@ struct RootView: View {
     }
 }
 
-/// Home: today's errands, the people who need a phrase from you, the districts, and the places to practise.
+/// The notebook, opened from the street: today's errands, the people who need a phrase from you, the districts,
+/// and the places to practise.
 struct CityView: View {
     @Binding var tab: RootView.Tab
     @EnvironmentObject private var study: Study
@@ -54,7 +55,8 @@ struct CityView: View {
                 .padding()
             }
             .background(Color(.systemGroupedBackground))
-            .navigationTitle("Shuō 说")
+            .navigationTitle("Notebook")
+            .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(item: $openScene) { scene in
                 ErrandView(scene: scene)
             }

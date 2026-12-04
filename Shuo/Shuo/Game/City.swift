@@ -149,6 +149,8 @@ final class City: ObservableObject {
     @Published private(set) var errands: [String] = []
     @Published private(set) var doneToday: Set<String> = []
     @Published private(set) var daysPlayed = 0
+    /// Red envelopes picked up in the street today.
+    @Published private(set) var collected: Set<String> = []
 
     private struct Saved: Codable {
         var coins: Int
@@ -158,6 +160,7 @@ final class City: ObservableObject {
         var errands: [String]
         var doneToday: [String]
         var daysPlayed: Int
+        var collected: [String]?
     }
 
     private static var fileURL: URL {
@@ -175,13 +178,14 @@ final class City: ObservableObject {
             errands = saved.errands
             doneToday = Set(saved.doneToday)
             daysPlayed = saved.daysPlayed
+            collected = Set(saved.collected ?? [])
         }
         if let first = CityMap.shared.districts.first { opened.insert(first.id) }
     }
 
     private func save() {
         let saved = Saved(coins: coins, stars: stars, opened: Array(opened), day: day, errands: errands,
-                          doneToday: Array(doneToday), daysPlayed: daysPlayed)
+                          doneToday: Array(doneToday), daysPlayed: daysPlayed, collected: Array(collected))
         let url = Self.fileURL
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         if let data = try? JSONEncoder().encode(saved) {
@@ -202,6 +206,7 @@ final class City: ObservableObject {
         if day != today { daysPlayed += 1 }
         day = today
         doneToday = []
+        collected = []
         errands = draw(Self.errandsPerDay, excluding: [])
         save()
     }
@@ -244,6 +249,13 @@ final class City: ObservableObject {
     func earn(_ amount: Int) {
         guard amount > 0 else { return }
         coins += amount
+        save()
+    }
+
+    /// A red envelope found in the street: 1 元, once.
+    func collect(_ id: String) {
+        guard collected.insert(id).inserted else { return }
+        coins += 1
         save()
     }
 
@@ -312,5 +324,17 @@ final class City: ObservableObject {
         case ..<60: return "Local"
         default: return "One of us"
         }
+    }
+
+    /// TEMPORARY, for screenshots: a city some way in.
+    func seedForScreenshots() {
+        coins = 46
+        let all = CityMap.shared.districts
+        for d in all.prefix(2) { opened.insert(d.id) }
+        for (i, s) in (all.first?.scenes ?? []).enumerated() where i != 2 { stars[s.id] = 3 - i % 2 }
+        daysPlayed = 4
+        day = Study.dayKey()
+        errands = ["numbers", "hello", "shopping"]
+        doneToday = ["hello"]
     }
 }
