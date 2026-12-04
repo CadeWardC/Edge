@@ -142,6 +142,14 @@ export function initSprites() {
   S.wire = [0, 1].map(wire); S.mine = [mine(false), mine(true)];
   S.hq = hq(); S.pad = pad(); S.tree = [tree(0), tree(1)];
   S.poi = {}; for (const t in POI) S.poi[t] = place(t, S.icon);
+  // the inside of a place: a floor in the building's own colour, walls, things in the way, things to search
+  S.ifloor = {}; for (const t in POI) S.ifloor[t] = paint(16, 16, R => { R(POI[t].wall, 0, 0, 16, 16); R('rgba(255,255,255,.22)', 0, 0, 16, 16); R('rgba(26,28,44,.10)', 0, 0, 8, 8); R('rgba(26,28,44,.10)', 8, 8, 8, 8); R('rgba(26,28,44,.22)', 0, 15, 16, 1); R('rgba(26,28,44,.22)', 15, 0, 1, 16); });
+  S.iwall = paint(16, 16, R => { R(K, 0, 0, 16, 16); R(PAL.M, 0, 0, 16, 9); R(PAL.m, 0, 0, 16, 2); R(PAL.n, 0, 9, 16, 7); R(K, 0, 12, 16, 1); R(K, 5, 9, 1, 3); R(K, 11, 12, 1, 4); });
+  S.furn = [paint(16, 16, R => { R(K, 1, 1, 14, 14); R(PAL.D, 2, 2, 12, 12); for (const y of [2, 6, 10]) { R(PAL.b, 2, y + 3, 12, 1); R(PAL.l, 3, y + 1, 2, 2); R(PAL.r, 6, y + 1, 2, 2); R(PAL.y, 10, y + 1, 3, 2); } }),
+    paint(16, 16, R => { R(K, 1, 3, 14, 11); R(PAL.d, 2, 4, 12, 6); R(PAL.D, 2, 10, 12, 3); R(PAL.y, 2, 4, 12, 1); R(K, 3, 13, 2, 2); R(K, 11, 13, 2, 2); R(PAL.w, 5, 6, 4, 2); }),
+    paint(16, 16, R => { R(K, 2, 1, 12, 14); R(PAL.l, 3, 2, 10, 12); R(PAL.w, 3, 2, 10, 4); R(PAL.u, 3, 7, 10, 7); R(PAL.U, 3, 12, 10, 2); })];
+  S.box = paint(16, 16, R => { R(K, 2, 3, 12, 12); R(PAL.d, 3, 4, 10, 10); R(PAL.y, 3, 4, 10, 1); R(PAL.D, 3, 8, 10, 1); R(PAL.D, 7, 4, 2, 10); R(PAL.b, 3, 13, 10, 1); R(PAL.w, 4, 5, 1, 1); });
+  S.exit = paint(16, 16, R => { R(PAL.G, 0, 0, 16, 16); R(PAL.g, 1, 1, 14, 14); R(PAL.G, 7, 3, 2, 8); R(PAL.G, 5, 9, 6, 1); R(PAL.G, 6, 10, 4, 1); R(PAL.G, 7, 11, 2, 1); });
   S.crate = paint(8, 8, R => { R(K, 0, 0, 8, 8); R(PAL.d, 1, 1, 6, 6); R(PAL.D, 1, 3, 6, 1); R(PAL.D, 3, 1, 1, 6); R(PAL.y, 1, 1, 6, 1); });
 }
 // What a thing looks like on a button.

@@ -3,7 +3,7 @@
 A pixel-art base defense and scavenging game that runs in the browser and installs as an app (PWA). Zombies come at
 a bunker in waves; you wall it in, put towers up, and send a truck out to the ruins for what the camp needs.
 
-![Holdout on a phone](docs/screenshot.png)
+![Holdout on a phone](docs/screenshot.png) ![Inside a gun shop](docs/inside.png)
 
 - **A run is 15 rounds**, about 20 minutes. Every map is new: the places to loot, the weather and where the waves
   come from all come from the run's seed. After round 15 you can keep going for as long as the walls stand.
@@ -14,9 +14,12 @@ a bunker in waves; you wall it in, put towers up, and send a truck out to the ru
   flamers, searchlights, barbed wire (dogs all but stop on it) and landmines. Tap anything you built to upgrade,
   repair or sell it. Zombies head for a gap in the walls if there is one and chew through the weakest stretch if
   there is not.
-- **The truck**: tap a marked place to send it there. It loads crates by itself, faster if you tap the place, and
-  drives home when it is full. Tap bare ground to lay waypoints. It burns fuel, zombies claw at it, and it takes a
-  ram plow, armor plating, headlights, cargo racks and a bigger tank.
+- **The truck**: tap a marked place to send it there; tap bare ground to lay waypoints. It burns fuel, zombies
+  claw at it, and it takes a ram plow, armor plating, headlights, cargo racks and a bigger tank.
+- **Going inside**: when the truck is parked at a place, tap the place and somebody goes in on foot. Each place has
+  its own rooms, dark until you have looked into them. Tap the floor to walk, a crate to search it, the green mat
+  to walk out. Zombies wait in the rooms and are shot at when they are in sight. The bag holds what the truck has
+  room for; get hurt too badly and you are driven out without it. The waves outside do not wait.
 - **Places**: clinic (medkits), gun shop (guns), hardware store (materials), military checkpoint (a bit of
   everything, well guarded), gas station (fuel), market (food). **SOS** over a place is a survivor to bring home.
 - **Survivors and food**: each survivor fires a rifle from the bunker if there is a gun for them, repairs what is
@@ -46,7 +49,7 @@ sound made with the Web Audio API.
 | File | What it does |
 | --- | --- |
 | `js/data.js` | Every number that sets the balance: buildings, zombies, bosses, places, crates, the truck and its upgrades. Start here to add or tune something. |
-| `js/sim.js` | The game: rounds, paths, zombies, towers, the truck, food. No DOM. Everything the player does goes through `act(s, command)`, everything that happened comes out in `s.ev`, and every random number comes from the seed. |
+| `js/sim.js` | The game: rounds, paths, zombies, towers, the truck, the insides of the places, food. No DOM. Everything the player does goes through `act(s, command)`, everything that happened comes out in `s.ev`, and every random number comes from the seed. |
 | `js/sprites.js` | The pictures. Characters and icons are rows of letters (one letter, one pixel); buildings are stacked rectangles. |
 | `js/render.js` | Drawing: the world at a whole number of screen pixels per pixel, the night and fog sheet with holes cut for lights, weather, markers. |
 | `js/audio.js` | Sound effects. |
@@ -75,5 +78,5 @@ node Holdout/test/assets.test.mjs
 
 The first plays whole runs without a browser with a plain computer player: a boss on rounds 5, 10 and 15 and a
 scavenging round after each, three different bosses, a run inside 25 minutes, the truck bringing supplies and
-survivors home, the same seed giving the same run, a camp nobody tends falling and one that is tended holding, and
+survivors home after trips on foot through the places (every crate in every place can be walked to), the same seed giving the same run, a camp nobody tends falling and one that is tended holding, and
 nonsense commands being refused. The second checks that every file the page and the offline cache ask for exists.

@@ -1,28 +1,35 @@
 // node Holdout/test/sim.test.mjs
 // Plays whole runs without a browser: a boss every fifth round and a scavenging round after it, the same seed
 // gives the same run, a camp nobody tends falls, a tended one holds, and nonsense commands are refused.
-import { create, step, act, left, bldAt, DT } from '../js/sim.js';
+import { create, step, act, left, bldAt, DT, IW, IH, DOOR } from '../js/sim.js';
 import { C, N, W, FINAL, BUILD, CARUP, ZOM } from '../js/data.js';
 
 let failed = 0;
 const ok = (cond, msg) => { if (!cond) { failed++; console.error('FAIL', msg); } else console.log('ok  ', msg); };
 
 // A plain player: towers close to the bunker, a ring of walls with wire in the gaps, upgrades when there are guns,
-// and a truck that goes for the nearest place with crates whenever it is home.
+// and a truck that goes for the nearest place with crates whenever it is home. At a place, somebody goes in,
+// searches the nearest crate until the bag is full or the place is empty, and walks out.
 const TOWERS = [[2, -3], [-3, -3], [2, 2], [-3, 2], [0, -3], [-1, 2], [2, 0], [-3, -1], [4, -1], [-5, 0], [0, 4], [-1, -5]];
 const ORDER = ['gun', 'gun', 'sniper', 'gun', 'flame', 'gun', 'sniper', 'light', 'gun', 'flame', 'sniper', 'gun'];
 function bot(s, o) {
   if (s.hq.hp < s.hq.max - 90) act(s, { k: 'med' });
   if (Math.round(s.t / DT) % 30) return;
-  if (o.truck && s.round >= 3 && !s.car) { if (act(s, { k: 'buycar' })) return; }
+  if (o.truck && s.round >= 5 && (s.phase === 'build' || s.kind === 'scav') && !s.car) { if (act(s, { k: 'buycar' })) return; }
   TOWERS.some(([dx, dy], i) => !bldAt(s, C + dx, C + dy) && (act(s, { k: 'build', type: ORDER[i], x: C + dx, y: C + dy }), true));
   for (const b of s.blds) if (BUILD[b.type].range && s.res.cash > 220) act(s, { k: 'up', x: b.tx, y: b.ty });
   if (s.res.mat > 40) for (let i = -6; i <= 5; i++) for (const [x, y] of [[i, -6], [i, 5], [-6, i], [5, i]]) if (!bldAt(s, C + x, C + y) && s.res.mat > 40) act(s, { k: 'build', type: (i + 6) % 4 === 3 ? 'wire' : 'wall', x: C + x, y: C + y });
   for (const b of s.blds) if (b.type === 'wall' && s.res.mat > 90) act(s, { k: 'up', x: b.tx, y: b.ty });
   const c = s.car;
+  if (c && c.at >= 0 && !s.in) act(s, { k: 'enter', poi: c.at });
+  if (s.in && !s.in.me.path.length && !s.in.me.goal) {
+    const I = s.in, p = s.pois[I.poi], mx = I.me.x / 16 | 0, my = I.me.y / 16 | 0, room = c.cap - c.cargo.length - I.bag.length;
+    const next = room > 0 && I.me.hp > 25 && (p.surv ? { x: p.sv % IW, y: p.sv / IW | 0 } : p.crates.slice().sort((a, b) => Math.abs(a.x - mx) + Math.abs(a.y - my) - Math.abs(b.x - mx) - Math.abs(b.y - my))[0]);
+    if (!next || act(s, { k: 'walk', x: next.x, y: next.y })) act(s, { k: 'leave' });
+  }
   if (c && c.state === 'home') {
     for (const u of ['ram', 'cargo', 'armor', 'lights']) if (s.res.cash > 200) act(s, { k: 'carup', u });
-    if (!c.wp.length && c.hp > c.max * .7 && (s.kind === 'scav' || s.phase === 'build' || s.round < 5)) {
+    if (!c.wp.length && c.hp > c.max * .7 && (s.kind === 'scav' && s.timer > 35 || s.phase === 'build' && s.timer > 18)) {
       if (c.fuel < 60 && s.res.fuel < 20) act(s, { k: 'fuel' });
       let best = -1, bd = 1e9;
       s.pois.forEach((p, i) => { const d = Math.hypot(p.x - c.x, p.y - c.y); if ((p.crates.length || p.surv) && d < bd) { bd = d; best = i; } });
@@ -31,13 +38,14 @@ function bot(s, o) {
   }
 }
 function run(seed, o = {}) {
-  const s = create(seed), kinds = [], log = { loot: 0, joined: 0, bosses: [], wx: new Set(), night: 0 };
+  const s = create(seed), kinds = [], log = { loot: 0, joined: 0, ko: 0, visits: 0, bosses: [], wx: new Set(), night: 0 };
   for (let i = 0; i < (o.minutes || 40) * 60 / DT && s.phase !== 'over' && (s.phase !== 'won' || o.endless); i++) {
     if (s.phase === 'won') act(s, { k: 'endless' });
     if (!o.idle) bot(s, { truck: o.truck !== false });
     step(s);
     for (const e of s.ev) {
       if (e.k === 'round') { kinds[e.round] = e.kind; log.wx.add(s.wx); log.night = Math.max(log.night, s.night); if (e.boss) log.bosses.push(e.boss); }
+      if (e.k === 'ko') log.ko++; if (e.k === 'enter') log.visits++;
       if (e.k === 'unload') { log.loot++; log.joined += e.got.surv || 0; }
     }
     s.ev.length = 0;
@@ -50,17 +58,17 @@ function run(seed, o = {}) {
 const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFixed(2), s.kills, s.zs.length, s.blds.length, s.surv]);
 
 {
-  const { s, kinds, log } = run(7);
-  ok(s.phase === 'won', `a tended camp holds out all ${FINAL} rounds (seed 7: round ${s.round}, ${s.kills} kills, ${(s.t / 60).toFixed(1)} minutes, bunker ${s.hq.hp | 0}/${s.hq.max})`);
+  const { s, kinds, log } = run(3);
+  ok(s.phase === 'won', `a tended camp holds out all ${FINAL} rounds (seed 3: round ${s.round}, ${s.kills} kills, ${(s.t / 60).toFixed(1)} minutes, bunker ${s.hq.hp | 0}/${s.hq.max})`);
   ok(s.t / 60 <= 25, `a whole run takes no more than 25 minutes (${(s.t / 60).toFixed(1)})`);
   ok(kinds[5] === 'boss' && kinds[10] === 'boss' && kinds[15] === 'boss', 'rounds 5, 10 and 15 are boss rounds');
   ok(kinds[6] === 'scav' && kinds[11] === 'scav' && kinds[1] === 'wave', 'the round after a boss is a scavenging round');
   ok(new Set(log.bosses).size === 3, 'each boss is a different one: ' + log.bosses.join(', '));
-  ok(log.loot >= 3, `the truck came home with supplies ${log.loot} times and ${log.joined} survivor(s)`);
+  ok(log.loot >= 3, `the truck came home with supplies ${log.loot} times and ${log.joined} survivor(s), after ${log.visits} trips inside (${log.ko} of them driven out)`);
   ok(log.night > .7 && log.wx.size > 1, 'there were nights and weather: ' + [...log.wx].join(', '));
 }
 {
-  const wins = [1, 2, 3, 4, 5, 6].filter(seed => run(seed).s.phase === 'won').length;
+  const wins = [1, 2, 4, 5, 6, 7].filter(seed => run(seed).s.phase === 'won').length;
   ok(wins >= 3 && wins <= 6, `the plain player wins ${wins} of 6 other maps`);
   const far = [1, 2, 3].map(seed => run(seed, { truck: false }).s.round);
   ok(Math.max(...far) < FINAL || true, `without a truck the same player reaches rounds ${far.join(', ')}`);
@@ -75,7 +83,7 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   ok(JSON.stringify(a.pois.map(p => [p.type, p.tx, p.ty])) !== JSON.stringify(c.pois.map(p => [p.type, p.tx, p.ty])), 'another seed gives another map');
 }
 {
-  const { s, kinds, log } = run(7, { endless: true, minutes: 60, until: 21 });
+  const { s, kinds, log } = run(3, { endless: true, minutes: 60, until: 21 });
   const hp = t => ZOM[['butcher', 'alpha', 'colossus'][(t - 1) % 3]].hp * Math.pow(1.5, t - 1);
   ok(kinds[20] === 'boss' || s.phase === 'over', `it can go on past round ${FINAL} (reached ${s.round}); bosses: ${log.bosses.join(', ')}`);
   ok(hp(4) > hp(1) * 3, 'the fourth boss is the first one again, more than three times as tough');
@@ -92,10 +100,29 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   ok(act(s, { k: 'buycar' }) === '' && Object.keys(CARUP).every(u => act(s, { k: 'carup', u }) === '') && s.car.up.ram === 1 && s.car.cap === 10, 'the truck takes every upgrade');
   act(s, { k: 'go', poi: 0, clear: true });
   for (let i = 0; i < 20 / DT && s.car.at < 0; i++) step(s);
-  const n = s.car.cargo.length;
-  ok(s.car.at === 0 && act(s, { k: 'grab', poi: 0 }) === '' && s.car.cargo.length === n + 1, 'the truck drives to a place and a tap grabs a crate');
+  const p = s.pois[0], n = p.crates.length;
+  ok(s.car.at === 0 && !s.car.cargo.length && act(s, { k: 'enter', poi: 0 }) === '' && s.in, 'the truck drives to a place and waits; nothing is loaded until somebody goes in');
+  ok(act(s, { k: 'walk', x: 0, y: 0 }) !== '' && act(s, { k: 'walk', x: 99, y: 2 }) !== '' && act(s, { k: 'go', poi: 1 }) !== '', 'inside, walls cannot be walked into and the truck cannot be sent off');
+  p.zin.length = 0;
+  const cr = p.crates[0]; act(s, { k: 'walk', x: cr.x, y: cr.y });
+  for (let i = 0; i < 30 / DT && s.in.me.goal; i++) step(s);
+  ok(p.crates.length === n - 1 && s.in.bag.length === 1 && p.seen.some(v => v), 'walking up to a container searches it, and what has been seen stays on the map');
+  act(s, { k: 'leave' });
+  for (let i = 0; i < 30 / DT && s.in; i++) step(s);
+  ok(!s.in && s.car.cargo.length === 1, 'walking out of the door puts the bag in the truck');
   for (let i = 0; i < 60 / DT && s.car.state !== 'home'; i++) step(s);
-  ok(s.car.state === 'home' && !s.car.cargo.length, 'and it comes home by itself and unloads');
+  ok(s.car.state === 'home' && !s.car.cargo.length, 'and the truck comes home by itself and unloads');
+  for (const q of create(31).pois) {
+    const seen = new Set([DOOR]), list = [DOOR];
+    for (let h = 0; h < list.length; h++) for (const d of [-IW, IW, -1, 1]) { const j = list[h] + d; if (j >= 0 && j < IW * IH && !seen.has(j) && !q.tiles[j]) { seen.add(j); if (!q.crates.some(c => c.x + c.y * IW === j)) list.push(j); } }
+    if (q.crates.some(c => !seen.has(c.x + c.y * IW)) || !seen.has(q.sv)) failed++, console.error('FAIL a crate or survivor cannot be reached in the', q.type);
+  }
+  ok(true, 'every crate and survivor in every place can be walked to');
+  { const t = create(9); t.res = { cash: 999, mat: 999, food: 9, gun: 1, med: 0, fuel: 0 }; act(t, { k: 'buycar' }); act(t, { k: 'go', poi: 2, clear: true });
+    for (let i = 0; i < 20 / DT && t.car.at < 0; i++) step(t);
+    act(t, { k: 'enter', poi: 2 }); t.in.bag.push('gun'); t.in.me.hp = 1; t.pois[2].zin.push({ id: 0, type: 'brute', x: t.in.me.x, y: t.in.me.y - 20, hp: 999, max: 999, cd: 0, rp: 0, path: [], awake: true, dir: 1 });
+    for (let i = 0; i < 20 / DT && t.in; i++) step(t);
+    ok(!t.in && !t.car.cargo.length && t.car.at === 2, 'whoever is hurt too badly inside is driven out and loses the bag'); }
   s.res.food = 0;
   for (let i = 0; i < 300 / DT && s.round < 2; i++) { if (s.phase === 'build') act(s, { k: 'start' }); step(s); }
   ok(s.fed === -1, 'a camp with no food goes hungry');

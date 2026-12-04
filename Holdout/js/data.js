@@ -8,7 +8,7 @@ export const FINAL = 15;                                    // hold out this man
 
 export const RES = ['cash', 'mat', 'food', 'gun', 'med', 'fuel'];
 export const RES_NAME = { cash: 'cash', mat: 'materials', food: 'food', gun: 'guns', med: 'medkits', fuel: 'fuel' };
-export const START = { cash: 120, mat: 60, food: 14, gun: 1, med: 1, fuel: 30 };
+export const START = { cash: 140, mat: 60, food: 14, gun: 1, med: 1, fuel: 30 };
 
 // Levels are arrays: [level 1, level 2, ...]. `up` is the price of going to the next level.
 export const BUILD = {
@@ -28,7 +28,7 @@ export const ZOM = {
   runner: { hp: 15, spd: 30, dmg: 4, rate: 1.2, r: 4, cash: 4, wire: .5 },
   dog: { hp: 11, spd: 46, dmg: 4, rate: 1.6, r: 4, cash: 4, wire: .22, cut: 3 },
   brute: { hp: 140, spd: 11, dmg: 16, rate: .8, r: 6, cash: 12, wire: .7 },
-  butcher: { hp: 850, spd: 10, dmg: 30, rate: .8, r: 10, cash: 100, wire: .9, smash: 2, boss: 'THE BUTCHER' },
+  butcher: { hp: 720, spd: 10, dmg: 30, rate: .8, r: 10, cash: 100, wire: .9, smash: 2, boss: 'THE BUTCHER' },
   alpha: { hp: 520, spd: 30, dmg: 14, rate: 1.5, r: 9, cash: 100, wire: .45, cut: 2, boss: 'THE ALPHA HOUND' },
   colossus: { hp: 1500, spd: 9, dmg: 45, rate: .7, r: 13, cash: 150, wire: 1, smash: 2.5, boss: 'THE COLOSSUS' },
 };

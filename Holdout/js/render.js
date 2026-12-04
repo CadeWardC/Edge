@@ -1,7 +1,7 @@
 // Drawing. The world is drawn at a whole number of screen pixels per world pixel with smoothing off, so every
 // sprite stays crisp at any zoom. Markers and words are drawn at their own fixed size so they read when zoomed out.
 import { T, N, C, W, HQX, HQY, GX, GY, BUILD_R, BUILD, ZOM, POI } from './data.js';
-import { EDGES } from './sim.js';
+import { EDGES, IW, IH, DOOR, los } from './sim.js';
 import { S, PAL, carSprite, initSprites } from './sprites.js';
 
 export const cam = { x: HQX, y: HQY, sc: 4, def: 4, min: 1, max: 8, us: 4, w: 0, h: 0, dpr: 1, ox: 0, oy: 0, top: 0, bot: 0 };
@@ -60,10 +60,15 @@ const LOOT_TXT = { cash: 'CASH', mat: 'MATERIALS', food: 'FOOD', gun: 'GUN', med
 
 // What happened in the simulation, turned into sparks, smoke and floating words.
 export function fx(s, e) {
+  if (e.k === 'hqhit') { shake = Math.max(shake, .12); hurtT = .25; return; }
+  if (e.k === 'enter' || e.k === 'out' || e.k === 'ko') { parts.length = shots.length = pops.length = 0; return; }   // another place, another set of sparks
+  if (!!s.in !== !!e.in) return;                                // what happens outside is not seen from inside
+  if (e.k === 'ihit') { burst(e.x, e.y - 5, PAL.r, 5, 40); hurtT = .2; return; }
+  if (e.k === 'growl') { pop(e.x, e.y - 14, '!', PAL.o); return; }
   switch (e.k) {
     case 'shot': shots.push({ x: e.x, y: e.y, tx: e.tx, ty: e.ty, life: e.w === 'sniper' ? .12 : .06, color: e.w === 'sniper' ? PAL.w : PAL.y }); break;
     case 'flame': for (let i = 0; i < 3; i++) { const t = Math.random(); parts.push({ x: e.x + (e.tx - e.x) * t, y: e.y + (e.ty - e.y) * t, vx: (Math.random() - .5) * 20, vy: -10 - Math.random() * 20, life: .25 + Math.random() * .2, color: Math.random() < .5 ? PAL.o : PAL.y }); } break;
-    case 'die': burst(e.x, e.y - 4, PAL.r, e.boss ? 40 : 6, e.boss ? 90 : 40); splats.push({ x: e.x, y: e.y, r: e.boss ? 6 : 2 + (Math.random() * 2 | 0), life: 14 }); if (splats.length > 90) splats.shift(); pop(e.x, e.y - 10, '+' + ZOM[e.type].cash, PAL.y); break;
+    case 'die': burst(e.x, e.y - 4, PAL.r, e.boss ? 40 : 6, e.boss ? 90 : 40); splats.push({ x: e.x, y: e.y, r: e.boss ? 6 : 2 + (Math.random() * 2 | 0), life: e.in ? 6 : 14, in: !!e.in }); if (splats.length > 90) splats.shift(); pop(e.x, e.y - 10, '+' + ZOM[e.type].cash, PAL.y); break;
     case 'boom': burst(e.x, e.y, PAL.o, 22, 110); burst(e.x, e.y, PAL.y, 12, 60); burst(e.x, e.y, PAL.M, 10, 40, 1); splats.push({ x: e.x, y: e.y, r: 7, life: 20, c: 'rgba(26,28,44,.5)' }); shake = .25; break;
     case 'bhit': burst(e.x, e.y, PAL.d, 2, 30, .3); break;
     case 'broke': burst(e.x, e.y, PAL.D, 12, 60); burst(e.x, e.y, PAL.l, 6, 40); break;
@@ -74,7 +79,6 @@ export function fx(s, e) {
     case 'carhit': burst(e.x, e.y, PAL.l, 2, 30, .3); break;
     case 'loot': pop(e.x, e.y - 14, '+' + LOOT_TXT[e.kind], LOOT_COL[e.kind]); burst(e.x, e.y, LOOT_COL[e.kind], 6, 40, .4); break;
     case 'wreck': burst(e.x, e.y, PAL.o, 26, 100); burst(e.x, e.y, PAL.M, 16, 40, 1.2); shake = .3; break;
-    case 'hqhit': shake = Math.max(shake, .12); hurtT = .25; break;
     case 'heal': burst(HQX, HQY - 8, PAL.g, 16, 50, .7); pop(HQX, HQY - 26, '+HEALTH', PAL.g); break;
     case 'feast': burst(HQX, HQY - 8, PAL.o, 16, 50, .7); pop(HQX, HQY - 26, 'FEAST!', PAL.o); break;
   }
@@ -99,10 +103,64 @@ function ring(ctx, x, y, r, color) {
 function bar(ctx, x, y, w, f, col) { ctx.fillStyle = K; ctx.fillRect(x - 1, y - 1, w + 2, 3); ctx.fillStyle = col; ctx.fillRect(x, y, Math.max(1, Math.round(w * f)), 1); }
 const TURRET = { gun: [6, PAL.l], sniper: [9, PAL.w], flame: [5, PAL.o] };
 
+// Inside a place: the rooms fill the screen, dark where nobody has looked and dim where nobody is looking now.
+const room = { sc: 4, x: 0, y: 0 };
+export function inTile(cx, cy) { return [Math.floor((cx * cam.dpr - room.x) / room.sc / T), Math.floor((cy * cam.dpr - room.y) / room.sc / T)]; }
+function drawInside(ctx, s, ui) {
+  const I = s.in, p = s.pois[I.poi], me = I.me, dt = ui.dt, us = cam.us, top = ui.top * cam.dpr, free = cam.h - (ui.top + ui.bottom) * cam.dpr;
+  const sc = room.sc = Math.max(1, Math.floor(Math.min(cam.w / (IW * T + 6), free / (IH * T + 6))));
+  room.x = Math.round((cam.w - IW * T * sc) / 2); room.y = Math.round(top + (free - IH * T * sc) / 2);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = false; ctx.fillStyle = '#0d0e18'; ctx.fillRect(0, 0, cam.w, cam.h);
+  ctx.setTransform(sc, 0, 0, sc, room.x, room.y);
+  const mt = (me.x / T | 0) + (me.y / T | 0) * IW, lit = i => Math.hypot(i % IW - mt % IW, (i / IW | 0) - (mt / IW | 0)) < 4.6 && los(p, mt, i);
+  for (let i = 0; i < IW * IH; i++) {
+    if (!p.seen[i]) continue;
+    const x = (i % IW) * T, y = (i / IW | 0) * T, t = p.tiles[i];
+    ctx.drawImage(t === 1 ? S.iwall : i === DOOR ? S.exit : S.ifloor[p.type], x, y);
+    if (t === 2) ctx.drawImage(S.furn[(i * 7 + p.tx) % 3], x, y);
+  }
+  for (let i = splats.length - 1; i >= 0; i--) { const q = splats[i]; if (!q.in) continue; q.life -= dt; if (q.life <= 0) { splats.splice(i, 1); continue; } ctx.fillStyle = PAL.R; ctx.fillRect(Math.round(q.x - 3), Math.round(q.y - 1), 6, 3); ctx.fillRect(Math.round(q.x - 1), Math.round(q.y - 3), 3, 6); }
+  const list = [];
+  for (const c of p.crates) if (p.seen[c.x + c.y * IW]) list.push([c.y * T + 12, () => { ctx.drawImage(S.box, c.x * T, c.y * T); if (((ui.time * 2 + c.x) | 0) % 3 === 0) { ctx.fillStyle = PAL.w; ctx.fillRect(c.x * T + 11, c.y * T + 5, 1, 1); } }]);
+  if (p.surv && p.seen[p.sv]) list.push([(p.sv / IW | 0) * T + 13, () => ctx.drawImage(S.wave[(ui.time * 3 | 0) % 2], (p.sv % IW) * T + 4, (p.sv / IW | 0) * T + 2)]);
+  for (const z of p.zin) if (lit((z.x / T | 0) + (z.y / T | 0) * IW)) list.push([z.y, () => {
+    const set = S.z[z.type], d = ZOM[z.type], f = (z.dir > 0 ? set.r : set.l)[z.awake ? (ui.time * 6 + z.id | 0) % 2 : 0];
+    ctx.drawImage(f, Math.round(z.x - f.width / 2), Math.round(z.y - f.height + 3));
+    if (z.hp < z.max) bar(ctx, Math.round(z.x - 5), Math.round(z.y - f.height), 10, z.hp / z.max, PAL.r);
+  }]);
+  list.push([me.y, () => {
+    const f = S.person, walking = me.path.length && (ui.time * 8 | 0) % 2;
+    ctx.save(); ctx.translate(Math.round(me.x), Math.round(me.y - f.height + 3 - walking)); if (me.dir < 0) ctx.scale(-1, 1); ctx.drawImage(f, -4, 0); ctx.restore();
+    if (me.goal && !me.path.length && !me.goal.exit) bar(ctx, Math.round(me.x - 6), Math.round(me.y - 13), 12, Math.min(1, me.search / .7), PAL.y);
+  }]);
+  list.sort((a, b) => a[0] - b[0]);
+  for (const e of list) e[1]();
+  if (me.path.length) { ctx.fillStyle = 'rgba(244,244,244,.8)'; let px = me.x, py = me.y; for (const n of me.path) { const x = (n % IW) * T + 8, y = (n / IW | 0) * T + 8; pline(ctx, px, py, x, y, 3); px = x; py = y; } }
+  for (let i = shots.length - 1; i >= 0; i--) { const q = shots[i]; q.life -= dt; if (q.life <= 0) { shots.splice(i, 1); continue; } ctx.fillStyle = q.color; pline(ctx, q.x, q.y, q.tx, q.ty, 2); ctx.fillRect(Math.round(q.tx) - 1, Math.round(q.ty) - 1, 2, 2); }
+  for (let i = parts.length - 1; i >= 0; i--) { const q = parts[i]; q.life -= dt; if (q.life <= 0) { parts.splice(i, 1); continue; } q.x += q.vx * dt; q.y += q.vy * dt; q.vx *= .92; q.vy *= .92; ctx.fillStyle = q.color; ctx.fillRect(Math.round(q.x), Math.round(q.y), 1, 1); }
+  // the torch: full light near whoever is inside, a memory of the rest
+  for (let i = 0; i < IW * IH; i++) {
+    const x = (i % IW) * T, y = (i / IW | 0) * T;
+    if (!p.seen[i]) { ctx.fillStyle = '#0d0e18'; ctx.fillRect(x, y, T, T); continue; }
+    const d = Math.hypot(i % IW - mt % IW, (i / IW | 0) - (mt / IW | 0)), a = lit(i) ? Math.max(0, (d - 2) * .11) : .66;
+    if (a > 0) { ctx.fillStyle = `rgba(13,14,24,${a})`; ctx.fillRect(x, y, T, T); }
+  }
+  ctx.setTransform(us, 0, 0, us, 0, 0);
+  ctx.font = `700 ${11 * cam.dpr / us}px ui-monospace, "SF Mono", Menlo, Consolas, "Roboto Mono", monospace`; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.lineJoin = 'round'; ctx.lineWidth = 3 * cam.dpr / us; ctx.strokeStyle = K;
+  const U = (x, y) => [Math.round((x * sc + room.x) / us), Math.round((y * sc + room.y) / us)], word = (str, col, x, y) => { ctx.strokeText(str, x, y); ctx.fillStyle = col; ctx.fillText(str, x, y); };
+  if (p.seen[DOOR]) { const [x, y] = U((DOOR % IW) * T + 8, IH * T + 2); word('EXIT', PAL.g, x, y); }
+  if (p.surv && p.seen[p.sv] && (ui.time * 2 | 0) % 2) { const [x, y] = U((p.sv % IW) * T + 8, (p.sv / IW | 0) * T - 6); word('HELP!', PAL.o, x, y - 4); }
+  for (let i = pops.length - 1; i >= 0; i--) { const q = pops[i]; q.life -= dt; if (q.life <= 0) { pops.splice(i, 1); continue; } q.y -= 10 * dt; const [x, y] = U(q.x, q.y); ctx.globalAlpha = Math.min(1, q.life * 3); word(q.text, q.color, x, y); }
+  ctx.globalAlpha = 1;
+  const uw = cam.w / us, uh = cam.h / us;
+  if (hurtT > 0) { ctx.fillStyle = `rgba(177,62,83,${hurtT * .8})`; ctx.fillRect(0, 0, uw + 1, 3); ctx.fillRect(0, uh - 3, uw + 1, 4); ctx.fillRect(0, 0, 3, uh); ctx.fillRect(uw - 3, 0, 4, uh); }
+}
+
 // ui: { dt, time, build (type being placed or ''), hover ([tx,ty] or null), sel (building), drive, flash }
 export function draw(ctx, s, ui) {
   const dt = ui.dt, sc = cam.sc, us = cam.us;
   shake = Math.max(0, shake - dt); hurtT = Math.max(0, hurtT - dt);
+  if (s.in) return drawInside(ctx, s, ui);
   place();
   const kx = shake > 0 ? Math.round((Math.random() - .5) * 2) * sc : 0, ox = cam.ox + kx, oy = cam.oy;
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = false;
@@ -111,7 +169,7 @@ export function draw(ctx, s, ui) {
   const vx0 = -ox / sc, vy0 = -oy / sc, vw = cam.w / sc, vh = cam.h / sc, seen = (x, y, m = 24) => x > vx0 - m && y > vy0 - m && x < vx0 + vw + m && y < vy0 + vh + m;
   ctx.drawImage(terrain, 0, 0);
 
-  for (let i = splats.length - 1; i >= 0; i--) { const p = splats[i]; p.life -= dt; if (p.life <= 0) { splats.splice(i, 1); continue; } ctx.globalAlpha = Math.min(1, p.life / 4) * .7; ctx.fillStyle = p.c || PAL.R; ctx.fillRect(Math.round(p.x - p.r), Math.round(p.y - p.r / 2), p.r * 2, p.r); ctx.fillRect(Math.round(p.x - p.r / 2), Math.round(p.y - p.r), p.r, p.r * 2); }
+  for (let i = splats.length - 1; i >= 0; i--) { const p = splats[i]; p.life -= dt; if (p.life <= 0) { splats.splice(i, 1); continue; } if (p.in) continue; ctx.globalAlpha = Math.min(1, p.life / 4) * .7; ctx.fillStyle = p.c || PAL.R; ctx.fillRect(Math.round(p.x - p.r), Math.round(p.y - p.r / 2), p.r * 2, p.r); ctx.fillRect(Math.round(p.x - p.r / 2), Math.round(p.y - p.r), p.r, p.r * 2); }
   ctx.globalAlpha = 1;
   ctx.drawImage(S.pad, (C - 1) * T, (C + 1) * T);
   const blink = (ui.time * 2 | 0) % 2;
@@ -229,7 +287,7 @@ export function draw(ctx, s, ui) {
     ctx.drawImage(S.icon[d.icon], x - 4, yy + 2);
     if (n) word('x' + n, PAL.y, x + 15, yy + 2);
     if (p.surv && blink) word('SOS', PAL.o, x - 18, yy + 2);
-    if (here && blink) word('TAP!', PAL.y, x, yy - 10);
+    if (here && blink) word('GO IN!', PAL.y, x, yy - 10);
   });
   if (car && car.state !== 'home' && car.cargo.length) { const [x, y] = U(car.x, car.y - 14); word(car.cargo.length + '/' + car.cap, car.cargo.length >= car.cap ? PAL.o : PAL.w, x, y - 8); }
   for (let i = pops.length - 1; i >= 0; i--) { const p = pops[i]; p.life -= dt; if (p.life <= 0) { pops.splice(i, 1); continue; } p.y -= 14 * dt; const [x, y] = U(p.x, p.y); ctx.globalAlpha = Math.min(1, p.life * 3); word(p.text, p.color, x, y); }

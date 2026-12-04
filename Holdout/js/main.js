@@ -37,6 +37,7 @@ function btn(parent, html, fn, fresh) { const b = el('button', '', html, parent)
 function head(title) { const h = el('h3', '', `<span>${title}</span>`); btn(h, 'X', () => open('')); return h.firstChild; }
 function refresh() { for (const f of ups) f(); }
 function open(name, keep) {
+  if (s.in && name !== 'in') { if (name) toast('COME OUT OF THE BUILDING FIRST'); return; }
   panel = name; ups = []; P.innerHTML = ''; P.hidden = !name;
   if (name !== 'build') build = '';
   if (name !== 'sel') sel = null;
@@ -76,10 +77,16 @@ function open(name, keep) {
       const p = el('p');
       ups.push(() => {
         set(t, `TRUCK · HULL ${Math.ceil(c.hp)}/${c.max} · FUEL ${Math.round(c.fuel)}/${c.tank} · CARGO ${c.cargo.length}/${c.cap}`, 'textContent');
-        const m = c.state === 'wreck' ? '<b>Wrecked.</b> It is being towed home; the cargo is lost.' : c.at >= 0 ? `<b>Loading at the ${POI[s.pois[c.at].type].name.toLowerCase()}.</b> Tap the place to grab crates faster.` : c.state === 'out' ? (c.wp.length && c.wp[0].home ? '<b>Heading home.</b>' : '<b>On the road.</b>') + ' Tap a place or the ground to change course.' : garage ? 'Upgrades are fitted while the truck is at camp.' : '<b>Tap a marked place</b> to send the truck there, or tap the ground to lay waypoints. It comes home when it is full.';
+        const m = c.state === 'wreck' ? '<b>Wrecked.</b> It is being towed home; the cargo is lost.' : c.at >= 0 ? `<b>Parked at the ${POI[s.pois[c.at].type].name.toLowerCase()}.</b> Tap the place to go inside.` : c.state === 'out' ? (c.wp.length && c.wp[0].home ? '<b>Heading home.</b>' : '<b>On the road.</b>') + ' Tap a place or the ground to change course.' : garage ? 'Upgrades are fitted while the truck is at camp.' : '<b>Tap a marked place</b> to send the truck there, then go inside to search it. Tap the ground to lay waypoints.';
         if (p.innerHTML !== m) p.innerHTML = m;
       });
     }
+  } else if (name === 'in') {
+    const I = s.in, t = el('h3', '', '<span></span>').firstChild, g = el('div', 'grid two'), p = el('p');
+    btn(g, 'WALK OUT<em>The bag goes in the truck</em>', () => cmd({ k: 'leave' }));
+    btn(g, '', () => { if (cmd({ k: 'med' })) sfx('up'); }, x => { x.innerHTML = `MEDKIT FOR THE BUNKER<small>${ic('med')}${s.res.med} LEFT</small>`; x.classList.toggle('no', !s.res.med || s.hq.hp >= s.hq.max); });
+    p.innerHTML = '<b>Tap the floor</b> to walk, <b>a crate</b> to search it, <b>the green mat</b> to leave. Hurt too badly, you lose the bag.';
+    ups.push(() => { if (s.in !== I) return; const room = s.car.cap - s.car.cargo.length; set(t, `${POI[s.pois[I.poi].type].name} · HEALTH ${Math.max(0, Math.ceil(I.me.hp))}/${I.me.max} · BAG ${I.bag.length}/${room}`, 'textContent'); t.style.color = I.me.hp < 25 ? '#ef7d57' : ''; });
   } else if (name === 'camp') {
     const t = head(''), g = el('div', 'grid two'), p = el('p');
     btn(g, '', () => { if (cmd({ k: 'feast' })) sfx('up'); }, x => { x.innerHTML = s.feast ? 'FEASTING<em>+30% fire rate, repairs x2 this round</em>' : `FEAST<em>+30% fire rate, repairs x2 for a round</em><small>${costH({ food: feastCost(s) })}</small>`; x.classList.toggle('no', s.feast || !!missing(s, { food: feastCost(s) })); });
@@ -138,6 +145,13 @@ function events() {
       case 'up': sfx('up'); break;
       case 'ram': case 'carhit': sfx('thud'); break;
       case 'loot': sfx('loot'); break;
+      case 'full': toast('THE BAG IS FULL: WALK OUT'); sfx('err'); break;
+      case 'ihit': sfx('hurt'); break;
+      case 'growl': sfx('die'); break;
+      case 'parked': if (!demo) { toast(`AT THE ${POI[s.pois[e.poi].type].name}: TAP IT TO GO INSIDE`); sfx('up'); } break;
+      case 'enter': sfx('build'); break;
+      case 'out': sfx('coin'); toast(e.n ? `OUT WITH ${e.n} IN THE BAG. HEADING HOME` : 'OUT EMPTY-HANDED'); break;
+      case 'ko': sfx('lose'); banner('DRIVEN OUT', e.why === 'truck' ? 'The truck was wrecked' : e.n ? 'The bag was lost. Tap the place to try again.' : 'Tap the place to try again.', true); break;
       case 'wreck': sfx('boom'); if (!demo) banner('TRUCK WRECKED', 'The cargo is lost. It is being towed home.', true); break;
       case 'unload': {
         sfx('coin');
@@ -214,7 +228,7 @@ click('bMap', () => { const c = R.cam; c.sc = c.sc > c.min ? c.min : c.def; if (
 click('bBuild', () => open(panel === 'build' ? '' : 'build'));
 click('bCar', () => open(panel === 'car' ? '' : 'car'));
 click('bCamp', () => open(panel === 'camp' ? '' : 'camp'));
-click('bGo', () => { if (s.phase === 'build') cmd({ k: 'start' }); else toast(s.kind === 'scav' ? 'SCAVENGE WHILE IT IS QUIET' : 'CLEAR THE ROUND FIRST'); });
+click('bGo', () => { if (s.in) toast('COME OUT OF THE BUILDING FIRST'); else if (s.phase === 'build') cmd({ k: 'start' }); else toast(s.kind === 'scav' ? 'SCAVENGE WHILE IT IS QUIET' : 'CLEAR THE ROUND FIRST'); });
 
 // ---- touch: drag to look around, pinch to zoom, tap to do things ----
 const pts = new Map();
@@ -245,6 +259,7 @@ cv.addEventListener('wheel', e => { e.preventDefault(); R.cam.sc = Math.max(R.ca
 addEventListener('keydown', e => { if (e.key === 'Escape') { if (panel) open(''); else pause(); } if (e.key === ' ' && s && !demo && s.phase === 'build') cmd({ k: 'start' }); });
 
 function tap(cx, cy, kind) {
+  if (s.in) { const [x, y] = R.inTile(cx, cy), e = act(s, { k: 'walk', x, y }); if (e) sfx('err'); else sfx('tap'); return; }
   const [wx, wy] = R.toWorld(cx, cy), tx = Math.floor(wx / T), ty = Math.floor(wy / T), c = s.car;
   const finger = Math.max(14, 24 * R.cam.dpr / R.cam.sc);                     // a fingertip, in world pixels
   if (build) {
@@ -257,7 +272,7 @@ function tap(cx, cy, kind) {
   if (pi >= 0) {
     const p = s.pois[pi], name = POI[p.type].name;
     if (!c) return toast(`${name}: BUY THE TRUCK TO LOOT IT`);
-    if (c.at === pi) { if (!cmd({ k: 'grab', poi: pi }, true)) toast(c.cargo.length >= c.cap ? 'THE TRUCK IS FULL' : 'NOTHING LEFT HERE'); return; }
+    if (c.at === pi) { cmd({ k: 'enter', poi: pi }); return; }
     if (!p.crates.length && !p.surv) return toast(`${name}: EMPTY UNTIL THE NEXT BOSS FALLS`);
     if (cmd({ k: 'go', poi: pi, clear: !drive || !c.wp.length || c.wp[0].home })) { toast(`TRUCK TO THE ${name}`); sfx('engine'); if (panel !== 'car') open('car', true); }
     return;
@@ -286,6 +301,7 @@ function frame(now) {
     if (demo && (s.phase === 'over' || s.round > 9)) menu();
   }
   if (!demo) {
+    if (s.in ? panel !== 'in' : panel === 'in') { const was = panel; panel = ''; open(s.in ? 'in' : was === 'in' && s.car ? 'car' : '', true); }
     hud();
     if (panel && (now / 250 | 0) !== ((now - dt * 1000) / 250 | 0)) refresh();
     if (toastT > 0 && (toastT -= dt) <= 0) $('toast').hidden = true;
