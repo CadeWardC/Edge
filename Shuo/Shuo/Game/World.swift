@@ -434,6 +434,19 @@ final class World: NSObject, ObservableObject, SCNSceneRendererDelegate {
     func closeIn(on spot: WorldSpot) {
         focus = spot.node
         input = SIMD2(0, 0)
+        // straight there, so the person is in view the moment the conversation opens
+        let (seat, lookAt) = Self.closeUp(of: spot.node)
+        cameraNode.simdPosition = seat
+        cameraNode.simdLook(at: lookAt)
+    }
+
+    /// Where the camera sits and looks for a conversation: from just under the ground (which can't be seen
+    /// from below), looking level, so the person stands upright in the top of the screen, above the sheet.
+    private static func closeUp(of node: SCNNode) -> (SIMD3<Float>, SIMD3<Float>) {
+        let q = node.presentation.simdWorldPosition
+        let towardsStreet: Float = abs(q.x) < 2.5 ? 0 : (q.x > 0 ? -1 : 1)
+        let seat = SIMD3(q.x + towardsStreet * 5.6, -0.35, q.z + (towardsStreet == 0 ? 5.6 : 0))
+        return (seat, SIMD3(q.x, -0.35, q.z))
     }
 
     func stepBack() { focus = nil }
@@ -479,12 +492,7 @@ final class World: NSObject, ObservableObject, SCNSceneRendererDelegate {
         let seat: SIMD3<Float>
         let lookAt: SIMD3<Float>
         if let focus {
-            let q = focus.presentation.simdWorldPosition
-            let towardsStreet: Float = abs(q.x) < 2.5 ? 0 : (q.x > 0 ? -1 : 1)
-            // from just under the ground (which can't be seen from below), looking level: the person stands
-            // upright in the top of the screen, above the conversation
-            seat = SIMD3(q.x + towardsStreet * 5.6, -0.35, q.z + (towardsStreet == 0 ? 5.6 : 0))
-            lookAt = SIMD3(q.x, -0.35, q.z)
+            (seat, lookAt) = Self.closeUp(of: focus)
         } else {
             seat = p + SIMD3(0, 7, 9.5)
             lookAt = p + SIMD3(0, 1.0, -1.5)
