@@ -20,6 +20,7 @@ export const BUILD = {
   sniper: { name: 'SNIPER NEST', desc: 'Long range, picks the toughest.', cost: { scrap: 42 }, up: [{ scrap: 44 }, { scrap: 75 }], hp: [80, 100, 120], range: [125, 145, 165], dmg: [42, 75, 120], rate: [.45, .5, .6], block: true },
   flame: { name: 'FLAMER', desc: 'Burns packs up close. Weak in rain.', cost: { scrap: 44 }, up: [{ scrap: 52 }, { scrap: 90 }], hp: [100, 130, 160], range: [40, 44, 50], dmg: [16, 24, 34], block: true },
   light: { name: 'SEARCHLIGHT', desc: 'Lit zombies are seen at full range and take +25%.', cost: { scrap: 20 }, up: [{ scrap: 30 }], hp: [60, 80], range: [110, 150], arc: [.3, .42], block: true },
+  fire: { name: 'CAMPFIRE', desc: 'Light in the dark: what comes near is seen. Sit by it and wounds close.', cost: { scrap: 10 }, up: [], hp: [40], light: 64, warm: 40, heal: 3 },
   wire: { name: 'BARBED WIRE', names: ['BARBED WIRE', 'RAZOR WIRE'], desc: 'Slows and cuts. Stops dogs dead.', cost: { scrap: 4 }, up: [{ scrap: 9 }], hp: [45, 110] },
   mine: { name: 'LANDMINE', desc: 'One big bang.', cost: { scrap: 6 }, up: [], hp: [1], dmg: 75, rad: 26 },
 };
@@ -104,3 +105,4 @@ export const REGION = [
 ];
 export const FIND = { scrap: 6, food: 2, ammo: 12, band: 1, n: 44, keep: 30 };      // what one small find is worth, how many lie about at first and how many each morning tops up to
 export const ROAM = { base: 8, round: 2, max: 26, see: 52, keep: 84, hear: 150 };   // the ones that wander: how many, how far they see, and how far a shot carries
+export const WOUND = { chance: .22, hard: .5, rate: 1.2, floor: 12 };      // a bite may open a wound: it bleeds you down to the floor until it is bandaged or you sit by a fire

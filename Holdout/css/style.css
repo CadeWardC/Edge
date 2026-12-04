@@ -150,3 +150,6 @@ button:active { transform: translateY(1px); box-shadow: inset 0 2px 0 rgba(0, 0,
 #gear b:first-child, #gear.rev b:last-child { background: var(--gold); color: #241f2e; }
 #gear.rev b:first-child { background: none; color: rgba(255, 255, 255, .45); }
 #gear.rev b:last-child { background: #ef7d57; }
+
+.chip.bleed { border-color: #ef5d5d; box-shadow: 0 0 0 2px rgba(239,93,93,.35); animation: bleed 1s ease-in-out infinite; }
+@keyframes bleed { 50% { box-shadow: 0 0 0 6px rgba(239,93,93,0); } }

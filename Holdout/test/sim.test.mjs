@@ -25,6 +25,7 @@ function beside(a, p, cr) { [a.x, a.y] = nextTo(p, cr); a.gx = null; a.st = 'foo
 const TRIP = new WeakMap();
 function scavenge(s) {
   const c = s.car, me = s.ps[0]; let st = TRIP.get(s); if (!st) TRIP.set(s, st = { k: '' });
+  if ((me.bleed || me.hp < 50) && me.st !== 'down') { if (!s.band) act(s, { k: 'craft', what: 'band' }); if (s.band) act(s, { k: 'band' }); }      // a wound is bandaged, and more are made at the bench
   if (!c || c.state === 'wreck' || me.st === 'down') { st.k = ''; return; }
   if (!st.k) {
     if (me.st === 'car' && c.state === 'home') { act(s, { k: 'exit' }); return; }
@@ -490,6 +491,21 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   const z = s.zs[s.zs.push({ id: s.id++, type: 'walker', x: a.x + 80, y: a.y + 200, hp: 26, max: 26, spd: 16, cd: 0, hitcd: 0, ox: 0, oy: 0, lit: 0, lurk: 99, hx: 0, hy: 0, wx: a.x + 120, wy: a.y + 200, wt: 1e9, chase: false, dir: 1, e: -1 }) - 1];
   a.x += 0; a.y += 120; act(s, { k: 'stick', x: 0, y: 0 }); act(s, { k: 'aim', x: -1, y: 0 }); const d0 = Math.hypot(z.x - a.x, z.y - a.y); for (let i = 0; i < 3 / DT; i++) step(s);
   ok(Math.hypot(z.x - a.x, z.y - a.y) < d0 - 10, 'a shot brings the ones wandering nearby');
+}
+{
+  // wounds bleed until they are bandaged, seen to at the bunker or rested by a fire; a campfire lights what comes near
+  const s = create(31); s.timer = 1e9; s.zs = []; const a = s.ps[0];
+  a.x = HQX + 200; a.y = HQY; a.bleed = 1; a.hp = 60; wait(s, 5);
+  ok(a.hp < 56 && a.hp > 50, 'an open wound bleeds');
+  a.hp = 13; wait(s, 5); ok(a.hp >= 12, 'but not to death');
+  a.hp = a.max; ok(act(s, { k: 'band' }) === '' && !a.bleed, 'a bandage closes it, even at full health');
+  a.bleed = 1; a.x = HQX; a.y = HQY + 40; step(s); ok(!a.bleed, 'so does getting back to the bunker');
+  s.res.scrap = 99; ok(act(s, { k: 'build', type: 'fire', x: C + 5, y: C }) === '', 'a campfire can be built');
+  const f = s.blds.find(b => b.type === 'fire'); a.x = f.x + 20; a.y = f.y; a.gx = null; a.hp = 50; a.bleed = 1; wait(s, 4);
+  ok(!a.bleed && a.hp > 58, 'sitting by the fire closes a wound and mends');
+  s.night = .8; const z = { id: s.id++, type: 'walker', x: f.x + 30, y: f.y + 30, hp: 500, max: 500, spd: 0, cd: 9, hitcd: 0, ox: 0, oy: 0, lit: 0, lurk: 9, hx: f.x, hy: f.y, wx: f.x + 30, wy: f.y + 30, wt: 1e9, chase: false, dir: 1, e: -1 }; s.zs.push(z); step(s);
+  ok(z.lit > 0, 'and at night it lights up what comes near');
+  const h = create(31); a.bleed = 1; apply(h, JSON.parse(JSON.stringify(snap(s)))); ok(h.ps[0].bleed === 1, 'the other phones see who is bleeding');
 }
 if (failed) { console.error(failed + ' failed'); process.exit(1); }
 console.log('all good');

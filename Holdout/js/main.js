@@ -118,7 +118,7 @@ function open(name, keep) {
     }
     const g2 = el('div', 'grid'); g2.style.marginTop = '3px';
     for (const k in THROW) { const d = THROW[k]; btn(g2, '', () => { thrSel = k; }, x => { x.innerHTML = `${ic(k)}${d.name} ×${s.thr[k]}<small>${thrSel === k ? 'IN HAND' : 'TAKE'}</small>`; x.classList.toggle('on', thrSel === k); x.classList.toggle('no', !s.thr[k]); }); }
-    btn(g2, '', () => { if (cmd({ k: 'band' })) sfx('up'); }, x => { const I = mine(s), hurt = I ? I.me.hp < I.me.max : a.hp < a.max; x.innerHTML = `${ic('band')}BANDAGE ×${s.band}<small>USE: +${BAND.heal} HEALTH</small>`; x.classList.toggle('no', !s.band || !hurt); });
+    btn(g2, '', () => { if (cmd({ k: 'band' })) sfx('up'); }, x => { const I = mine(s), hurt = I ? I.me.hp < I.me.max : a.hp < a.max || a.bleed; x.innerHTML = `${ic('band')}BANDAGE ×${s.band}<small>USE: +${BAND.heal} HEALTH</small>`; x.classList.toggle('no', !s.band || !hurt); });
     el('p', '', 'Stand still beside a crate to search it. A full bag goes in the back of the truck when you walk up to it. Guns eat <b>ammo</b>; with none left you are down to the knife. At the bunker your pockets fill from the stores, and a box of ammo in your bag is broken open when you run dry. What is in the bag only counts once you carry it home.');
     ups.push(() => {
       const I = mine(s), bag = I ? [...(I.foot ? a.bag : []), ...I.bag] : a.bag || [], cap = I && !I.foot ? I.cap : PLAYER.bag;
@@ -166,6 +166,7 @@ function foreText() {
   return [`TONIGHT: <em>${f.kind === 'boss' ? ZOM[bossOf(f.round)].boss : KIND[f.kind]}</em>${WX[f.wx]} · FROM <s>${f.kind === 'final' ? 'EVERY SIDE' : f.edges.map(e => EDGES[e][0]).join(' + ')}${WHY[f.why || '']}</s>`, noise, radio, buff].filter(Boolean).join(' · ');
 }
 let regNow = -1;
+$('chipHp').addEventListener('click', () => { const a = s && s.ps[me]; if (a && (a.bleed || a.hp < a.max) && cmd({ k: 'band' })) sfx('up'); });
 function hud() {
   const a = s.ps[me], I = mine(s), day = $('chipDay'), hp = $('chipHp');
   { const r = region(s, a.x, a.y); if (r !== regNow) { regNow = r; if (s.t > 2) toast(r < 0 ? 'THE CAMP' : REGION[r].name); } }
@@ -177,7 +178,7 @@ function hud() {
   day.className = 'chip' + (s.phase !== 'build' ? ' night' : s.timer < DAY.dusk ? ' dusk' : '');
   const h = I ? I.me.hp : a ? a.hp : 0, mx = I ? I.me.max : a ? a.max : 1;
   const wp = a && WEAPON[a.w], am = a ? Math.floor(a.ammo) : 0;
-  set(hp, a && a.st === 'down' && !I ? 'DOWN' : `${ic('med')}${Math.max(0, Math.ceil(h))}${wp && wp.use ? ` <span class="${am < 8 ? 'low' : ''}">${ic('ammo')}${am}</span>` : ''}`); hp.className = 'chip' + (h < mx * .35 ? ' low' : '');
+  set(hp, a && a.st === 'down' && !I ? 'DOWN' : `${ic('med')}${Math.max(0, Math.ceil(h))}${wp && wp.use ? ` <span class="${am < 8 ? 'low' : ''}">${ic('ammo')}${am}</span>` : ''}`); hp.className = 'chip' + (h < mx * .35 ? ' low' : '') + (a && a.bleed ? ' bleed' : '');
   const boss = s.zs.find(z => ZOM[z.type].boss), bb = $('bossBar');
   bb.hidden = !boss;
   if (boss) { bb.firstElementChild.style.width = Math.max(0, boss.hp / boss.max * 100).toFixed(0) + '%'; set($('bossTxt'), ZOM[boss.type].boss, 'textContent'); }
@@ -223,6 +224,7 @@ function events() {
       case 'ram': case 'carhit': sfx('thud'); break;
       case 'loot': sfx('loot'); break;
       case 'find': if (e.by === me) sfx('pick'); break;
+      case 'bleed': if (e.by === me) toast(s.band ? 'YOU ARE BLEEDING. TAP YOUR HEALTH TO BANDAGE IT' : 'YOU ARE BLEEDING AND OUT OF BANDAGES. GET TO A FIRE'); break;
       case 'met': sfx('loot'); if (e.by === me) toast('SOMEBODY ALIVE. LEAD THEM BACK TO THE CAMP'); break;
       case 'lost': if (e.by === me) toast('THEY STAYED BEHIND'); break;
       case 'joined': sfx('coin'); toast('ONE MORE AT THE CAMP'); break;

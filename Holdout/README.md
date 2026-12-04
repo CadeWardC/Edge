@@ -57,6 +57,10 @@ or with up to three friends holding the same camp, each on their own phone.
   the ground to walk over. Zombies wander all day, more as the days pass; they keep off the camp, see you from a
   way off, and come to the sound of a shot. Strangers wait out there: walk up and they follow you home, on foot or
   in the truck, and join the camp.
+- **Staying alive**: a bite can open a wound that bleeds until it is bandaged (tap the health chip), seen to at
+  the bunker, or rested by a campfire. Nights are dark: a torch lights the way you face, and a campfire lights
+  the ground for the towers and mends whoever sits by it. Rain makes mud off the roads and muffles shots; fog
+  shortens how far the wanderers see.
 - **Houses**: every place is a building on the map itself. Walk in through the door and the roof fades; there is
   no separate screen. Stand still beside a crate to search it. The bag holds four crates and slows you down; walk
   up to the truck and it goes into the back, or carry it home. Zombies wait in the rooms and wake when they see

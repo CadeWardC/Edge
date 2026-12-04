@@ -143,6 +143,12 @@ export function bld(g, b, time) {
     g.fillStyle = b.lv ? '#73eff7' : '#a7f070'; rr(g, x + 3.8, y + 4.6, 8.4, 5.4, 1); g.fill(); g.stroke();
     g.strokeStyle = 'rgba(36,31,46,.45)'; g.lineWidth = .7; line(g, x + 8, y + 5, x + 8, y + 9.6);
     pen(g); block(g, x + .4, y + .4, 4, 10.2, 5.4, top, front, 1.3); block(g, x + 11.6, y + .4, 4, 10.2, 5.4, top, front, 1.3);
+  } else if (t === 'fire') {
+    shadow(g, x + 8, y + 12, 6, 2);
+    g.fillStyle = '#6e4428'; rr(g, x + 3, y + 9.5, 10, 2.6, 1); g.fill(); g.stroke(); g.save(); g.translate(x + 8, y + 10.5); g.rotate(.7); rr(g, -5, -1.2, 10, 2.4, 1); g.fill(); g.stroke(); g.restore();
+    const f = Math.sin(time * 11) * .8, h = 6.5 + Math.sin(time * 7) * 1.2;
+    g.fillStyle = '#ef7d57'; g.beginPath(); g.moveTo(x + 4.6, y + 10); g.quadraticCurveTo(x + 4 + f, y + 5, x + 8 + f, y + 10 - h - 3); g.quadraticCurveTo(x + 12 + f, y + 5, x + 11.4, y + 10); g.closePath(); g.fill(); g.stroke();
+    g.fillStyle = '#ffcd75'; g.beginPath(); g.moveTo(x + 6.2, y + 10); g.quadraticCurveTo(x + 6, y + 7, x + 8 - f * .5, y + 10 - h * .7); g.quadraticCurveTo(x + 10, y + 7, x + 9.8, y + 10); g.closePath(); g.fill();
   } else if (t === 'wire') {
     g.fillStyle = '#6e4428'; for (const px of [2, 8, 14]) { rr(g, x + px - 1, y + 2, 2, 12, .6); g.fill(); g.stroke(); }
     g.strokeStyle = b.lv ? '#f4f4f4' : '#94b0c2'; g.lineWidth = .8;

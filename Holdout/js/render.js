@@ -138,6 +138,7 @@ export function fx(s, e) {
     case 'phit': burst(e.x, e.y - 6, PAL.r, 4, 40, .3); if (e.by === s.me) { hurtT = .2; kick(1.4, .1); } break;
     case 'pdown': burst(e.x, e.y - 6, PAL.r, 14, 60); break;
     case 'pup': burst(e.x, e.y - 6, PAL.g, 12, 50); if (e.friend != null) pop(e.x, e.y - 24, 'Up you get!', PAL.g); break;
+    case 'bleed': burst(e.x, e.y - 6, PAL.r, 8, 50, .5); break;
     case 'find': pop(e.x, e.y - 10, '+' + e.n + ' ' + (e.kind === 'band' ? 'bandage' : e.kind), LOOT_COL[e.kind]); break;
     case 'loot': pop(e.x, e.y - 14, '+' + (e.name || LOOT_TXT[e.kind]), LOOT_COL[e.kind]); burst(e.x, e.y, LOOT_COL[e.kind], 6, 40, .4); break;
     case 'wreck': burst(e.x, e.y, PAL.o, 26, 100); burst(e.x, e.y, PAL.M, 16, 40, 1.2); kick(3.5, .3); break;
@@ -307,7 +308,7 @@ export function draw(g, s, ui) {
   darkNow += (s.night - darkNow) * Math.min(1, dt * .8);
   fogNow += ((s.wx === 'fog' ? 1 : 0) - fogNow) * Math.min(1, dt * .6);
   rainNow += ((s.wx === 'rain' ? .6 : s.wx === 'storm' ? 1 : 0) - rainNow) * Math.min(1, dt * .6);
-  const storm = s.wx === 'storm' ? .08 : 0, da = Math.min(.8, darkNow * .9 + storm), lw = Math.ceil(vw / 2) + 2, lh = Math.ceil(vh / 2) + 2, bx = Math.floor(vx0 / 2) * 2, by = Math.floor(vy0 / 2) * 2;
+  const storm = s.wx === 'storm' ? .08 : 0, da = Math.min(.9, darkNow + storm), lw = Math.ceil(vw / 2) + 2, lh = Math.ceil(vh / 2) + 2, bx = Math.floor(vx0 / 2) * 2, by = Math.floor(vy0 / 2) * 2;
   if (!lc) { lc = document.createElement('canvas'); lx = lc.getContext('2d'); }
   if (lc.width !== lw || lc.height !== lh) { lc.width = lw; lc.height = lh; }
   lx.globalCompositeOperation = 'source-over'; lx.clearRect(0, 0, lw, lh);
@@ -320,7 +321,13 @@ export function draw(g, s, ui) {
     const k = 1 - .25 * fogNow, glow = (x, y, r) => { const [px, py] = L(x, y); r = r * k / 2; const gr = lx.createRadialGradient(px, py, r * .35, px, py, r); gr.addColorStop(0, 'rgba(0,0,0,.85)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); lx.fillStyle = gr; lx.beginPath(); lx.arc(px, py, r, 0, 6.3); lx.fill(); };
     glow(HQX, HQY, 86 + Math.sin(ui.time * 7) * 2);
     for (const b of s.blds) if (BUILD[b.type].range && b.type !== 'light') glow(b.x, b.y, b.fire > 0 ? 46 : 34);
-    for (const a of s.ps) if (!a.gone && a.st === 'foot') glow(a.x, a.y, a.fury > 0 ? 54 : 44);
+    for (const b of s.blds) if (b.type === 'fire') glow(b.x, b.y, (s.wx === 'storm' ? 64 : 104) + Math.sin(ui.time * 9 + b.tx) * 4);
+    for (const a of s.ps) if (!a.gone && a.st === 'foot') {                // a torch: a little light all round, and a beam the way they face
+      glow(a.x, a.y, a.fury > 0 ? 54 : 40);
+      const ang = a.ax || a.ay ? Math.atan2(a.ay, a.ax) : a.jx || a.jy ? Math.atan2(a.jy, a.jx) : a.dir < 0 ? Math.PI : 0;
+      a.ta = a.ta == null ? ang : a.ta + Math.atan2(Math.sin(ang - a.ta), Math.cos(ang - a.ta)) * Math.min(1, dt * 10);
+      lx.fillStyle = 'rgba(0,0,0,.6)'; wedge(a.x, a.y, a.ta, .5, 96 * k);
+    }
     for (const o of s.fld) if (o.k === 'flare') glow(o.x, o.y, THROW.flare.rad * 2.1 * Math.min(1, o.t / 2)); else if (o.k === 'molotov') glow(o.x, o.y, 70);
     lx.fillStyle = 'rgba(0,0,0,.85)';
     for (const b of lights) { wedge(b.x, b.y, b.a, BUILD.light.arc[b.lv], BUILD.light.range[b.lv] * k); glow(b.x, b.y, 22); }
