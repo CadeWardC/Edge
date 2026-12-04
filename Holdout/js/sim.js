@@ -1,7 +1,7 @@
 // The game itself: the camp, the rounds, the zombies, the towers and the truck. No DOM and no network, so the
 // same code runs in the browser and in the headless tests. Everything the player does comes in through act(),
 // and every random number comes from the seed, so a run can be replayed (and later shared between phones).
-import { T, N, C, W, HQX, HQY, GX, GY, BUILD_R, FINAL, START, BUILD, SELL, ZOM, BOSSES, BOSS_GROW, POI, CRATE, CAR, CARUP, RES_NAME, MED_HEAL, PLAYER } from './data.js';
+import { T, N, C, W, HQX, HQY, GX, GY, BUILD_R, START, BUILD, SELL, ZOM, BOSSES, BOSS_GROW, POI, CRATE, CAR, CARUP, RES_NAME, MED_HEAL, PLAYER, WEAPON, THROW, THROW_R, START_THROW, RADIO, RAGE, COIN, NOISE } from './data.js';
 
 export const DT = 1 / 30;
 export const IW = 11, IH = 13, DOOR = 5 + (IH - 1) * IW;      // the inside of a place: tiles across and down, and its door
@@ -9,6 +9,9 @@ export const EDGES = [['NORTH', 0, -1], ['EAST', 1, 0], ['SOUTH', 0, 1], ['WEST'
 const HQ = { type: 'hq' }, PAD = { type: 'pad' };
 const hyp = Math.hypot, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const blocks = b => !!b && !!BUILD[b.type] && !!BUILD[b.type].block;
+const loud = (s, n) => { s.noise = Math.min(100, s.noise + n); };
+// Which side of the camp a place lies on: 0 north, 1 east, 2 south, 3 west.
+const sideOf = p => Math.abs(p.tx - C) > Math.abs(p.ty - C) ? (p.tx > C ? 1 : 3) : (p.ty > C ? 2 : 0);
 
 export function rnd(s) {
   s.r = s.r + 0x6D2B79F5 | 0;
@@ -29,14 +32,16 @@ export function create(seed, players = 1) {
     seed, np, me: 0, r: seed | 0, t: 0, id: 1, round: 0, phase: 'build', kind: '', timer: 45, roundT: 0, endless: false,
     res: { ...START, cash: START.cash + 40 * (np - 1), mat: START.mat + 20 * (np - 1), food: START.food + 2 * (np - 1) }, surv: 2, hq: { hp: 300, max: 300 }, hqcd: 0, fed: 0, feast: false, kills: 0,
     grid: new Array(N * N).fill(null), blds: [], zs: [], q: [], car: null, pois: [], map: new Uint8Array(N * N),
-    ps: [], in: null, wx: 'clear', night: 0, edges: [], next: null, ev: [], dirty: true, flow: new Float32Array(N * N), nxt: new Int16Array(N * N),
+    ps: [], in: null,
+    noise: 0, own: { pistol: 1 }, thr: { ...START_THROW }, coins: [], fld: [], parts: 0, radio: 0, breach: [0, 0, 0, 0], scav: [0, 0, 0, 0], mem: -1,
+    wx: 'clear', night: 0, edges: [], next: null, ev: [], dirty: true, flow: new Float32Array(N * N), nxt: new Int16Array(N * N),
   };
   for (const [x, y] of [[C - 1, C - 1], [C, C - 1], [C - 1, C], [C, C]]) s.grid[x + y * N] = HQ;
   s.grid[C - 1 + (C + 1) * N] = PAD; s.grid[C + (C + 1) * N] = PAD;
   genMap(s);
   for (let x = C - 3; x <= C + 2; x++) { put(s, 'wall', x, C - 5); put(s, 'wall', x, C + 5); }
   put(s, 'gun', C + 2, C - 3);
-  for (let i = 0; i < np; i++) s.ps.push({ id: i, x: GX + (i - (np - 1) / 2) * 12, y: GY + 16, gx: null, gy: null, hp: PLAYER.hp, max: PLAYER.hp, cd: 0, dir: 1, st: 'foot', t: 0, want: null, moving: false });
+  for (let i = 0; i < np; i++) s.ps.push({ id: i, x: GX + (i - (np - 1) / 2) * 12, y: GY + 16, gx: null, gy: null, hp: PLAYER.hp, max: PLAYER.hp, cd: 0, dir: 1, st: 'foot', t: 0, want: null, moving: false, w: 'pistol', rage: 0, fury: 0, rt: 0, rv: 0, tcd: 0, ping: 0 });
   restock(s, 0);
   s.next = forecast(s, 1);
   return s;
@@ -50,10 +55,12 @@ function genMap(s) {
   list.forEach((type, i) => {
     const a = off + (i + (rnd(s) - .5) * .5) * 6.283 / list.length, d = 13 + rnd(s) * 7.5;
     const tx = clamp(Math.round(C + Math.cos(a) * d), 3, N - 4), ty = clamp(Math.round(C + Math.sin(a) * d), 3, N - 4);
-    const p = { type, tx, ty, x: tx * T + 8, y: ty * T + 8, crates: [], surv: 0, zin: [], seen: new Uint8Array(IW * IH) };
+    const p = { type, tx, ty, x: tx * T + 8, y: ty * T + 8, crates: [], surv: 0, part: 0, zin: [], seen: new Uint8Array(IW * IH) };
     makeRoom(p, (s.seed ^ Math.imul(i + 1, 0x9e3779b1)) | 0);
     s.pois.push(p);
   });
+  const idx = s.pois.map((p, i) => i);                   // three of the places hold a part of the radio
+  for (let k = 0; k < RADIO.parts; k++) s.pois[idx.splice(Math.floor(rnd(s) * idx.length), 1)[0]].part = 1;
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (hyp(x + .5 - C, y + .5 - C) < 5.6) m[x + y * N] = 1;
   for (const p of s.pois) {
     let x = C, y = C; const hFirst = rnd(s) < .5;
@@ -103,20 +110,27 @@ function makeRoom(p, seed) {
   for (const i of p.spots) t[i] = 0;
   const far = []; for (let i = 0; i < IW * IH; i++) if (t[i] === 0 && !p.spots.includes(i) && (i / IW | 0) < hy) far.push(i);
   p.sv = far.length ? far[ri(far.length)] : front;
+  p.ps = p.spots.slice().sort((a, b) => (a / IW | 0) - (b / IW | 0) || Math.abs(b % IW - 5) - Math.abs(a % IW - 5))[0];   // where a radio part would be: as far in as it gets
 }
 
 // Fill every place with crates and zombies, post a lurker or two outside, and put a survivor or two out there.
 function restock(s, tier) {
   const mul = 1 + .08 * Math.max(0, s.round - 1);
   s.pois.forEach((p, i) => {
-    const d = POI[p.type], spots = p.spots.slice();
+    const d = POI[p.type], spots = p.spots.filter(j => !p.part || j !== p.ps), n0 = p.part === 1 ? 1 : 0;
     for (let k = spots.length - 1; k > 0; k--) { const j = Math.floor(rnd(s) * (k + 1));[spots[k], spots[j]] = [spots[j], spots[k]]; }
-    p.crates = []; p.surv = 0;
+    p.crates = n0 ? [{ k: 'part', x: p.ps % IW, y: p.ps / IW | 0 }] : []; p.surv = 0;
     for (let k = 0; k < Math.min(spots.length, d.n + Math.min(3, tier)); k++) p.crates.push({ k: weighted(s, d.loot), x: spots[k] % IW, y: spots[k] / IW | 0 });
+    if (p.crates.length > n0 && rnd(s) < (p.type === 'gunshop' ? 1 : p.type === 'military' ? .6 : .15)) p.crates[n0].k = 'w';          // a weapon somebody left behind
+    if (p.crates.length > n0 + 1 && rnd(s) < .35) p.crates[n0 + 1].k = 'thr';
     const floor = []; for (let j = 0; j < IW * IH; j++) if (!p.tiles[j] && !crateAt(p, j) && (j / IW | 0) < IH - 5) floor.push(j);
     for (let k = p.zin.length; k < Math.min(7, 2 + tier + (d.guards ? 2 : 0)) && floor.length; k++) {
       const j = floor[Math.floor(rnd(s) * floor.length)], type = tier >= 2 && rnd(s) < .3 ? 'dog' : tier >= 1 && rnd(s) < .3 ? 'runner' : tier >= 3 && rnd(s) < .2 ? 'brute' : 'walker', hp = ZOM[type].hp * mul;
       p.zin.push({ id: s.id++, type, x: (j % IW) * T + 8, y: (j / IW | 0) * T + 8, hp, max: hp, cd: 0, rp: 0, path: [], awake: false, dir: 1 });
+    }
+    if (n0 && floor.length && !p.zin.some(z => z.type === 'warden')) {                     // and something big stands over the radio part
+      const far = j => hyp(j % IW - p.ps % IW, (j / IW | 0) - (p.ps / IW | 0)), j = floor.reduce((a, b) => far(b) < far(a) ? b : a), hp = ZOM.warden.hp * mul;
+      p.zin.push({ id: s.id++, type: 'warden', x: (j % IW) * T + 8, y: (j / IW | 0) * T + 8, hp, max: hp, cd: 0, rp: 0, path: [], awake: false, dir: 1 });
     }
     const have = s.zs.filter(z => z.lurk === i).length, want = Math.min(4, (1 + (tier >= 2 ? 1 : 0)) * (d.guards || 1));
     for (let k = have; k < want; k++) spawn(s, tier >= 2 && rnd(s) < .35 ? 'dog' : rnd(s) < .25 ? 'runner' : 'walker', p.x + (rnd(s) - .5) * 56, p.y + 16 + rnd(s) * 20, mul, i);
@@ -124,17 +138,30 @@ function restock(s, tier) {
   for (let k = 0; k < (tier ? 2 : 1); k++) s.pois[Math.floor(rnd(s) * s.pois.length)].surv++;
 }
 
+// A radio part that was being carried is back where it was found.
+function dropPart(s, i) {
+  const p = s.pois[i];
+  if (p.part === 2) { p.part = 1; p.crates.unshift({ k: 'part', x: p.ps % IW, y: p.ps / IW | 0 }); }
+}
+// Kills in a row fill a player's rage bar; when it is full they go wild for a few seconds.
+function credit(s, by, boss) {
+  const a = s.ps[by]; if (!a) return;
+  a.rt = RAGE.hold;
+  if (a.fury > 0) { a.fury = Math.min(RAGE.secs, a.fury + .5); return; }
+  a.rage += boss ? 1 : RAGE.kill;
+  if (a.rage >= 1) { a.rage = 0; a.fury = RAGE.secs; s.ev.push({ k: 'rage', by, x: a.x, y: a.y }); }
+}
 // Somebody from the truck goes in on foot: walks where they are sent, searches what they stand next to, shoots
 // what they can see. Meanwhile the world outside carries on.
 function inside(s) {
   const I = s.in; if (!I) return;
-  const p = s.pois[I.poi], me = I.me, c = s.car, out = (k, extra) => { s.in = null; const a = s.ps[I.by]; if (a && a.st === 'in') { a.st = c && c.state !== 'wreck' ? 'car' : 'foot'; if (a.st === 'foot') { a.gx = null; if (c) { a.x = c.x; a.y = c.y; } } } s.ev.push({ k, in: true, by: I.by, poi: I.poi, ...extra }); };
+  const p = s.pois[I.poi], me = I.me, c = s.car, out = (k, extra) => { s.in = null; const a = s.ps[I.by]; if (a && a.st === 'in') { a.st = c && c.state !== 'wreck' ? 'car' : 'foot'; if (a.st === 'foot') { a.gx = null; if (c) { a.x = c.x; a.y = c.y; } } } if (k === 'ko' && I.bag.includes('part')) dropPart(s, I.poi); s.ev.push({ k, in: true, by: I.by, poi: I.poi, ...extra }); };
   if (!c || c.state !== 'out' || c.at !== I.poi) return out('ko', { why: 'truck' });
   const mt = itile(me.x, me.y);
   for (let i = 0; i < IW * IH; i++) if (!p.seen[i] && hyp(i % IW - mt % IW, (i / IW | 0) - (mt / IW | 0)) < 4.6 && los(p, mt, i)) p.seen[i] = 1;
   me.cd -= DT;
   if (me.path.length) {
-    const n = me.path[0], tx = (n % IW) * T + 8, ty = (n / IW | 0) * T + 8, dx = tx - me.x, dy = ty - me.y, l = hyp(dx, dy), mv = 46 * DT;
+    const n = me.path[0], tx = (n % IW) * T + 8, ty = (n / IW | 0) * T + 8, dx = tx - me.x, dy = ty - me.y, l = hyp(dx, dy), mv = 46 * (I.bag.includes('part') ? .72 : 1) * DT;      // a radio part is heavy
     if (l <= mv) { me.x = tx; me.y = ty; me.path.shift(); } else { me.x += dx / l * mv; me.y += dy / l * mv; if (Math.abs(dx) > 1) me.dir = dx > 0 ? 1 : -1; }
   } else if (me.goal) {
     const g = me.goal;
@@ -143,11 +170,24 @@ function inside(s) {
     if (me.search >= .7) {
       me.goal = null; me.search = 0;
       const cr = g.surv ? null : p.crates.indexOf(g.crate), k = g.surv ? (p.surv > 0 ? 'surv' : '') : cr >= 0 ? g.crate.k : '';
-      if (k && I.bag.length >= c.cap - c.cargo.length) s.ev.push({ k: 'full', in: true });
-      else if (k) { if (g.surv) p.surv--; else p.crates.splice(cr, 1); I.bag.push(k); s.ev.push({ k: 'loot', in: true, x: g.x, y: g.y, kind: k }); }
+      const now = k === 'w' || k === 'thr', wt = k === 'part' ? RADIO.weight : 1;      // weapons and things to throw are taken in hand, not in the bag
+      if (k && !now && I.bag.length + wt > c.cap - c.cargo.length) s.ev.push({ k: 'full', in: true, part: k === 'part' });
+      else if (k) {
+        let kind = k, name = '';
+        if (g.surv) p.surv--; else p.crates.splice(cr, 1);
+        s.scav[sideOf(p)]++;
+        if (k === 'w') {
+          const list = Object.keys(WEAPON).filter(w => !s.own[w]), w = list[Math.floor(rnd(s) * list.length)], a = s.ps[I.by];
+          if (!w) { kind = 'gun'; s.res.gun++; } else { s.own[w] = 1; name = WEAPON[w].name; if (a && a.w === 'pistol') a.w = w; }
+        } else if (k === 'thr') { const t = Object.keys(THROW)[Math.floor(rnd(s) * 3)]; s.thr[t] += 2; name = '2 ' + THROW[t].name + 'S'; }
+        else if (k === 'part') { p.part = 2; I.bag.push('part', '+', '+', '+'); for (const z of p.zin) z.awake = true; s.ev.push({ k: 'alarm', in: true, guard: p.zin.some(z => z.type === 'warden') }); }
+        else I.bag.push(k);
+        s.ev.push({ k: 'loot', in: true, x: g.x, y: g.y, kind, name });
+      }
     }
   }
-  let near = null, nd = 76;
+  const av = s.ps[I.by], wp = WEAPON[av && av.w] || WEAPON.pistol;
+  let near = null, nd = wp.melee ? 26 : 76;
   for (const z of p.zin) {
     const d = ZOM[z.type], l = hyp(z.x - me.x, z.y - me.y), zt = itile(z.x, z.y), sees = l < 84 && los(p, zt, mt);
     z.cd -= DT; z.rp -= DT;
@@ -160,9 +200,12 @@ function inside(s) {
     if (dl <= mv) { z.x = tx; z.y = ty; z.path.shift(); } else { z.x += dx / dl * mv; z.y += dy / dl * mv; if (Math.abs(dx) > 1) z.dir = dx > 0 ? 1 : -1; }
   }
   if (near && me.cd <= 0) {
-    me.cd = .45; near.hp -= 12; me.dir = near.x > me.x ? 1 : -1;
-    s.ev.push({ k: 'shot', in: true, w: 'hq', x: me.x, y: me.y - 6, tx: near.x, ty: near.y - 5 });
-    if (near.hp <= 0) { p.zin.splice(p.zin.indexOf(near), 1); s.res.cash += ZOM[near.type].cash; s.kills++; s.ev.push({ k: 'die', in: true, x: near.x, y: near.y, type: near.type }); }
+    me.cd = 1 / (wp.rate * (av && av.fury > 0 ? RAGE.rate : 1)); me.dir = near.x > me.x ? 1 : -1; loud(s, wp.noise * .5);
+    s.ev.push({ k: wp.melee ? 'swing' : wp.cone ? 'blast' : wp.flame ? 'flame' : 'shot', in: true, w: av ? av.w : 'pistol', x: me.x, y: me.y - 6, tx: near.x, ty: near.y - 5 });
+    for (const z of wp.melee || wp.cone || wp.flame ? p.zin.filter(z => z.awake && hyp(z.x - near.x, z.y - near.y) < 20).slice(0, 3) : [near]) {
+      z.hp -= wp.dmg * 1.3;
+      if (z.hp <= 0) { p.zin.splice(p.zin.indexOf(z), 1); s.res.cash += ZOM[z.type].cash; s.kills++; credit(s, I.by); s.ev.push({ k: 'die', in: true, x: z.x, y: z.y, type: z.type, c: ZOM[z.type].cash }); }
+    }
   }
   if (me.hp <= 0) out('ko', { why: 'hurt', n: I.bag.length });
 }
@@ -187,48 +230,58 @@ function unput(s, b) {
   s.grid[b.tx + b.ty * N] = null; s.blds.splice(s.blds.indexOf(b), 1); s.dirty = true;
 }
 
-function spawn(s, type, x, y, mul, lurk = -1) {
+function spawn(s, type, x, y, mul, lurk = -1, e = -1) {
   const d = ZOM[type];
-  const z = { id: s.id++, type, x, y, hp: d.hp * mul, max: d.hp * mul, spd: d.spd * (.9 + rnd(s) * .2) * (1 + .008 * s.round), cd: 0, hitcd: 0, ox: (rnd(s) - .5) * 8, oy: (rnd(s) - .5) * 8, lit: 0, lurk, hx: x, hy: y, wx: x, wy: y, wt: 0, chase: false, dir: 1 };
+  const z = { id: s.id++, type, x, y, hp: d.hp * mul, max: d.hp * mul, spd: d.spd * (.9 + rnd(s) * .2) * (1 + .008 * s.round), cd: 0, hitcd: 0, ox: (rnd(s) - .5) * 8, oy: (rnd(s) - .5) * 8, lit: 0, lurk, hx: x, hy: y, wx: x, wy: y, wt: 0, chase: false, dir: 1, e };
   s.zs.push(z);
   return z;
 }
 
 // ---- what the round to come looks like: its kind, the hour, the weather and where they come from ----
 export function forecast(s, round) {
+  if (s.radio === 1 && !s.endless) return { round, kind: 'final', night: .88, wx: 'clear', edges: [0, 1, 2, 3], why: '' };   // the radio calls everything in
   const m = round % 5, kind = m === 0 ? 'boss' : m === 1 && round > 1 ? 'scav' : 'wave';
   let night = kind === 'scav' ? 0 : m === 0 || m === 4 ? .8 : m === 3 ? .45 : round > 10 && m === 2 ? .45 : 0;
   if (round > 10 && night >= .8) night = .88;
   let wx = 'clear';
   if (round > 1 && rnd(s) < Math.min(.7, .1 + round * .04)) wx = (round >= 7 ? ['rain', 'fog', 'storm', 'fog'] : ['rain', 'fog'])[Math.floor(rnd(s) * (round >= 7 ? 4 : 2))];
   const n = kind === 'boss' ? (round >= 10 ? 2 : 1) : round < 4 ? 1 : round < 9 ? 2 : 3, all = [0, 1, 2, 3], edges = [];
-  for (let i = 0; i < n; i++) edges.push(all.splice(Math.floor(rnd(s) * all.length), 1)[0]);
-  return { round, kind, night, wx, edges };
+  // The horde remembers: a wave comes back to the side where the last one got its teeth into something, and a
+  // boss comes from the side the truck has been looting most.
+  let first = -1, why = '';
+  if (kind === 'boss') { const m = Math.max(...s.scav); if (m > 0) { first = s.scav.indexOf(m); why = 'scav'; } }
+  else if (kind === 'wave' && s.mem >= 0) { first = s.mem; why = 'breach'; }
+  if (first >= 0) edges.push(all.splice(first, 1)[0]);
+  while (edges.length < n) edges.push(all.splice(Math.floor(rnd(s) * all.length), 1)[0]);
+  return { round, kind, night, wx, edges, why };
 }
 export const todName = n => n >= .7 ? 'NIGHT' : n >= .3 ? 'DUSK' : 'DAY';
-export const bossOf = round => BOSSES[(round / 5 - 1) % BOSSES.length];
+export const bossOf = round => BOSSES[(Math.max(1, Math.ceil(round / 5)) - 1) % BOSSES.length];
+export const waveMul = s => NOISE.low + (NOISE.high - NOISE.low) * s.noise / 100;      // what the noise so far does to the next wave
 
 function startRound(s) {
-  const f = s.next, round = ++s.round, mul = 1 + .08 * (round - 1), q = s.q;
+  const f = s.next, round = ++s.round, fin = f.kind === 'final', size = fin ? Math.max(round, 8) + 2 : round, mul = 1 + .08 * (size - 1), q = s.q, nm = waveMul(s);
   s.kind = f.kind; s.night = f.night; s.wx = f.wx; s.edges = f.edges; s.phase = 'wave'; s.roundT = s.t;
-  let n = 6 + round * 3 + Math.floor(round * round * .09), dur = 16 + round * 1.4;
+  let n = 6 + size * 3 + Math.floor(size * size * .09), dur = 16 + round * 1.4;
   if (f.kind === 'scav') { n = Math.ceil(n * .3); dur = 60; s.timer = 90; }
   if (f.kind === 'boss') n = Math.ceil(n * .6);
-  n = Math.ceil(n * (1 + .35 * (s.np - 1)));                    // more hands at the camp, more mouths at the wire
+  if (fin) { n = Math.ceil(n * 1.5); dur = RADIO.secs - 15; s.timer = RADIO.secs; s.radio = 2; }
+  n = Math.ceil(n * nm * (1 + .35 * (s.np - 1)));               // a loud camp draws more of them; more hands at the camp, more mouths at the wire
+  s.noise *= NOISE.keep;
   const w = { walker: 10 };
-  if (round >= 2) w.runner = 2 + round * .4;
-  if (round >= 4) w.dog = 1 + round * .35;
-  if (round >= 6) w.brute = .5 + round * .15;
-  for (let i = 0; i < n; i++) q.push({ t: s.t + 2 + i / n * dur + rnd(s) * 1.5, type: weighted(s, w), e: f.edges[Math.floor(rnd(s) * f.edges.length)], lat: (rnd(s) - .5) * 14, mul });
-  if (f.kind === 'boss') {
-    const tier = round / 5, type = bossOf(round), bm = Math.pow(BOSS_GROW, tier - 1) * (1 + .3 * (s.np - 1)), e = f.edges[0], lat = (rnd(s) - .5) * 6, t = s.t + 7;
+  if (size >= 2) w.runner = 2 + size * .4;
+  if (size >= 4) w.dog = 1 + size * .35;
+  if (size >= 6) w.brute = .5 + size * .15;
+  for (let i = 0; i < n; i++) q.push({ t: s.t + 2 + i / n * dur + rnd(s) * 1.5, type: weighted(s, w), e: f.why === 'breach' && rnd(s) < .5 ? f.edges[0] : f.edges[Math.floor(rnd(s) * f.edges.length)], lat: (rnd(s) - .5) * 14, mul });
+  if (f.kind === 'boss' || fin) {
+    const tier = Math.max(1, Math.ceil(round / 5)), type = bossOf(round), bm = Math.pow(BOSS_GROW, tier - 1) * (1 + .3 * (s.np - 1)), e = f.edges[0], lat = (rnd(s) - .5) * 6, t = s.t + (fin ? 30 : 7);
     q.push({ t, type, e, lat, mul: bm });
     const pack = type === 'alpha' ? ['dog', 6 + 2 * tier] : type === 'colossus' ? ['brute', 2 + tier] : ['walker', 4 + 2 * tier];
     for (let i = 0; i < pack[1]; i++) q.push({ t: t + .4 + i * .35, type: pack[0], e, lat: lat + (rnd(s) - .5) * 5, mul });
     if (type === 'colossus') for (let i = 0; i < 6; i++) q.push({ t: t + 3 + i * .3, type: 'dog', e, lat: lat + (rnd(s) - .5) * 5, mul });
   }
   q.sort((a, b) => a.t - b.t);
-  s.ev.push({ k: 'round', round, kind: f.kind, boss: f.kind === 'boss' ? ZOM[bossOf(round)].boss : '' });
+  s.ev.push({ k: 'round', round, kind: f.kind, boss: f.kind === 'boss' ? ZOM[bossOf(round)].boss : '', loud: Math.round(nm * 100), why: f.why });
 }
 
 export const upkeep = s => s.surv;
@@ -246,8 +299,8 @@ function endRound(s) {
   else { s.res.food = 0; s.fed = -1; if (s.surv > 1 && rnd(s) < .5) { s.surv--; left = true; } }
   if (boss) restock(s, s.round / 5);
   s.ev.push({ k: 'clear', round: s.round, cash, boss, fed: s.fed, left });
+  const m = Math.max(...s.breach); s.mem = m > 0 ? s.breach.indexOf(m) : -1; s.breach = [0, 0, 0, 0];
   s.next = forecast(s, s.round + 1);
-  if (s.round === FINAL && !s.endless) { s.phase = 'won'; s.ev.push({ k: 'won' }); return; }
   s.phase = 'build'; s.timer = s.next.kind === 'scav' ? 15 : 25;
 }
 
@@ -280,14 +333,22 @@ function flow(s) {
   }
 }
 
-function hurt(s, z, dmg) {
+// `by` is the player whose hand it was, if it was one. Part of the cash is paid at once; as much again falls to
+// the ground as coins, which somebody has to go out and pick up before they are gone.
+function hurt(s, z, dmg, by) {
   if (z.hp <= 0) return;
   z.hp -= dmg;
-  if (z.hp <= 0) { const d = ZOM[z.type]; s.res.cash += d.cash; s.kills++; s.ev.push({ k: 'die', x: z.x, y: z.y, type: z.type, boss: !!d.boss }); }
+  if (z.hp > 0) return;
+  const d = ZOM[z.type], c = Math.ceil(d.cash * COIN.now), n = d.boss ? 6 : 1;
+  s.res.cash += c; s.kills++;
+  for (let i = 0; i < n; i++) s.coins.push({ id: s.id++, x: clamp(z.x + (n > 1 ? (rnd(s) - .5) * 30 : 0), 4, W - 4), y: clamp(z.y + (n > 1 ? (rnd(s) - .5) * 30 : 0), 4, W - 4), v: Math.ceil(c / n), t: COIN.secs + (n > 1 ? 6 : 0) });
+  if (s.coins.length > 140) s.coins.splice(0, s.coins.length - 140);
+  if (by != null) credit(s, by, !!d.boss);
+  s.ev.push({ k: 'die', x: z.x, y: z.y, type: z.type, boss: !!d.boss, c, by });
 }
 function boom(s, x, y, rad, dmg) {
   for (const z of s.zs) if (hyp(z.x - x, z.y - y) < rad + ZOM[z.type].r) hurt(s, z, dmg);
-  s.ev.push({ k: 'boom', x, y });
+  loud(s, NOISE.boom); s.ev.push({ k: 'boom', x, y });
 }
 function hitBld(s, b, dmg) {
   b.hp -= dmg;
@@ -296,29 +357,31 @@ function hitBld(s, b, dmg) {
 }
 
 function zombies(s) {
-  const car = s.car && s.car.state === 'out' ? s.car : null, g = s.grid;
+  const car = s.car && s.car.state === 'out' ? s.car : null, g = s.grid, lures = s.fld.filter(o => o.k === 'decoy');
   for (const z of s.zs) {
     if (z.hp <= 0) continue;
     const d = ZOM[z.type];
     z.lit = Math.max(0, z.lit - DT); z.cd -= DT; z.hitcd -= DT;
-    let spd = z.spd, tx = HQX, ty = HQY, atk = null;
+    let spd = z.spd, tx = HQX, ty = HQY, atk = null, direct = false;
+    const i = clamp(z.x / T | 0, 0, N - 1) + clamp(z.y / T | 0, 0, N - 1) * N, b = g[i];
+    if (b && b.type === 'wire') {
+      spd *= d.wire; hurt(s, z, (d.cut || 1) * (2 + b.lv * 2) * DT);
+      b.hp -= 2.2 * DT; if (b.hp <= 0) { unput(s, b); s.ev.push({ k: 'broke', x: b.x, y: b.y, type: 'wire' }); }
+      if (z.hp <= 0) continue;
+    } else if (b && b.type === 'mine') { unput(s, b); boom(s, b.x, b.y, BUILD.mine.rad, BUILD.mine.dmg); if (z.hp <= 0) continue; }
+    const lu = d.boss ? null : lures.find(o => hyp(z.x - o.x, z.y - o.y) < THROW.decoy.rad);
     const dc = car ? hyp(z.x - car.x, z.y - car.y) : 1e9;
     let pl = null, dp = z.hunt ? 64 : 38;
     for (const a of s.ps) if (a.st === 'foot') { const l = hyp(z.x - a.x, z.y - a.y); if (l < dp) { dp = l; pl = a; } }
     z.hunt = !!pl;
     z.chase = dc < (z.chase ? 110 : 55);
-    if (pl && dp <= dc && !(Math.abs(z.x - HQX) < 18 + d.r && Math.abs(z.y - HQY) < 18 + d.r)) { tx = pl.x; ty = pl.y; if (dp < d.r + 8) atk = pl; }
+    if (lu) { tx = lu.x + z.ox; ty = lu.y + z.oy; direct = true; }                      // a noisemaker: nothing else matters
+    else if (pl && dp <= dc && !(Math.abs(z.x - HQX) < 18 + d.r && Math.abs(z.y - HQY) < 18 + d.r)) { tx = pl.x; ty = pl.y; direct = true; if (dp < d.r + 8) atk = pl; }
     else if (z.chase) { tx = car.x; ty = car.y; if (dc < d.r + 10) atk = car; }
     else if (z.lurk >= 0) {
       if (z.wt <= s.t) { z.wx = z.hx + (rnd(s) - .5) * 44; z.wy = z.hy + (rnd(s) - .5) * 30; z.wt = s.t + 2 + rnd(s) * 4; }
       tx = z.wx; ty = z.wy; spd *= .35;
     } else {
-      const i = clamp(z.x / T | 0, 0, N - 1) + clamp(z.y / T | 0, 0, N - 1) * N, b = g[i];
-      if (b && b.type === 'wire') {
-        spd *= d.wire; hurt(s, z, (d.cut || 1) * (2 + b.lv * 2) * DT);
-        b.hp -= 2.2 * DT; if (b.hp <= 0) { unput(s, b); s.ev.push({ k: 'broke', x: b.x, y: b.y, type: 'wire' }); }
-        if (z.hp <= 0) continue;
-      } else if (b && b.type === 'mine') { unput(s, b); boom(s, b.x, b.y, BUILD.mine.rad, BUILD.mine.dmg); if (z.hp <= 0) continue; }
       if (Math.abs(z.x - HQX) < 18 + d.r && Math.abs(z.y - HQY) < 18 + d.r) atk = HQ;
       else {
         const n = s.nxt[i];
@@ -330,9 +393,14 @@ function zombies(s) {
         }
       }
     }
+    if (direct && !atk) {                                // going straight for somebody: a wall in the way has to come down first
+      const dx = tx - z.x, dy = ty - z.y, l = hyp(dx, dy);
+      if (l > 1) { const nb = g[clamp((z.x + dx / l * 9) / T | 0, 0, N - 1) + clamp((z.y + dy / l * 9) / T | 0, 0, N - 1) * N]; if (blocks(nb)) atk = nb; }
+    }
     if (atk) {
       if (z.cd <= 0) {
         z.cd = 1 / d.rate;
+        if (z.e >= 0 && atk !== pl && atk !== car) s.breach[z.e] += d.dmg * (atk === HQ ? 3 : 1);      // remembered for the next wave
         if (atk === HQ) { s.hq.hp -= d.dmg; s.ev.push({ k: 'hqhit' }); }
         else if (atk === pl) { pl.hp -= d.dmg * .55; s.ev.push({ k: 'phit', x: pl.x, y: pl.y, by: pl.id }); }
         else if (atk === car) { car.hp -= d.dmg * .6 * (1 - .25 * car.up.armor); s.ev.push({ k: 'carhit', x: car.x, y: car.y }); }
@@ -418,7 +486,12 @@ function guard(s, c) {
   let near = null, nd = 46;
   for (const z of s.zs) { const l = hyp(z.x - c.x, z.y - c.y); if (z.hp > 0 && l < nd) { nd = l; near = z; } }
   if (near) { c.cd = .5; s.ev.push({ k: 'shot', w: 'hq', x: c.x, y: c.y - 3, tx: near.x, ty: near.y - 4 }); hurt(s, near, 9); } else c.cd = .15;
-  if (c.hp <= 0) { c.state = 'wreck'; c.wt = 6; c.cargo = []; c.wp = []; c.at = -1; s.ev.push({ k: 'wreck', x: c.x, y: c.y }); }
+  if (c.hp <= 0) wreck(s, c);
+}
+function wreck(s, c) {
+  c.state = 'wreck'; c.wt = 6; c.cargo = []; c.wp = []; c.at = -1;
+  s.pois.forEach((p, i) => dropPart(s, i));               // a radio part on board goes back to where it was found
+  s.ev.push({ k: 'wreck', x: c.x, y: c.y });
 }
 function truck(s) {
   const c = s.car;
@@ -445,7 +518,7 @@ function truck(s) {
   const sp = CAR.spd * (tile === 2 ? 1.25 : tile === 3 ? .6 : 1) * (dark(s) ? .7 : 1) * (s.wx === 'rain' || s.wx === 'storm' ? .88 : 1) * (c.fuel <= 0 ? .3 : 1) * (c.slow > 0 ? .45 : 1);
   if (l > 2) {
     const mv = Math.min(l, sp * DT);
-    c.x += dx / l * mv; c.y += dy / l * mv; c.a = Math.atan2(dy, dx); c.fuel = Math.max(0, c.fuel - mv * CAR.burn);
+    c.x += dx / l * mv; c.y += dy / l * mv; c.a = Math.atan2(dy, dx); c.fuel = Math.max(0, c.fuel - mv * CAR.burn); loud(s, mv * NOISE.truck);
     for (const z of s.zs) {
       const d = ZOM[z.type];
       if (z.hp <= 0 || z.hitcd > 0 || hyp(z.x - c.x, z.y - c.y) > d.r + 8) continue;
@@ -458,14 +531,14 @@ function truck(s) {
     c.wp.shift();
     if (w.home) {
       const got = {};
-      for (const k of c.cargo) { if (k === 'surv') { s.surv++; got.surv = (got.surv || 0) + 1; } else { s.res[k] += CRATE[k]; got[k] = (got[k] || 0) + CRATE[k]; } }
+      for (const k of c.cargo) { if (k === '+') continue; if (k === 'part') { s.parts++; got.part = (got.part || 0) + 1; for (const p of s.pois) if (p.part === 2) p.part = 3; } else if (k === 'surv') { s.surv++; got.surv = (got.surv || 0) + 1; } else { s.res[k] += CRATE[k]; got[k] = (got[k] || 0) + CRATE[k]; } }
       if (c.cargo.length) s.ev.push({ k: 'unload', got });
       c.cargo = []; c.state = 'home'; c.a = 0; c.x = GX; c.y = GY; alight(s, c);
     } else if (w.poi >= 0) { c.at = w.poi; s.ev.push({ k: 'parked', poi: w.poi }); }
   }
   guard(s, c);
   if (c.up.lights) for (const z of s.zs) if (hyp(z.x - c.x, z.y - c.y) < 70) z.lit = Math.max(z.lit, .3);
-  if (c.hp <= 0) { c.state = 'wreck'; c.wt = 6; c.cargo = []; c.wp = []; c.at = -1; s.ev.push({ k: 'wreck', x: c.x, y: c.y }); }
+  if (c.hp <= 0) wreck(s, c);
 }
 
 // ---- the players: one each, on foot unless they are driving the truck or inside a place ----
@@ -482,13 +555,76 @@ function board(s, a) {
   if (w && w.k !== 'board') act(s, w, a.id);
   return true;
 }
+// One pull of the trigger (or swing of the bat) at the zombie `z`.
+function fire(s, a, w, z) {
+  const ang = Math.atan2(z.y - a.y, z.x - a.x), wet = s.wx === 'rain' || s.wx === 'storm', e = { w: a.w, by: a.id, x: a.x, y: a.y - 7, tx: z.x, ty: z.y - 4 };
+  const hit = (o, dmg) => {
+    if (w.kb && !ZOM[o.type].boss) { const l = hyp(o.x - a.x, o.y - a.y) || 1; o.x = clamp(o.x + (o.x - a.x) / l * w.kb, 4, W - 4); o.y = clamp(o.y + (o.y - a.y) / l * w.kb, 4, W - 4); }
+    hurt(s, o, dmg * (o.lit > 0 ? 1.25 : 1), a.id);
+  };
+  a.dir = z.x > a.x ? 1 : -1; loud(s, w.noise);
+  if (w.melee) {
+    let n = 0;
+    for (const o of s.zs) if (o.hp > 0 && n < 3 && hyp(o.x - a.x, o.y - a.y) < w.range + ZOM[o.type].r + 3) { hit(o, w.dmg); n++; }
+    s.ev.push({ k: 'swing', ...e });
+  } else if (w.cone) {
+    for (const o of s.zs) {
+      const l = hyp(o.x - a.x, o.y - a.y);
+      if (o.hp <= 0 || l > w.range + ZOM[o.type].r) continue;
+      const da = Math.atan2(o.y - a.y, o.x - a.x) - ang;
+      if (o === z || Math.abs(Math.atan2(Math.sin(da), Math.cos(da))) < w.cone) hit(o, w.dmg * (l < 26 ? 1.6 : 1));
+    }
+    s.ev.push({ k: 'blast', ...e });
+  } else if (w.flame) {
+    for (const o of s.zs) if (o.hp > 0 && hyp(o.x - z.x, o.y - z.y) < 15) hit(o, w.dmg * (wet ? .7 : 1));
+    s.ev.push({ k: 'flame', ...e });
+  } else { hit(z, w.dmg); s.ev.push({ k: 'shot', ...e }); }
+}
+// Coins lie where a zombie fell, slide to whoever comes close, and are gone after a few seconds.
+function coins(s) {
+  if (!s.coins.length) return;
+  const c = s.car, who = s.ps.filter(a => !a.gone && (a.st === 'foot' || (a.st === 'car' && c && c.by === a.id)));
+  for (const o of s.coins) {
+    o.t -= DT;
+    for (const a of who) {
+      const dx = a.x - o.x, dy = a.y - o.y, l = hyp(dx, dy);
+      if (l > COIN.pull) continue;
+      if (l < COIN.reach) { o.t = 0; s.res.cash += o.v; s.ev.push({ k: 'coin', x: o.x, y: o.y, v: o.v, by: a.id }); break; }
+      o.x += dx / l * 130 * DT; o.y += dy / l * 130 * DT;
+    }
+  }
+  s.coins = s.coins.filter(o => o.t > 0);
+}
+// What has been thrown: in the air, then on the ground doing its work until it burns out.
+function fields(s) {
+  if (!s.fld.length) return;
+  const wet = s.wx === 'rain' || s.wx === 'storm';
+  for (const o of s.fld) {
+    o.t -= DT;
+    if (o.k === 'fly') { if (o.t <= 0) { o.k = o.w; o.t = THROW[o.w].secs * (o.w === 'molotov' && wet ? .6 : 1); if (o.w === 'molotov') loud(s, 2); s.ev.push({ k: 'land', w: o.w, x: o.x, y: o.y }); } continue; }
+    const d = THROW[o.k];
+    if (o.k === 'molotov') { for (const z of s.zs) if (z.hp > 0 && hyp(z.x - o.x, z.y - o.y) < d.rad + ZOM[z.type].r) hurt(s, z, d.dps * DT, o.by); }
+    else if (o.k === 'flare') for (const z of s.zs) if (hyp(z.x - o.x, z.y - o.y) < d.rad) z.lit = Math.max(z.lit, .3);
+  }
+  s.fld = s.fld.filter(o => o.t > 0);
+}
 function players(s) {
   const c = s.car, g = s.grid;
   if (c && c.state === 'wreck' && c.by >= 0) alight(s, c, 30);
   for (const a of s.ps) {
     if (a.gone) continue;
-    if (a.st === 'down') { a.t -= DT; if (a.t <= 0) { a.st = 'foot'; a.hp = a.max; a.x = GX + (a.id - (s.np - 1) / 2) * 12; a.y = GY + 16; s.ev.push({ k: 'pup', by: a.id, x: a.x, y: a.y }); } continue; }
     const push = Math.min(1, hyp(a.jx || 0, a.jy || 0));                      // how far the stick is pushed, if it is
+    a.tcd -= DT;
+    if (a.fury > 0) a.fury -= DT; else if ((a.rt -= DT) <= 0) a.rage = Math.max(0, a.rage - RAGE.fade * DT);
+    if (a.st === 'down') {                               // down: crawl, throw, call out targets, and hope a friend comes by
+      a.t -= DT; a.moving = false;
+      if (push) { a.x = clamp(a.x + a.jx / push * PLAYER.crawl * DT, 6, W - 6); a.y = clamp(a.y + a.jy / push * PLAYER.crawl * DT, 6, W - 6); a.moving = true; if (Math.abs(a.jx) > .2) a.dir = a.jx > 0 ? 1 : -1; }
+      const f = s.ps.find(o => o !== a && !o.gone && o.st === 'foot' && hyp(o.x - a.x, o.y - a.y) < 18);
+      a.rv = f ? a.rv + DT : 0;
+      if (a.rv >= PLAYER.revive) { a.st = 'foot'; a.hp = a.max * .5; a.rv = 0; a.gx = null; s.ev.push({ k: 'pup', by: a.id, x: a.x, y: a.y, friend: f.id }); }
+      else if (a.t <= 0) { a.st = 'foot'; a.hp = a.max; a.rv = 0; a.x = GX + (a.id - (s.np - 1) / 2) * 12; a.y = GY + 16; s.ev.push({ k: 'pup', by: a.id, x: a.x, y: a.y }); }
+      continue;
+    }
     if (a.st === 'car' && c && c.by === a.id && c.state !== 'wreck' && !s.in) {
       if (push) { c.wp = [{ x: clamp(c.x + a.jx / push * 40, 6, W - 6), y: clamp(c.y + a.jy / push * 40, 6, W - 6), poi: -1, home: false, stick: true }]; c.at = -1; c.idle = false; a.stick = true; }
       else if (a.stick) {                                  // let go of the stick: stop, and park if this is a place to park
@@ -508,19 +644,19 @@ function players(s) {
       if (l < 1.5) a.gx = null;
       else {
         const b = g[clamp(a.x / T | 0, 0, N - 1) + clamp(a.y / T | 0, 0, N - 1) * N];        // climbing over what has been built is slow
-        const mv = Math.min(l, PLAYER.spd * (a.stick ? Math.max(.35, push) : 1) * (blocks(b) ? .45 : b && b.type === 'wire' ? .6 : 1) * DT);
+        const mv = Math.min(l, PLAYER.spd * (a.fury > 0 ? RAGE.spd : 1) * (a.stick ? Math.max(.35, push) : 1) * (blocks(b) ? .45 : b && b.type === 'wire' ? .6 : 1) * DT);
         a.x += dx / l * mv; a.y += dy / l * mv; a.moving = true; if (Math.abs(dx) > 1) a.dir = dx > 0 ? 1 : -1;
       }
     }
     a.cd -= DT;
     if (a.cd <= 0) {
-      const z = target(s, a.x, a.y, PLAYER.range, visMul(s), false, true);
-      if (!z) a.cd = .12;
-      else { a.cd = 1 / (PLAYER.rate * fireMul(s)); a.dir = z.x > a.x ? 1 : -1; s.ev.push({ k: 'shot', w: 'hq', x: a.x, y: a.y - 7, tx: z.x, ty: z.y - 4 }); hurt(s, z, PLAYER.dmg); }
+      const w = WEAPON[a.w] || WEAPON.pistol, z = target(s, a.x, a.y, w.range, w.melee ? 1 : visMul(s), false, true);
+      if (!z) a.cd = .1;
+      else { a.cd = 1 / (w.rate * fireMul(s) * (a.fury > 0 ? RAGE.rate : 1)); fire(s, a, w, z); }
     }
     if (!a.moving) for (const b of s.blds) if (b.hp < b.max && b.type !== 'wire' && b.type !== 'mine' && hyp(b.x - a.x, b.y - a.y) < 22) { b.hp = Math.min(b.max, b.hp + PLAYER.fix * repairMul(s) * DT); a.fix = s.t; break; }
-    if (hyp(a.x - HQX, a.y - HQY) < 44) a.hp = Math.min(a.max, a.hp + 5 * DT);
-    if (a.hp <= 0) { a.st = 'down'; a.t = PLAYER.down; a.gx = null; a.want = null; s.ev.push({ k: 'pdown', by: a.id, x: a.x, y: a.y }); }
+    if (a.hp > 0 && hyp(a.x - HQX, a.y - HQY) < 44) a.hp = Math.min(a.max, a.hp + 5 * DT);
+    if (a.hp <= 0) { a.st = 'down'; a.t = s.np > 1 ? PLAYER.downMp : PLAYER.down; a.rv = 0; a.rage = 0; a.fury = 0; a.gx = null; a.want = null; s.ev.push({ k: 'pdown', by: a.id, x: a.x, y: a.y }); }
   }
 }
 
@@ -531,7 +667,7 @@ export function step(s) {
   if (s.phase === 'build') { s.timer -= DT; if (s.timer <= 0) startRound(s); }
   while (s.q.length && s.q[0].t <= s.t) {
     const o = s.q.shift(), [, ex, ey] = EDGES[o.e];
-    spawn(s, o.type, clamp(HQX + (ex * 17 - ey * o.lat) * T, 8, W - 8), clamp(HQY + (ey * 17 + ex * o.lat) * T, 8, W - 8), o.mul);
+    spawn(s, o.type, clamp(HQX + (ex * 17 - ey * o.lat) * T, 8, W - 8), clamp(HQY + (ey * 17 + ex * o.lat) * T, 8, W - 8), o.mul, -1, o.e);
     if (ZOM[o.type].boss) s.ev.push({ k: 'boss', name: ZOM[o.type].boss });
   }
   zombies(s);
@@ -539,10 +675,13 @@ export function step(s) {
   towers(s);
   truck(s);
   players(s);
+  fields(s);
+  coins(s);
   inside(s);
   if (s.zs.some(z => z.hp <= 0)) s.zs = s.zs.filter(z => z.hp > 0);
   if (s.phase === 'wave') {
-    if (s.kind === 'scav') { s.timer -= DT; if (s.timer <= 0) endRound(s); }
+    if (s.kind === 'final') { s.timer -= DT; if (s.timer <= 0) { s.timer = 0; s.phase = 'won'; s.ev.push({ k: 'won' }); } }   // the helicopter is here
+    else if (s.kind === 'scav') { s.timer -= DT; if (s.timer <= 0) endRound(s); }
     else if (!s.q.length && !s.zs.some(z => z.lurk < 0)) endRound(s);
   }
 }
@@ -571,7 +710,7 @@ export const mine = s => s.in && s.in.by === s.me ? s.in : null;
 export function act(s, c, who = 0) {
   if (!c || typeof c !== 'object') return 'WHAT?';
   if (s.phase === 'over') return 'THE CAMP HAS FALLEN';
-  if (s.phase === 'won') { if (c.k !== 'endless') return 'YOU MADE IT'; s.endless = true; s.phase = 'build'; s.timer = 25; return ''; }
+  if (s.phase === 'won') { if (c.k !== 'endless') return 'YOU MADE IT'; s.endless = true; s.phase = 'build'; s.timer = 25; s.kind = ''; s.q = []; s.zs = s.zs.filter(z => z.lurk >= 0); s.next = forecast(s, s.round + 1); return ''; }
   const car = s.car, a = s.ps[who];
   switch (c.k) {
     case 'stick': {                                    // the joystick: a direction held until it changes
@@ -589,6 +728,39 @@ export function act(s, c, who = 0) {
       if (c.k === 'exit') { if (a.st !== 'car') return 'NOT IN THE TRUCK'; if (car.state === 'out') { car.wp = []; if (car.at < 0) car.idle = true; } alight(s, car); return ''; }
       if (a.st !== 'foot') return ''; if (car.state === 'wreck') return 'THE TRUCK IS BEING TOWED HOME'; if (car.by >= 0) return 'SOMEBODY ELSE IS DRIVING';
       a.want = { k: 'board' }; if (hyp(car.x - a.x, car.y - a.y) < PLAYER.reach) board(s, a); return '';
+    }
+    case 'arm': {                                      // take a weapon the camp has, or buy it first
+      const w = WEAPON[c.w]; if (!a || !w) return 'WHAT?';
+      if (!s.own[c.w]) { const e = pay(s, w.cost); if (e) return e; s.own[c.w] = 1; s.ev.push({ k: 'bought', by: who }); }
+      a.w = c.w; a.cd = Math.max(a.cd, .3); return '';
+    }
+    case 'buythr': {
+      const d = THROW[c.t]; if (!d) return 'WHAT?';
+      if (s.thr[c.t] >= 9) return 'THAT IS PLENTY';
+      const e = pay(s, d.cost); if (e) return e;
+      s.thr[c.t]++; s.ev.push({ k: 'bought', by: who }); return '';
+    }
+    case 'throw': {
+      const d = THROW[c.t]; if (!a || !d || !(isFinite(c.x) && isFinite(c.y))) return 'WHAT?';
+      if (a.st !== 'foot' && a.st !== 'down') return 'NOT FROM IN THERE';
+      if (!(s.thr[c.t] > 0)) return 'NONE LEFT'; if (a.tcd > 0) return '';
+      const far = a.st === 'down' ? THROW_R * .6 : THROW_R, dx = c.x - a.x, dy = c.y - a.y, l = hyp(dx, dy), k = l > far ? far / l : 1;
+      s.thr[c.t]--; a.tcd = .5;
+      s.fld.push({ k: 'fly', w: c.t, x0: a.x, y0: a.y, x: clamp(a.x + dx * k, 4, W - 4), y: clamp(a.y + dy * k, 4, W - 4), t: .45, by: who });
+      s.ev.push({ k: 'throw', by: who, x: a.x, y: a.y }); return '';
+    }
+    case 'ping': {                                     // "over there!": what stands at the spot is lit up for everybody
+      if (!a || !(isFinite(c.x) && isFinite(c.y))) return 'WHERE?'; if (s.t < a.ping) return '';
+      a.ping = s.t + 1.2;
+      for (const z of s.zs) if (hyp(z.x - c.x, z.y - c.y) < 36) z.lit = Math.max(z.lit, 5);
+      s.ev.push({ k: 'ping', by: who, x: clamp(c.x, 0, W), y: clamp(c.y, 0, W) }); return '';
+    }
+    case 'radio': {
+      if (s.radio) return 'THE RADIO IS UP'; if (s.endless) return 'NOBODY IS LISTENING NOW';
+      if (s.parts < RADIO.parts) return `${RADIO.parts - s.parts} MORE RADIO PART${RADIO.parts - s.parts === 1 ? '' : 'S'} TO FIND`;
+      const e = pay(s, RADIO.cost); if (e) return e;
+      s.radio = 1; if (s.phase === 'build') { s.next = forecast(s, s.round + 1); s.timer = Math.max(s.timer, 30); }
+      s.ev.push({ k: 'radio' }); return '';
     }
     case 'start': if (s.phase !== 'build') return 'THE ROUND IS ON'; s.timer = 0; return '';
     case 'build': {
@@ -663,7 +835,7 @@ export function act(s, c, who = 0) {
     case 'walk': return s.in && s.in.by === who ? walk(s, c.x | 0, c.y | 0) : 'NOT INSIDE';
     case 'leave': return s.in && s.in.by === who ? walk(s, DOOR % IW, IH - 1) : 'NOT INSIDE';
     case 'bail':                                       // the player inside has left the game: nobody is in there any more
-      if (s.in && s.in.by === who) { s.ev.push({ k: 'ko', in: true, by: who, poi: s.in.poi, why: 'left', n: s.in.bag.length }); s.in = null; }
+      if (s.in && s.in.by === who) { const i = s.in.poi, had = s.in.bag.includes('part'); s.ev.push({ k: 'ko', in: true, by: who, poi: i, why: 'left', n: s.in.bag.length }); s.in = null; if (had) dropPart(s, i); }
       if (car && car.by === who) { car.by = -1; car.idle = false; if (car.state === 'out' && !car.wp.length) car.wp.push({ x: GX, y: GY, poi: -1, home: true }); }
       if (a) { a.gone = true; a.st = 'down'; a.t = 1e9; }
       return '';

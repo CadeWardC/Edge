@@ -4,7 +4,7 @@ export const T = 16, N = 48, C = N / 2, W = N * T;          // tile size in pixe
 export const HQX = C * T, HQY = C * T;                      // the bunker sits on the four centre tiles
 export const GX = HQX, GY = (C + 1) * T + 8;                // where the truck parks
 export const BUILD_R = 9;                                   // how far from the bunker you can build, in tiles
-export const FINAL = 15;                                    // hold out this many rounds to win (then it can go on)
+
 
 export const RES = ['cash', 'mat', 'food', 'gun', 'med', 'fuel'];
 export const RES_NAME = { cash: 'cash', mat: 'materials', food: 'food', gun: 'guns', med: 'medkits', fuel: 'fuel' };
@@ -31,6 +31,7 @@ export const ZOM = {
   butcher: { hp: 720, spd: 10, dmg: 30, rate: .8, r: 10, cash: 100, wire: .9, smash: 2, boss: 'THE BUTCHER' },
   alpha: { hp: 520, spd: 30, dmg: 14, rate: 1.5, r: 9, cash: 100, wire: .45, cut: 2, boss: 'THE ALPHA HOUND' },
   colossus: { hp: 1500, spd: 9, dmg: 45, rate: .7, r: 13, cash: 150, wire: 1, smash: 2.5, boss: 'THE COLOSSUS' },
+  warden: { hp: 130, spd: 22, dmg: 12, rate: .9, r: 7, cash: 30, wire: .8 },      // guards a radio part, indoors
 };
 // The boss of every fifth round, in turn, each time around half as tough again.
 export const BOSSES = ['butcher', 'alpha', 'colossus'];
@@ -58,5 +59,30 @@ export const CARUP = {
 export const MED_HEAL = 80;
 
 // A player on foot: how fast they walk, how far and how hard they shoot, how quickly they patch up what they stand
-// next to, how close they must be to climb into the truck, and how long they are out of the fight when they go down.
-export const PLAYER = { hp: 100, spd: 50, range: 74, dmg: 9, rate: 2.2, fix: 9, reach: 26, down: 8 };
+// next to, how close they must be to climb into the truck, and how long they lie there when they go down (longer with friends, who can get them up), and how fast they crawl.
+export const PLAYER = { hp: 100, spd: 50, fix: 9, reach: 26, down: 8, downMp: 14, crawl: 14, revive: 2.5 };
+
+
+// What a player carries, one at a time. dmg is per hit, rate in hits a second, noise is what each one adds to the
+// meter that sizes the next wave. Bought at the camp or found in a crate; once the camp has one, anyone can take it.
+export const WEAPON = {
+  pistol: { name: 'PISTOL', desc: 'What everybody starts with.', dmg: 9, rate: 2.2, range: 74, noise: .25 },
+  bat: { name: 'SPIKED BAT', desc: 'Hits up to three at arm\'s length and knocks them back.', cost: { cash: 40, mat: 5 }, dmg: 20, rate: 1.7, range: 22, noise: 0, melee: true, kb: 9 },
+  crossbow: { name: 'CROSSBOW', desc: 'A long reach and a hard hit, slow to load.', cost: { cash: 90, mat: 10 }, dmg: 32, rate: .85, range: 105, noise: 0 },
+  shotgun: { name: 'SHOTGUN', desc: 'A wide blast that throws them back.', cost: { cash: 120, gun: 1 }, dmg: 15, rate: 1, range: 54, noise: 1.1, cone: .6, kb: 6 },
+  rifle: { name: 'ASSAULT RIFLE', desc: 'Fast and far.', cost: { cash: 170, gun: 2 }, dmg: 12, rate: 4, range: 90, noise: .4 },
+  flamer: { name: 'FLAMETHROWER', desc: 'Burns a crowd up close. Weak in rain.', cost: { cash: 150, fuel: 20 }, dmg: 7.5, rate: 5, range: 42, noise: .08, flame: true },
+};
+// Things to throw. The camp shares one stock of each.
+export const THROW = {
+  molotov: { name: 'MOLOTOV', desc: 'A pool of fire.', cost: { cash: 25, fuel: 5 }, rad: 24, secs: 6, dps: 16 },
+  decoy: { name: 'NOISEMAKER', desc: 'Drags zombies to the spot.', cost: { cash: 20, mat: 4 }, rad: 120, secs: 8 },
+  flare: { name: 'FLARE', desc: 'Lights the dark: +25% damage in its glow.', cost: { cash: 15 }, rad: 76, secs: 16 },
+};
+export const THROW_R = 120, START_THROW = { molotov: 1, decoy: 1, flare: 1 };
+// The way out: three radio parts from the places, a tower at the camp, and one last night until the helicopter.
+export const RADIO = { parts: 3, cost: { cash: 150, mat: 40 }, secs: 100, weight: 4 };
+// Kills in a row fill the rage bar; full, it makes a player faster on their feet and on the trigger for a while.
+export const RAGE = { kill: .125, hold: 3, fade: .3, secs: 6, spd: 1.3, rate: 1.6 };
+export const COIN = { secs: 10, reach: 14, pull: 36, now: .6 };       // `now` is the share of a kill's cash paid at once; as much again lies on the ground
+export const NOISE = { truck: .02, boom: 4, low: .8, high: 1.4, keep: .4 };

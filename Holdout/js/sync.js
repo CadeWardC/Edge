@@ -12,11 +12,14 @@ export function snap(s) {
     t: r2(s.t), round: s.round, phase: s.phase, kind: s.kind, timer: r1(s.timer), roundT: r2(s.roundT), endless: s.endless,
     res: { ...s.res }, surv: s.surv, hq: { hp: r1(s.hq.hp), max: s.hq.max }, fed: s.fed, feast: s.feast, kills: s.kills,
     wx: s.wx, night: s.night, edges: s.edges, next: s.next, qn: s.q.length,
+    noise: r1(s.noise), own: s.own, thr: s.thr, parts: s.parts, radio: s.radio,
+    c: s.coins.map(o => [o.id, r1(o.x), r1(o.y), o.v, r1(o.t)]),
+    f: s.fld.map(o => [o.k, r1(o.x), r1(o.y), r2(o.t), o.w || 0, o.x0 == null ? 0 : r1(o.x0), o.y0 == null ? 0 : r1(o.y0)]),
     b: s.blds.map(b => [b.type, b.lv, r1(b.hp), b.max, b.tx, b.ty, r2(b.a), b.fire > 0 ? r2(b.fire) : 0]),
     z: s.zs.map(z => [z.id, z.type, r1(z.x), r1(z.y), r1(z.hp), r1(z.max), z.dir, z.lit > 0 ? 1 : 0, z.lurk < 0 ? -1 : 0]),
     car: c && { ...c, x: r1(c.x), y: r1(c.y), a: r2(c.a), hp: r1(c.hp), fuel: r1(c.fuel), up: { ...c.up } },
-    p: s.pois.map(p => [p.surv, p.crates]),
-    a: s.ps.map(a => [r1(a.x), r1(a.y), r1(a.hp), a.st, a.dir, a.moving ? 1 : 0, a.gone ? 1 : 0, a.gx == null ? null : Math.round(a.gx), a.gx == null ? null : Math.round(a.gy), r1(a.t), a.fix ? r1(a.fix) : 0, a.stick ? 1 : 0]),
+    p: s.pois.map(p => [p.surv, p.crates, p.part]),
+    a: s.ps.map(a => [r1(a.x), r1(a.y), r1(a.hp), a.st, a.dir, a.moving ? 1 : 0, a.gone ? 1 : 0, a.gx == null ? null : Math.round(a.gx), a.gx == null ? null : Math.round(a.gy), r1(a.t), a.fix ? r1(a.fix) : 0, a.stick ? 1 : 0, a.w, r2(a.rage), r1(Math.max(0, a.fury)), r1(a.rv)]),
     in: I && {
       by: I.by, poi: I.poi, bag: I.bag, seen: Array.from(s.pois[I.poi].seen),
       me: { x: r1(I.me.x), y: r1(I.me.y), hp: r1(I.me.hp), max: I.me.max, dir: I.me.dir, search: r2(I.me.search), path: I.me.path, goal: I.me.goal && { exit: !!I.me.goal.exit } },
@@ -42,7 +45,9 @@ function zombiesInto(list, rows, inside) {
 }
 
 export function apply(s, m) {
-  for (const k of ['t', 'round', 'phase', 'kind', 'timer', 'roundT', 'endless', 'res', 'surv', 'hq', 'fed', 'feast', 'kills', 'wx', 'night', 'edges', 'next']) s[k] = m[k];
+  for (const k of ['t', 'round', 'phase', 'kind', 'timer', 'roundT', 'endless', 'res', 'surv', 'hq', 'fed', 'feast', 'kills', 'wx', 'night', 'edges', 'next', 'noise', 'own', 'thr', 'parts', 'radio']) s[k] = m[k];
+  s.coins = m.c.map(([id, x, y, v, t]) => ({ id, x, y, v, t }));
+  s.fld = m.f.map(([k, x, y, t, w, x0, y0]) => ({ k, x, y, t, w, x0, y0 }));
   s.q = new Array(m.qn);
   // buildings: keep the ones already known as the same objects, so a panel open on one stays on it
   const g = s.grid, old = new Map();
@@ -59,8 +64,8 @@ export function apply(s, m) {
     const c = s.car || (s.car = {}), { x, y, ...rest } = m.car;
     Object.assign(c, rest); aim(c, x, y, 60);
   }
-  m.a.forEach(([x, y, hp, st, dir, moving, gone, gx, gy, t, fix, stick], i) => { const a = s.ps[i]; if (!a) return; if (a.st !== st) a.x = null; aim(a, x, y, 50); Object.assign(a, { hp, st, dir, moving: !!moving, gone: !!gone, gx, gy, t, fix, stick: !!stick, want: null }); });
-  m.p.forEach(([surv, crates], i) => { s.pois[i].surv = surv; s.pois[i].crates = crates; });
+  m.a.forEach(([x, y, hp, st, dir, moving, gone, gx, gy, t, fix, stick, w, rage, fury, rv], i) => { const a = s.ps[i]; if (!a) return; if (a.st !== st) a.x = null; aim(a, x, y, 50); Object.assign(a, { hp, st, dir, moving: !!moving, gone: !!gone, gx, gy, t, fix, stick: !!stick, want: null, w, rage, fury, rv }); });
+  m.p.forEach(([surv, crates, part], i) => { s.pois[i].surv = surv; s.pois[i].crates = crates; s.pois[i].part = part; });
   if (!m.in) s.in = null;
   else {
     const p = s.pois[m.in.poi], I = s.in && s.in.by === m.in.by && s.in.poi === m.in.poi ? s.in : (s.in = { by: m.in.by, poi: m.in.poi, me: {} });
@@ -75,6 +80,8 @@ export function ease(s, dt) {
   s.t += dt;
   for (const z of s.zs) go(z);
   for (const b of s.blds) if (b.fire > 0) b.fire -= dt;
+  for (const o of s.coins) o.t -= dt;
+  for (const o of s.fld) o.t = Math.max(.01, o.t - dt);
   if (s.car) go(s.car);
   for (const a of s.ps) go(a);
   if (s.in) { go(s.in.me); for (const z of s.pois[s.in.poi].zin) go(z); }
