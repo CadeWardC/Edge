@@ -1,7 +1,7 @@
 // The page: menus, the HUD, touch controls and the game loop. The game itself is in sim.js; this file only
 // turns taps into commands (act) and what happened (s.ev) into pictures, sounds and words.
-import { T, C, HQX, HQY, GX, GY, RES, BUILD, POI, CAR, CARUP, BAND, AMMO, MEND, PLAYER, ZOM, WEAPON, THROW, THROW_R, RADIO, DAY } from './data.js';
-import { create, step, act, missing, tileFree, bldAt, repairCost, sellValue, left, upkeep, feastCost, rifles, fireMul, todName, bossOf, within, atBench, waveMul, EDGES, DT } from './sim.js';
+import { T, C, HQX, HQY, GX, GY, RES, BUILD, POI, CAR, CARUP, BAND, AMMO, MEND, PLAYER, ZOM, WEAPON, THROW, THROW_R, RADIO, DAY, REGION } from './data.js';
+import { create, step, act, missing, tileFree, bldAt, repairCost, sellValue, left, upkeep, feastCost, rifles, fireMul, todName, bossOf, within, atBench, region, waveMul, EDGES, DT } from './sim.js';
 import { snap, apply, ease } from './sync.js';
 import { hostRoom, joinRoom, makeCode } from './net.js';
 import { makeChat, clean, tooSoon } from './chat.js';
@@ -165,8 +165,10 @@ function foreText() {
   const f = s.next;
   return [`TONIGHT: <em>${f.kind === 'boss' ? ZOM[bossOf(f.round)].boss : KIND[f.kind]}</em>${WX[f.wx]} · FROM <s>${f.kind === 'final' ? 'EVERY SIDE' : f.edges.map(e => EDGES[e][0]).join(' + ')}${WHY[f.why || '']}</s>`, noise, radio, buff].filter(Boolean).join(' · ');
 }
+let regNow = -1;
 function hud() {
   const a = s.ps[me], I = mine(s), day = $('chipDay'), hp = $('chipHp');
+  { const r = region(s, a.x, a.y); if (r !== regNow) { regNow = r; if (s.t > 2) toast(r < 0 ? 'THE CAMP' : REGION[r].name); } }
   if (s.phase === 'build') {
     const f = Math.max(0, Math.min(1, 1 - s.timer / DAY.secs)), mins = Math.floor((6 + f * 14) * 60 / 10) * 10;      // six in the morning to eight at night
     set(day, `DAY ${s.round + 1} · ${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, '0')}`, 'textContent');
@@ -220,6 +222,10 @@ function events() {
       case 'up': sfx('up'); break;
       case 'ram': case 'carhit': sfx('thud'); break;
       case 'loot': sfx('loot'); break;
+      case 'find': if (e.by === me) sfx('pick'); break;
+      case 'met': sfx('loot'); if (e.by === me) toast('SOMEBODY ALIVE. LEAD THEM BACK TO THE CAMP'); break;
+      case 'lost': if (e.by === me) toast('THEY STAYED BEHIND'); break;
+      case 'joined': sfx('coin'); toast('ONE MORE AT THE CAMP'); break;
       case 'full': if (e.by === me) { toast(e.part ? 'A RADIO PART FILLS THE WHOLE BAG: EMPTY IT FIRST' : s.car && s.car.state === 'out' ? 'THE BAG IS FULL: PUT IT IN THE TRUCK' : 'THE BAG IS FULL: CARRY IT HOME', !!e.part); sfx('err'); } break;
       case 'stow': if (e.by === me) { sfx('coin'); toast(e.left ? 'THE TRUCK IS FULL' : `${e.n} INTO THE BACK OF THE TRUCK`); } break;
       case 'ihit': sfx('hurt'); break;

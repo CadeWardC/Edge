@@ -95,3 +95,12 @@ export const RADIO = { parts: 3, cost: { scrap: 80 }, secs: 100, weight: 4 };
 export const RAGE = { kill: .125, hold: 3, fade: .3, secs: 6, spd: 1.3, rate: 1.6 };
 export const COIN = { secs: 22, reach: 14, pull: 36, bag: 120 };       // scrap a kill leaves on the ground, and how long a dropped bag lies there
 export const NOISE = { truck: .02, boom: 4, low: .8, high: 1.4, keep: .4 };
+// The country around the camp, a quarter each: how thick the trees stand, what lies about, and how many of them wander there.
+export const REGION = [
+  { name: 'THE WOODS', trees: .3, tint: 'rgba(16,60,44,.3)', find: { scrap: 2, food: 3, ammo: 1, band: 1 }, roam: 1.3 },
+  { name: 'THE FIELDS', trees: .03, tint: 'rgba(214,190,96,.2)', find: { scrap: 1, food: 6, ammo: 1, band: 1 }, roam: .6 },
+  { name: 'OLD TOWN', trees: .05, tint: 'rgba(96,98,122,.3)', find: { scrap: 5, food: 1, ammo: 3, band: 1 }, roam: 1.5 },
+  { name: 'THE MARSH', trees: .12, tint: 'rgba(40,96,120,.28)', find: { scrap: 1, food: 1, ammo: 2, band: 3 }, roam: 1 },
+];
+export const FIND = { scrap: 6, food: 2, ammo: 12, band: 1, n: 44, keep: 30 };      // what one small find is worth, how many lie about at first and how many each morning tops up to
+export const ROAM = { base: 8, round: 2, max: 26, see: 52, keep: 84, hear: 150 };   // the ones that wander: how many, how far they see, and how far a shot carries

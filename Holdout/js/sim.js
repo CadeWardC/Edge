@@ -1,7 +1,7 @@
 // The game itself: the camp, the rounds, the zombies, the towers and the truck. No DOM and no network, so the
 // same code runs in the browser and in the headless tests. Everything the player does comes in through act(),
 // and every random number comes from the seed, so a run can be replayed (and later shared between phones).
-import { T, N, C, W, HQX, HQY, GX, GY, BUILD_R, START, BUILD, SELL, ZOM, BOSSES, BOSS_GROW, POI, CRATE, CAR, CARUP, RES_NAME, BAND, AMMO, MEND, BENCH_R, KNIFE, PLAYER, WEAPON, THROW, THROW_R, START_THROW, RADIO, RAGE, COIN, NOISE, DAY } from './data.js';
+import { T, N, C, W, HQX, HQY, GX, GY, BUILD_R, START, BUILD, SELL, ZOM, BOSSES, BOSS_GROW, POI, CRATE, CAR, CARUP, RES_NAME, BAND, AMMO, MEND, BENCH_R, KNIFE, PLAYER, WEAPON, THROW, THROW_R, START_THROW, RADIO, RAGE, COIN, NOISE, DAY, REGION, FIND, ROAM } from './data.js';
 
 export const DT = 1 / 30;
 export const IW = 11, IH = 13, DOOR = 5 + (IH - 1) * IW;      // the inside of a place: tiles across and down, and its door
@@ -78,7 +78,7 @@ export function create(seed, players = 1) {
     res: { ...START, scrap: START.scrap + 25 * (np - 1), food: START.food + 2 * (np - 1), ammo: START.ammo + 30 * (np - 1) }, band: BAND.start + np - 1, surv: 2, hq: { hp: 300, max: 300 }, hqcd: 0, fed: 0, feast: false, kills: 0,
     grid: new Array(N * N).fill(null), blds: [], zs: [], q: [], car: null, pois: [], map: new Uint8Array(N * N),
     ps: [], sol: new Uint8Array(N * N), roof: new Uint8Array(N * N),
-    noise: 0, own: { pistol: 1 }, thr: { ...START_THROW }, coins: [], fld: [], parts: 0, radio: 0, breach: [0, 0, 0, 0], scav: [0, 0, 0, 0], mem: -1,
+    finds: [], fol: [], noise: 0, own: { pistol: 1 }, thr: { ...START_THROW }, coins: [], fld: [], parts: 0, radio: 0, breach: [0, 0, 0, 0], scav: [0, 0, 0, 0], mem: -1,
     wx: 'clear', night: 0, edges: [], next: null, ev: [], dirty: true, flow: new Float32Array(N * N), nxt: new Int16Array(N * N),
   };
   for (const [x, y] of [[C - 1, C - 1], [C, C - 1], [C - 1, C], [C, C]]) s.grid[x + y * N] = HQ;
@@ -86,6 +86,7 @@ export function create(seed, players = 1) {
   genMap(s);
   for (let i = 0; i < np; i++) s.ps.push({ id: i, x: GX + (i - (np - 1) / 2) * 12, y: GY + 16, gx: null, gy: null, hp: PLAYER.hp, max: PLAYER.hp, cd: 0, dir: 1, st: 'foot', t: 0, want: null, bag: [], pp: -1, inp: -1, search: 0, moving: false, w: 'pistol', ammo: PLAYER.ammo, rage: 0, fury: 0, rt: 0, rv: 0, tcd: 0, ping: 0 });
   restock(s, 0);
+  scatter(s, FIND.n); roam(s); stranger(s); stranger(s);
   s.next = forecast(s, 1);
   return s;
 }
@@ -118,9 +119,55 @@ function genMap(s) {
     run(hFirst); run(!hFirst);
   }
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    if (m[x + y * N] || hyp(x + .5 - C, y + .5 - C) < BUILD_R + 1.5 || rnd(s) > .1) continue;
+    if (m[x + y * N] || hyp(x + .5 - C, y + .5 - C) < BUILD_R + 1.5 || rnd(s) > REGION[Math.max(0, region(s, x * T + 8, y * T + 8))].trees) continue;
     if (!s.pois.some(p => x >= p.ox - 1 && x <= p.ox + IW && y >= p.oy - 1 && y <= p.ty + 2)) m[x + y * N] = 3;
   }
+}
+
+// Which quarter of the country a spot is in, or -1 for the camp and the ground around it.
+export function region(s, x, y) {
+  if (hyp(x - HQX, y - HQY) < 13 * T) return -1;
+  return Math.floor((Math.atan2(y - HQY, x - HQX) + 6.2832 + (s.seed % 628) / 100) / 1.5708) % 4;
+}
+// A spot out in the open, at least `far` tiles from the camp and not in a house. Null when it cannot find one.
+function open(s, far, away = 0) {
+  for (let k = 0; k < 30; k++) {
+    const tx = 3 + Math.floor(rnd(s) * (N - 6)), ty = 3 + Math.floor(rnd(s) * (N - 6)), i = tx + ty * N, x = tx * T + 8, y = ty * T + 8;
+    if (hyp(tx - C, ty - C) < far || s.roof[i] || s.sol[i] || s.grid[i]) continue;
+    if (away && s.ps.some(a => hyp(a.x - x, a.y - y) < away)) continue;
+    return [x, y];
+  }
+  return null;
+}
+// Small things lying about: a tin, a few rounds, a bandage. Walk over one and it is yours.
+function scatter(s, n) {
+  for (let k = 0; k < n; k++) { const at = open(s, 14); if (at) s.finds.push({ id: s.id++, x: at[0] + (rnd(s) - .5) * 8, y: at[1] + (rnd(s) - .5) * 8, k: weighted(s, REGION[region(s, at[0], at[1])].find) }); }
+}
+// The ones that wander the country all day, more of them as the days go by.
+function roam(s) {
+  const want = Math.min(ROAM.max, ROAM.base + ROAM.round * s.round), mul = 1 + .08 * Math.max(0, s.round - 1);
+  for (let k = s.zs.reduce((n, z) => n + (z.lurk === 99 ? 1 : 0), 0); k < want; k++) {
+    const at = open(s, 19, 170); if (!at) continue;
+    const r = region(s, at[0], at[1]); if (rnd(s) > REGION[r].roam / 1.5) continue;
+    spawn(s, r === 0 && rnd(s) < .3 ? 'dog' : s.round >= 2 && rnd(s) < .25 ? 'runner' : 'walker', at[0], at[1], mul, 99);
+  }
+}
+// Somebody alone out there. Walk up and they come along; get them to the camp and they stay.
+function stranger(s) { const at = open(s, 17, 120); if (at) s.fol.push({ id: s.id++, x: at[0], y: at[1], to: -1, ride: 0, dir: 1, moving: false }); }
+function folk(s) {
+  if (!s.fol.length) return;
+  for (const f of s.fol) {
+    f.moving = false;
+    const a = f.to >= 0 ? s.ps[f.to] : null;
+    if (!a) { const m = s.ps.find(q => !q.gone && q.st === 'foot' && hyp(q.x - f.x, q.y - f.y) < 22); if (m) { f.to = m.id; s.ev.push({ k: 'met', x: f.x, y: f.y, by: m.id }); } continue; }
+    const dx = a.x - f.x, dy = a.y - f.y, l = hyp(dx, dy);
+    if (a.gone || a.st === 'down' || l > 260) { f.to = -1; f.ride = 0; s.ev.push({ k: 'lost', x: f.x, y: f.y, by: a.id }); continue; }
+    f.ride = a.st === 'car' && l < 44 ? 1 : 0;
+    if (f.ride) { f.x = a.x; f.y = a.y; }
+    else if (l > 15) { f.moving = shove(s, f, dx / l * PLAYER.spd * 1.05 * DT, dy / l * PLAYER.spd * 1.05 * DT) > .1; if (Math.abs(dx) > 1) f.dir = dx > 0 ? 1 : -1; }
+    if (hyp(f.x - HQX, f.y - HQY) < BENCH_R) { f.done = 1; s.surv++; s.ev.push({ k: 'joined', x: f.x, y: f.y, by: a.id }); }
+  }
+  if (s.fol.some(f => f.done)) s.fol = s.fol.filter(f => !f.done);
 }
 
 // ---- inside a place: a few rooms behind one door. Tiles: 0 floor, 1 wall, 2 furniture. ----
@@ -356,6 +403,7 @@ function endRound(s) {
   if (boss) restock(s, s.round / 5);
   s.ev.push({ k: 'clear', round: s.round, cash, boss, fed: s.fed, left });
   const m = Math.max(...s.breach); s.mem = m > 0 ? s.breach.indexOf(m) : -1; s.breach = [0, 0, 0, 0];
+  scatter(s, Math.min(10, FIND.keep - s.finds.length)); roam(s); if (s.fol.length < 2 && s.round % 2 === 0) stranger(s);
   s.next = forecast(s, s.round + 1);
   s.phase = 'build'; s.timer = DAY.secs;
 }
@@ -428,13 +476,21 @@ function zombies(s) {
     } else if (b && b.type === 'mine') { unput(s, b); boom(s, b.x, b.y, BUILD.mine.rad, BUILD.mine.dmg); if (z.hp <= 0) continue; }
     const lu = d.boss ? null : lures.find(o => hyp(z.x - o.x, z.y - o.y) < THROW.decoy.rad);
     const dc = car ? hyp(z.x - car.x, z.y - car.y) : 1e9;
-    let pl = null, dp = z.hunt ? 64 : 38;
+    const wild = z.lurk === 99; let pl = null, dp = wild ? (z.hunt ? ROAM.keep : ROAM.see) : z.hunt ? 64 : 38;
     for (const a of s.ps) if (a.st === 'foot') { const l = hyp(z.x - a.x, z.y - a.y); if (l < dp) { dp = l; pl = a; } }
     z.hunt = !!pl;
     z.chase = dc < (z.chase ? 110 : 55);
     if (lu) { tx = lu.x + z.ox; ty = lu.y + z.oy; direct = true; }                      // a noisemaker: nothing else matters
     else if (pl && dp <= dc && !(Math.abs(z.x - HQX) < 18 + d.r && Math.abs(z.y - HQY) < 18 + d.r)) { tx = pl.x; ty = pl.y; direct = true; if (dp < d.r + 8) atk = pl; }
     else if (z.chase) { tx = car.x; ty = car.y; if (dc < d.r + 10) atk = car; }
+    else if (wild) {
+      if (z.wt <= s.t) {
+        const home = hyp(z.x - HQX, z.y - HQY) < 16 * T, a = home ? Math.atan2(z.y - HQY, z.x - HQX) + (rnd(s) - .5) : rnd(s) * 6.283, l = 40 + rnd(s) * 70;
+        z.wx = clamp(z.x + Math.cos(a) * l, 24, W - 24); z.wy = clamp(z.y + Math.sin(a) * l, 24, W - 24); z.wt = s.t + 4 + rnd(s) * 7;
+        if (s.roof[(z.wx / T | 0) + (z.wy / T | 0) * N]) { z.wx = z.x; z.wy = z.y; }
+      }
+      tx = z.wx; ty = z.wy; spd *= hyp(tx - z.x, ty - z.y) < 3 ? 0 : z.heard > s.t ? .8 : .4;
+    }
     else if (z.lurk >= 0) {
       if (z.wt <= s.t) { z.wx = z.hx + (rnd(s) - .5) * 44; z.wy = z.hy + (rnd(s) - .5) * 30; z.wt = s.t + 2 + rnd(s) * 4; }
       tx = z.wx; ty = z.wy; spd *= .35;
@@ -641,6 +697,7 @@ function fire(s, a, w, z, ang = Math.atan2(z.y - a.y, z.x - a.x), foes = s.zs) {
   };
   if (Math.abs(px - a.x) > 1) a.dir = px > a.x ? 1 : -1;
   loud(s, w.noise);
+  if (w.noise >= .2 && foes === s.zs) for (const q of s.zs) if (q.lurk === 99 && !q.hunt && hyp(q.x - a.x, q.y - a.y) < ROAM.hear * Math.min(1.4, .6 + w.noise)) { q.wx = a.x; q.wy = a.y; q.wt = q.heard = s.t + 7; }      // a shot carries: the ones wandering nearby come to look
   if (w.melee) {
     let n = 0;
     for (const o of foes) if (o.hp > 0 && n < 3 && hyp(o.x - a.x, o.y - a.y) < w.range + ZOM[o.type].r + 3) { hit(o, w.dmg); n++; }
@@ -660,6 +717,14 @@ function fire(s, a, w, z, ang = Math.atan2(z.y - a.y, z.x - a.x), foes = s.zs) {
 }
 // Coins lie where a zombie fell, slide to whoever comes close, and are gone after a few seconds.
 function coins(s) {
+  for (const a of s.ps) {
+    if (a.gone || a.st !== 'foot') continue;
+    const o = s.finds.find(o => Math.abs(o.x - a.x) < 11 && Math.abs(o.y - a.y) < 11); if (!o) continue;
+    const n = FIND[o.k];
+    if (o.k === 'ammo') a.ammo += n; else if (o.k === 'band') s.band += n; else s.res[o.k] += n;
+    s.finds.splice(s.finds.indexOf(o), 1);
+    s.ev.push({ k: 'find', x: o.x, y: o.y, kind: o.k, n, by: a.id });
+  }
   if (!s.coins.length) return;
   const c = s.car, who = s.ps.filter(a => !a.gone && (a.st === 'foot' || (a.st === 'car' && c && c.by === a.id)));
   for (const o of s.coins) {
@@ -804,6 +869,7 @@ export function step(s) {
   players(s);
   fields(s);
   coins(s);
+  folk(s);
   indoors(s);
   if (s.zs.some(z => z.hp <= 0)) s.zs = s.zs.filter(z => z.hp > 0);
   if (s.phase === 'wave') {

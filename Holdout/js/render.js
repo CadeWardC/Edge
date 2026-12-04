@@ -1,8 +1,8 @@
 // Drawing. The world is drawn as smooth shapes at any zoom; markers and words are drawn at their own fixed size
 // so they read when zoomed out. What nobody on the team has seen yet is black, and what nobody is looking at now
 // is dimmed and shows no zombies.
-import { T, N, W, HQX, HQY, GX, GY, BUILD_R, BUILD, ZOM, POI, THROW, THROW_R, COIN, RADIO, PLAYER } from './data.js';
-import { EDGES, IW, IH, DOOR, within } from './sim.js';
+import { T, N, W, HQX, HQY, GX, GY, BUILD_R, BUILD, ZOM, POI, THROW, THROW_R, COIN, RADIO, PLAYER, REGION } from './data.js';
+import { EDGES, IW, IH, DOOR, within, region } from './sim.js';
 import * as A from './sprites.js';
 import { S, PAL, INK, PCOL, rr } from './sprites.js';
 
@@ -63,6 +63,7 @@ export function setWorld(s, all) {
   const g = terrain.getContext('2d'), m = s.map, sd = s.seed | 0;
   g.scale(Q, Q);
   g.fillStyle = '#4c8a55'; g.fillRect(0, 0, W, W);
+  for (let ty = 0; ty < N; ty++) for (let tx = 0; tx < N; tx++) { const r = region(s, tx * T + 8, ty * T + 8); if (r >= 0) { g.fillStyle = REGION[r].tint; g.fillRect(tx * T, ty * T, T, T); } }
   for (let i = 0; i < 700; i++) { g.fillStyle = hash(i, sd) < .5 ? 'rgba(120,190,110,.07)' : 'rgba(20,60,50,.07)'; disc(g, hash(i, sd + 1) * W, hash(i, sd + 2) * W, 10 + hash(i, sd + 3) * 34); }
   const each = fn => { for (let ty = 0; ty < N; ty++) for (let tx = 0; tx < N; tx++) fn(m[tx + ty * N], tx, ty, tx * T + 8, ty * T + 8); };
   each((t, tx, ty, x, y) => { if (t === 3) { g.fillStyle = 'rgba(30,84,62,.55)'; disc(g, x, y, 13); } });
@@ -137,6 +138,7 @@ export function fx(s, e) {
     case 'phit': burst(e.x, e.y - 6, PAL.r, 4, 40, .3); if (e.by === s.me) { hurtT = .2; kick(1.4, .1); } break;
     case 'pdown': burst(e.x, e.y - 6, PAL.r, 14, 60); break;
     case 'pup': burst(e.x, e.y - 6, PAL.g, 12, 50); if (e.friend != null) pop(e.x, e.y - 24, 'Up you get!', PAL.g); break;
+    case 'find': pop(e.x, e.y - 10, '+' + e.n + ' ' + (e.kind === 'band' ? 'bandage' : e.kind), LOOT_COL[e.kind]); break;
     case 'loot': pop(e.x, e.y - 14, '+' + (e.name || LOOT_TXT[e.kind]), LOOT_COL[e.kind]); burst(e.x, e.y, LOOT_COL[e.kind], 6, 40, .4); break;
     case 'wreck': burst(e.x, e.y, PAL.o, 26, 100); burst(e.x, e.y, PAL.M, 16, 40, 1.2); kick(3.5, .3); break;
     case 'heal': burst(HQX, HQY - 8, PAL.g, 16, 50, .7); pop(HQX, HQY - 26, '+health', PAL.g); break;
@@ -235,6 +237,12 @@ export function draw(g, s, ui) {
       g.globalAlpha = 1; g.drawImage(S.icon.decoy, o.x - 5, o.y - 6, 10, 10);
     } else { g.fillStyle = '#fff3c4'; disc(g, o.x, o.y, 2 + Math.sin(ui.time * 30) * .6); g.fillStyle = PAL.r; disc(g, o.x, o.y, 1); if (dt && Math.random() < .5) parts.push({ x: o.x, y: o.y, vx: (Math.random() - .5) * 26, vy: -30 - Math.random() * 30, life: .4, color: Math.random() < .5 ? '#fff3c4' : PAL.r, r: 1 }); }
   }
+  for (const o of s.finds) {                             // small things lying about
+    if (!sees(o.x, o.y)) continue;
+    g.fillStyle = 'rgba(0,0,0,.22)'; g.beginPath(); g.ellipse(o.x, o.y + 3, 3.4, 1.3, 0, 0, 7); g.fill();
+    g.drawImage(S.icon[o.k], o.x - 4.5, o.y - 5.5 - Math.abs(Math.sin(ui.time * 2.4 + o.id)) * .8, 9, 9);
+    if (((ui.time * 1.5 + o.id * .37) % 3) < .25) { g.fillStyle = '#fff'; disc(g, o.x + 3, o.y - 5, .9); }
+  }
   for (const o of s.coins) {                             // scrap on the ground: it blinks before it goes
     if (!sees(o.x, o.y) || (o.t < 3 && (ui.time * 8 | 0) % 2)) continue;
     const by = Math.abs(Math.sin(ui.time * 5 + o.id)) * 1.6;
@@ -257,6 +265,7 @@ export function draw(g, s, ui) {
     if (p.surv) list.push([y0 + (p.sv / IW | 0) * T + 13, () => A.person(g, x0 + (p.sv % IW) * T + 8, y0 + (p.sv / IW | 0) * T + 14, 1, 0, PAL.u, { wave: ui.time * 7 })]);
     for (const z of p.zin) if (z.hp > 0) list.push([z.y, () => { A.zombie(g, z.type, z.x, z.y + 3, z.dir, ui.time * 9 + z.id, !z.awake); if (z.hp < z.max) bar(g, z.x - 5, z.y - A.zTall(z.type) - 1, 10, z.hp / z.max, PAL.r); }]);
   });
+  for (const f of s.fol) if (!f.ride && sees(f.x, f.y)) list.push([f.y, () => A.person(g, f.x, f.y + 3, f.dir || 1, f.moving ? ui.time * 9 : 0, PAL.u, f.to < 0 ? { wave: ui.time * 7 } : {})]);
   for (const b of s.blds) if (b.type !== 'wire' && b.type !== 'mine') list.push([b.y + 8, () => A.bld(g, b, ui.time)]);
   list.push([HQY + 16, () => A.hq(g, HQX, HQY, hurtT > 0, s.radio, ui.time)]);
   if (s.hq.hp < s.hq.max) list.push([HQY + 17, () => bar(g, HQX - 12, HQY - 30, 24, s.hq.hp / s.hq.max, s.hq.hp < s.hq.max * .35 ? '#ff6b6b' : '#8ce99a')]);

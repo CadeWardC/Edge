@@ -422,7 +422,7 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   a.x = HQX; a.y = HQY + 40; s.res.ammo = 10; step(s);
   ok(a.ammo === 10 && s.res.ammo === 0, 'at the bunker the pockets are filled from the stores');
   const sc = s.res.scrap; ok(act(s, { k: 'craft', what: 'ammo' }) === '' && a.ammo === 30 && s.res.scrap < sc, 'the workbench turns scrap into bullets');
-  const b0 = s.band; ok(act(s, { k: 'craft', what: 'band' }) === '' && s.band === b0 + 1 && act(s, { k: 'band' }) !== '', 'and into bandages, which nobody unhurt needs');
+  a.hp = a.max; const b0 = s.band; ok(act(s, { k: 'craft', what: 'band' }) === '' && s.band === b0 + 1 && act(s, { k: 'band' }) !== '', 'and into bandages, which nobody unhurt needs');
   a.hp = 30; ok(act(s, { k: 'band' }) === '' && a.hp === 80 && s.band === b0, 'a bandage puts back half your health');
   s.hq.hp = 100; ok(act(s, { k: 'mend' }) === '' && s.hq.hp === 180, 'scrap patches the bunker');
 }
@@ -468,6 +468,28 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   act(s, { k: 'go', x: (C + 8) * 16, y: c.y, clear: true });
   for (let i = 0; i < 15 / DT && c.wp.length; i++) step(s);
   ok(c.x > (C + 6) * 16 && Math.abs(c.x - (C + 8) * 16) < 4, 'sent to the far side, it drives round the end');
+}
+{
+  // the country is alive: things lie about, zombies wander by day, and somebody out there wants to come home
+  const s = create(21); s.timer = 1e9; const a = s.ps[0];
+  ok(s.finds.length > 25 && s.finds.every(o => within(s, o.x, o.y) < 0 && Math.hypot(o.x - HQX, o.y - HQY) > 13 * 16), 'small finds lie about the country, none in a house or at the camp');
+  const wild = s.zs.filter(z => z.lurk === 99);
+  ok(wild.length >= 3 && wild.every(z => Math.hypot(z.x - HQX, z.y - HQY) > 18 * 16), 'zombies wander the country from the first morning, well away from the camp');
+  const at = wild.map(z => [z.x, z.y]); for (let i = 0; i < 30 / DT; i++) step(s);
+  ok(wild.some((z, i) => Math.hypot(z.x - at[i][0], z.y - at[i][1]) > 20) && wild.every(z => Math.hypot(z.x - HQX, z.y - HQY) > 14 * 16) && s.hq.hp === s.hq.max, 'they keep moving and leave the camp alone');
+  const f = s.finds.find(o => o.k === 'ammo') || s.finds[0], n0 = s.finds.length, am = a.ammo, st = { ...s.res }, b0 = s.band; s.zs = [];
+  a.x = f.x; a.y = f.y; s.ev = []; step(s);
+  ok(s.finds.length === n0 - 1 && s.ev.some(e => e.k === 'find') && (a.ammo > am || s.band > b0 || s.res.scrap > st.scrap || s.res.food > st.food), 'walking over a find picks it up');
+  const g = s.fol[0], sv = s.surv; ok(s.fol.length === 2 && g.to < 0, 'two strangers wait out there');
+  a.x = g.x + 10; a.y = g.y; step(s);
+  ok(g.to === 0 && s.ev.some(e => e.k === 'met'), 'walk up to one and they come along');
+  const m = snap(s), h = create(21); apply(h, JSON.parse(JSON.stringify(m)));
+  ok(h.finds.length === s.finds.length && h.fol.length === 2 && h.fol[0].to === 0, 'the other phones see the finds and the strangers');
+  a.x = HQX + 80; a.y = HQY + 60; g.x = a.x + 20; g.y = a.y; for (let i = 0; i < 6 / DT && s.fol.length === 2; i++) { act(s, { k: 'stick', x: -1, y: -.4 }); step(s); }
+  ok(s.fol.length === 1 && s.surv === sv + 1 && s.ev.some(e => e.k === 'joined'), 'brought to the camp, they stay');
+  const z = s.zs[s.zs.push({ id: s.id++, type: 'walker', x: a.x + 80, y: a.y + 200, hp: 26, max: 26, spd: 16, cd: 0, hitcd: 0, ox: 0, oy: 0, lit: 0, lurk: 99, hx: 0, hy: 0, wx: a.x + 120, wy: a.y + 200, wt: 1e9, chase: false, dir: 1, e: -1 }) - 1];
+  a.x += 0; a.y += 120; act(s, { k: 'stick', x: 0, y: 0 }); act(s, { k: 'aim', x: -1, y: 0 }); const d0 = Math.hypot(z.x - a.x, z.y - a.y); for (let i = 0; i < 3 / DT; i++) step(s);
+  ok(Math.hypot(z.x - a.x, z.y - a.y) < d0 - 10, 'a shot brings the ones wandering nearby');
 }
 if (failed) { console.error(failed + ' failed'); process.exit(1); }
 console.log('all good');

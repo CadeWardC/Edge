@@ -14,6 +14,7 @@ export function snap(s) {
     res: { ...s.res }, surv: s.surv, hq: { hp: r1(s.hq.hp), max: s.hq.max }, fed: s.fed, feast: s.feast, kills: s.kills,
     wx: s.wx, night: s.night, edges: s.edges, next: s.next, qn: s.q.length,
     noise: r1(s.noise), own: s.own, thr: s.thr, band: s.band, parts: s.parts, radio: s.radio,
+    fi: s.finds.map(o => [o.id, r1(o.x), r1(o.y), o.k]), fo: s.fol.map(f => [f.id, r1(f.x), r1(f.y), f.to, f.ride, f.dir, f.moving ? 1 : 0]),
     c: s.coins.map(o => [o.id, r1(o.x), r1(o.y), o.v, r1(o.t)]),
     f: s.fld.map(o => [o.k, r1(o.x), r1(o.y), r2(o.t), o.w || 0, o.x0 == null ? 0 : r1(o.x0), o.y0 == null ? 0 : r1(o.y0)]),
     b: s.blds.map(b => [b.type, b.lv, r1(b.hp), b.max, b.tx, b.ty, r2(b.a), b.fire > 0 ? r2(b.fire) : 0]),
@@ -42,6 +43,8 @@ function zombiesInto(list, rows, inside) {
 
 export function apply(s, m) {
   for (const k of ['t', 'round', 'phase', 'kind', 'timer', 'roundT', 'endless', 'res', 'surv', 'hq', 'fed', 'feast', 'kills', 'wx', 'night', 'edges', 'next', 'noise', 'own', 'thr', 'band', 'parts', 'radio']) s[k] = m[k];
+  s.finds = (m.fi || []).map(([id, x, y, k]) => ({ id, x, y, k }));
+  { const old = new Map(s.fol.map(f => [f.id, f])); s.fol = (m.fo || []).map(([id, x, y, to, ride, dir, mv]) => { const f = old.get(id) || { id, x, y }; f.nx = x; f.ny = y; f.to = to; f.ride = ride; f.dir = dir; f.moving = !!mv; return f; }); }
   s.coins = m.c.map(([id, x, y, v, t]) => ({ id, x, y, v, t }));
   s.fld = m.f.map(([k, x, y, t, w, x0, y0]) => ({ k, x, y, t, w, x0, y0 }));
   s.q = new Array(m.qn);
@@ -70,6 +73,7 @@ export function ease(s, dt) {
   for (const z of s.zs) go(z);
   for (const b of s.blds) if (b.fire > 0) b.fire -= dt;
   for (const o of s.coins) o.t -= dt;
+  for (const f of s.fol) go(f);
   for (const o of s.fld) o.t = Math.max(.01, o.t - dt);
   if (s.car) go(s.car);
   for (const a of s.ps) go(a);
