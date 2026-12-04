@@ -298,11 +298,20 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   act(s, { k: 'stick', x: 0, y: 0 }); step(s); const x1 = a.x; for (let i = 0; i < 30; i++) step(s);
   ok(a.x === x1 && a.gx == null, 'and letting go stops them');
   s.res.cash = 999; s.res.mat = 999; act(s, { k: 'buycar' }); act(s, { k: 'move', x: s.car.x, y: s.car.y + 10 }); for (let i = 0; i < 6 / DT; i++) step(s);
-  act(s, { k: 'board' }); act(s, { k: 'stick', x: 0, y: 1 }); for (let i = 0; i < 2 / DT; i++) step(s);
-  ok(a.st === 'car' && s.car.state === 'out' && s.car.y - GY > 60, 'at the wheel, the stick drives the truck');
+  act(s, { k: 'board' }); const cx0 = s.car.x; act(s, { k: 'stick', x: 0, y: -1 }); for (let i = 0; i < 2 / DT; i++) step(s);
+  ok(a.st === 'car' && s.car.state === 'out' && s.car.x - cx0 > 60 && Math.abs(s.car.y - GY) < 2, 'at the wheel, pushing up drives the truck the way it is facing');
+  act(s, { k: 'stick', x: .7, y: -.7 }); for (let i = 0; i < 1 / DT; i++) step(s);
+  ok(s.car.a > .5 && s.car.y > GY + 5, 'sliding the wheel to the right turns it to its right');
+  const cx1 = s.car.x, cy1 = s.car.y, a1 = s.car.a; act(s, { k: 'stick', x: 0, y: 1 }); for (let i = 0; i < 1 / DT; i++) step(s);
+  ok((s.car.x - cx1) * Math.cos(a1) + (s.car.y - cy1) * Math.sin(a1) < -10 && Math.abs(s.car.a - a1) < .01, 'pulling it down backs the truck up without turning it round');
+  act(s, { k: 'stick', x: 1, y: 0 }); step(s); step(s); const cx2 = s.car.x; for (let i = 0; i < 20; i++) step(s);
+  ok(s.car.x === cx2, 'the wheel alone, with no pedal, moves nothing');
+  { const z = { id: s.id++, type: 'walker', x: s.car.x + 40, y: s.car.y, hp: 500, max: 500, spd: 0, cd: 9, hitcd: 0, ox: 0, oy: 0, lit: 0, lurk: -1, hx: 0, hy: 0, wx: 0, wy: 0, wt: 1e9, chase: false, dir: 1, e: -1 }; s.zs.push(z);
+    for (let i = 0; i < 1 / DT; i++) { z.x = s.car.x + 40; z.y = s.car.y; step(s); }
+    ok(z.hp < 500, 'the driver shoots without aiming'); s.zs = []; }
   act(s, { k: 'stick', x: 0, y: 0 }); step(s); step(s); const cy = s.car.y; for (let i = 0; i < 60; i++) step(s);
   ok(s.car.y === cy && !s.car.wp.length, 'which stops where the stick is let go');
-  const p = s.pois[0]; s.car.x = p.x - 30; s.car.y = p.y + 16; act(s, { k: 'stick', x: 1, y: 0 }); for (let i = 0; i < 12; i++) step(s);
+  const p = s.pois[0]; s.car.x = p.x - 30; s.car.y = p.y + 16; s.car.a = 0; act(s, { k: 'stick', x: 0, y: -1 }); for (let i = 0; i < 12; i++) step(s);
   act(s, { k: 'stick', x: 0, y: 0 }); step(s);
   ok(s.car.at === 0 && !act(s, { k: 'enter', poi: 0 }), 'let go beside a place and the truck is parked there, ready to go in');
 }

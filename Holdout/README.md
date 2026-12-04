@@ -37,7 +37,8 @@ or with up to three friends holding the same camp, each on their own phone.
   there is not.
 - **Solid walls**: nobody walks through walls, towers, the bunker or the buildings in town; taps find the way
   round. A **gate** is a wall your own people pass through and zombies have to break.
-- **The truck**: steer it with the stick and let go beside a place to park there. It burns fuel, zombies
+- **The truck**: the stick turns into a steering wheel (up to drive, down to reverse, sideways to turn); let go
+  beside a place to park there. The driver's gun fires by itself. It burns fuel, zombies
   claw at it, and it takes a ram plow, armor plating, headlights, cargo racks and a bigger tank.
 - **Going inside**: walk up to a door and push up to go in; no truck needed. On foot the bag holds four crates
   and you carry it home yourself (slower, and lost if you go down). With the truck parked there, it holds what the

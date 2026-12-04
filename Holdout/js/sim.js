@@ -549,6 +549,7 @@ function towers(s) {
 const dark = s => s.night > .4 && !s.car.up.lights;
 // whoever stays with the truck shoots at what gets close
 function guard(s, c) {
+  if (c.by >= 0) { if (c.hp <= 0) wreck(s, c); return; }      // with a driver in it, the driver does the shooting
   c.cd -= DT;
   if (c.cd > 0) return;
   let near = null, nd = 46;
@@ -583,10 +584,10 @@ function truck(s) {
   if (!c.wp.length) c.wp.push({ x: GX, y: GY, poi: -1, home: true });
   const w = c.wp[0], dx = w.x - c.x, dy = w.y - c.y, l = hyp(dx, dy);
   const tile = s.map[clamp(c.x / T | 0, 0, N - 1) + clamp(c.y / T | 0, 0, N - 1) * N];
-  const sp = CAR.spd * (tile === 2 ? 1.25 : tile === 3 ? .6 : 1) * (dark(s) ? .7 : 1) * (s.wx === 'rain' || s.wx === 'storm' ? .88 : 1) * (c.fuel <= 0 ? .3 : 1) * (c.slow > 0 ? .45 : 1);
+  const sp = (w.stick ? w.gas : 1) * CAR.spd * (tile === 2 ? 1.25 : tile === 3 ? .6 : 1) * (dark(s) ? .7 : 1) * (s.wx === 'rain' || s.wx === 'storm' ? .88 : 1) * (c.fuel <= 0 ? .3 : 1) * (c.slow > 0 ? .45 : 1);
   if (l > 2) {
     const mv = Math.min(l, sp * DT);
-    c.x += dx / l * mv; c.y += dy / l * mv; c.a = Math.atan2(dy, dx); c.fuel = Math.max(0, c.fuel - mv * CAR.burn); loud(s, mv * NOISE.truck);
+    c.x += dx / l * mv; c.y += dy / l * mv; c.a = w.rev ? Math.atan2(-dy, -dx) : Math.atan2(dy, dx); c.fuel = Math.max(0, c.fuel - mv * CAR.burn); loud(s, mv * NOISE.truck);
     for (const z of s.zs) {
       const d = ZOM[z.type];
       if (z.hp <= 0 || z.hitcd > 0 || hyp(z.x - c.x, z.y - c.y) > d.r + 8) continue;
@@ -702,11 +703,24 @@ function players(s) {
       continue;
     }
     if (a.st === 'car' && c && c.by === a.id && c.state !== 'wreck' && !(s.in && !s.in.foot)) {
-      if (push) { c.wp = [{ x: clamp(c.x + a.jx / push * 40, 6, W - 6), y: clamp(c.y + a.jy / push * 40, 6, W - 6), poi: -1, home: false, stick: true }]; c.at = -1; c.idle = false; a.stick = true; }
-      else if (a.stick) {                                  // let go of the stick: stop, and park if this is a place to park
+      const gas = -(a.jy || 0), turn = a.jx || 0;         // the wheel: up is the pedal, down is reverse, sideways steers
+      if (Math.abs(gas) > .15) {
+        const rev = gas < 0, g = Math.min(1, Math.abs(gas) * 1.25) * (rev ? .5 : 1);
+        c.a += turn * 1.5 * g * (rev ? -1 : 1) * DT;
+        const d = rev ? -40 : 40;
+        c.wp = [{ x: clamp(c.x + Math.cos(c.a) * d, 6, W - 6), y: clamp(c.y + Math.sin(c.a) * d, 6, W - 6), poi: -1, home: false, stick: true, gas: g, rev }]; c.at = -1; c.idle = false; a.stick = true;
+      }
+      else if (a.stick) {                                  // off the pedal: stop, and park if this is a place to park
         a.stick = false; c.wp = c.wp.filter(w => !w.stick);
         const i = s.pois.findIndex(p => hyp(c.x - p.x, c.y - p.y - 16) < 26);
         if (i >= 0) { c.at = i; s.ev.push({ k: 'parked', poi: i }); } else if (c.state === 'out' && hyp(c.x - GX, c.y - GY) < 30) c.wp.push({ x: GX, y: GY, poi: -1, home: true });
+      }
+    }
+    if (a.st === 'car' && c && c.by === a.id && c.state !== 'wreck') {      // hands on the wheel: the gun fires by itself at what is closest
+      a.x = c.x; a.y = c.y; a.cd -= DT;
+      if (a.cd <= 0) {
+        const w = WEAPON[a.w] || WEAPON.pistol, z = target(s, c.x, c.y, w.melee ? w.range + 8 : w.range, w.melee ? 1 : visMul(s), false, true);
+        if (!z) a.cd = .1; else { a.cd = 1 / (w.rate * fireMul(s)); fire(s, a, w, z); }
       }
     }
     if (a.st !== 'foot') { if (c && !(a.st === 'in' && s.in && s.in.foot)) { a.x = c.x; a.y = c.y; } continue; }
