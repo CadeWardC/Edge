@@ -313,17 +313,4 @@ final class City: ObservableObject {
         default: return "One of us"
         }
     }
-
-    /// TEMPORARY, for screenshots: a city some way in.
-    func seedForScreenshots() {
-        coins = 46
-        let all = CityMap.shared.districts
-        for d in all.prefix(2) { opened.insert(d.id) }
-        for (i, s) in (all.first?.scenes ?? []).enumerated() { stars[s.id] = 3 - i % 2 }
-        if all.count > 1, let s = all[1].scenes.first { stars[s.id] = 2 }
-        daysPlayed = 4
-        day = Study.dayKey()
-        errands = ["shopping", "numbers", "hello"]
-        doneToday = ["numbers"]
-    }
 }

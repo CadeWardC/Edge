@@ -36,9 +36,6 @@ struct CityView: View {
     @EnvironmentObject private var city: City
     @State private var showSettings = false
     @State private var openScene: Errand?
-    @State private var debugStrangers = false
-    @State private var debugDistrict = false
-    @State private var debugDone = false
 
     private var allDone: Bool {
         !city.errands.isEmpty && city.errands.allSatisfy { city.doneToday.contains($0) }
@@ -67,23 +64,7 @@ struct CityView: View {
                 }
             }
             .sheet(isPresented: $showSettings) { SettingsView() }
-            .navigationDestination(isPresented: $debugStrangers) { StrangersView() }
-            .navigationDestination(isPresented: $debugDistrict) { DistrictView(district: CityMap.shared.districts[0]) }
-            .onAppear {
-                // TEMPORARY, for screenshots
-                let d = UserDefaults.standard
-                if d.bool(forKey: "debugSeed"), !debugDone { city.seedForScreenshots(); study.seedForScreenshots() }
-                city.beginDayIfNeeded()
-                if !debugDone {
-                    debugDone = true
-                    switch d.string(forKey: "debugScreen") {
-                    case "errand": openScene = city.scene(d.string(forKey: "debugScene") ?? "numbers")
-                    case "strangers": debugStrangers = true
-                    case "district": debugDistrict = true
-                    default: break
-                    }
-                }
-            }
+            .onAppear { city.beginDayIfNeeded() }
         }
     }
 

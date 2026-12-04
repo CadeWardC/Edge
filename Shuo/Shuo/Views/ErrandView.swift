@@ -203,19 +203,6 @@ struct ErrandView: View {
         }
         .onAppear {
             if stage == .brief { newPhrases = scene.taught.filter { !study.has($0.zh) } }
-            // TEMPORARY, for screenshots
-            switch UserDefaults.standard.string(forKey: "debugStage") {
-            case "teach": stage = .teach
-            case "play": stage = .play
-            case "words":
-                stage = .play; showWords = true; showMeaning = true; showHint = true
-                reaction = Self.lost; lastHeard = "我要两个包子"; patience = 2
-            case "solved": stage = .play; solved = scene.beats[0].accept[0]; lastGain = 4
-            case "act": stage = .play; beatIndex = 1
-            case "over": earned = 11; cleanCount = 2; end()
-            case "fail": failed = true; patience = 0; end()
-            default: break
-            }
         }
         .onDisappear { coach.stop() }
     }
@@ -451,7 +438,7 @@ struct ErrandView: View {
             Text(failed ? "😕" : scene.personEmoji).font(.system(size: 70))
             Text(failed ? "They gave up on you" : "Errand done").font(.largeTitle.bold())
             if failed {
-                Text("\(scene.person) ran out of patience. Nothing is lost: the phrases will come back, and you can try this again right away.")
+                Text("They ran out of patience. Nothing is lost: the phrases will come back, and you can try this again right away.")
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
             } else {
