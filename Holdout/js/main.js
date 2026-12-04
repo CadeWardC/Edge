@@ -352,7 +352,7 @@ function keyStick() { let x = 0, y = 0; for (const k of keys) { x += KEY[k][0]; 
 addEventListener('keydown', e => { const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; if (KEY[k] && !e.repeat && s && !demo) { keys.add(k); keyStick(); e.preventDefault(); } });
 addEventListener('keyup', e => { const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; if (keys.delete(k)) keyStick(); });
 addEventListener('blur', () => { keys.clear(); if (stick.id == null) push(0, 0); });
-// The other stick, under the right thumb: push it to shoot that way. Left alone, you shoot what is closest.
+// The other stick, under the right thumb: push it to shoot that way. Left alone, nothing is fired.
 const aimEl = $('stick2'), aimKnob = aimEl.firstElementChild;
 let shoot = { id: null, x: 0, y: 0 }, shot = { x: 0, y: 0, at: 0 };
 function aimAt(x, y) {

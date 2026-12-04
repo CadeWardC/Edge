@@ -17,6 +17,8 @@ function bot(s, o) {
   if (s.hq.hp < s.hq.max - 90) act(s, { k: 'med' });
   const keep = s.car && !s.radio && !s.endless ? RADIO.cost.mat : 0, save = s.res.mat < keep + 30;     // once there is a truck, some materials are put by for the radio
   if (s.parts >= RADIO.parts && s.phase === 'build' && s.round >= (o.call || 9)) act(s, { k: 'radio' });
+  { const a = s.ps[0], z = a.st === 'foot' && s.zs.filter(z => z.lurk < 0 && z.hp > 0).sort((p, q) => Math.hypot(p.x - a.x, p.y - a.y) - Math.hypot(q.x - a.x, q.y - a.y))[0];      // nobody shoots for you: aim at the nearest one
+    if (Math.round(s.t / DT) % 6 === 0) act(s, { k: 'aim', x: z && Math.hypot(z.x - a.x, z.y - a.y) < 110 ? z.x - a.x : 0, y: z && Math.hypot(z.x - a.x, z.y - a.y) < 110 ? z.y - a.y : 0 }); }
   if (Math.round(s.t / DT) % 30) return;
   if (o.truck && s.round >= (o.car || 3) && (s.phase === 'build' || s.kind === 'scav') && !s.car) { if (act(s, { k: 'buycar' })) return; }
   if (!save) TOWERS.some(([dx, dy], i) => !bldAt(s, C + dx, C + dy) && (act(s, { k: 'build', type: ORDER[i], x: C + dx, y: C + dy }), true));
@@ -195,6 +197,7 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   ok(Object.keys(WEAPON).every(w => !act(s, { k: 'arm', w })) && Object.keys(s.own).length === 6 && a.w === 'flamer', 'every weapon can be bought, and the last one bought is in hand');
   const cash = s.res.cash; act(s, { k: 'arm', w: 'bat' });
   ok(s.res.cash === cash && a.w === 'bat', 'what the camp owns is swapped for nothing');
+  act(s, { k: 'aim', x: 1, y: 0 });                    // nothing is fired unless the stick is pushed
   let z = mk(s, a.x + 14, a.y, 500), far = mk(s, a.x + 60, a.y, 500); const n0 = s.noise;
   for (let i = 0; i < 2 / DT; i++) step(s);
   ok(z.hp < 500 && far.hp === 500 && z.x > a.x + 20 && s.noise === n0, 'the bat hits what is at arm\'s length, knocks it back and makes no noise');
@@ -224,7 +227,8 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   s.zs = []; a.cd = 0; s.ev.length = 0; const nz = s.noise; act(s, { k: 'aim', x: 0, y: -1 }); step(s);
   ok(s.ev.some(e => e.k === 'shot' && e.by === 0) && s.noise > nz, 'at nothing, if there is nothing there');
   act(s, { k: 'aim', x: 0, y: 0 }); mk(s, a.x - 20, a.y, 500); a.cd = 0; step(s);
-  ok(s.zs[0].hp < 500, 'and let go, the player shoots what is closest again');
+  for (let i = 0; i < 30; i++) step(s);
+  ok(s.zs[0].hp === 500, 'and let go, nothing is fired, even at a zombie within reach');
 
   // thrown things
   s.zs = []; s.fld = []; s.ev.length = 0; a.fury = 0; a.tcd = 0;

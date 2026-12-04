@@ -727,10 +727,7 @@ function players(s) {
           if (l < 10 || Math.abs(Math.atan2(Math.sin(da), Math.cos(da))) < wide) { zd = l; z = o; }
         }
         a.cd = cd; fire(s, a, w, z, w.cone || !z ? ang : undefined);
-      } else {                                           // hands off it: shoot whatever is closest
-        const z = target(s, a.x, a.y, w.range, vis, false, true);
-        if (!z) a.cd = .1; else { a.cd = cd; fire(s, a, w, z); }
-      }
+      } else a.cd = 0;                                   // hands off it: nobody shoots for you
     }
     if (!a.moving) for (const b of s.blds) if (b.hp < b.max && b.type !== 'wire' && b.type !== 'mine' && hyp(b.x - a.x, b.y - a.y) < 22) { b.hp = Math.min(b.max, b.hp + PLAYER.fix * repairMul(s) * DT); a.fix = s.t; break; }
     if (a.hp > 0 && hyp(a.x - HQX, a.y - HQY) < 44) a.hp = Math.min(a.max, a.hp + 5 * DT);
