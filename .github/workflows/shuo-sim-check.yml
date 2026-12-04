@@ -58,14 +58,8 @@ jobs:
             echo "=====END $name"
           }
           WAIT=15 shot street-new
-          shot street-seeded -debugSeed YES
-          shot near-npc -debugSeed YES -debugX -2.2 -debugZ 0.6
-          shot near-today -debugSeed YES -debugX 2.2 -debugZ 7.5
-          shot gate -debugSeed YES -debugZ -19.5
-          shot home -debugSeed YES -debugZ 19.5
           WAIT=9 shot talk -debugSeed YES -debugTalk YES
           shot market -debugSeed YES -worldDistrict market
-          shot notebook -debugSeed YES -debugNotebook YES
-          xcrun simctl ui "$UDID" appearance dark
-          shot dark-street -debugSeed YES -debugX 2.2 -debugZ 7.5
+          shot far-end -debugSeed YES -debugZ 19.5
+          shot gate -debugSeed YES -debugZ=-19
           echo "crash logs:"; ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i shuo || echo none

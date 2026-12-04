@@ -258,16 +258,16 @@ final class World: NSObject, ObservableObject, SCNSceneRendererDelegate {
             root.addChildNode(node)
             spots.append(WorldSpot(id: "gate-" + next.id, kind: .gate(next), node: node))
         }
+        // (the near end is behind the camera, so what is there is a signpost at the side, not an arch)
         if setup.districtIndex > 0 {
             let before = districts[setup.districtIndex - 1]
-            let node = gate(at: SIMD3(0, 0, Self.halfLength + 0.5), sign: before.emoji)
+            let node = signpost(at: SIMD3(-4.9, 0, Self.halfLength - 1), sign: before.emoji)
             root.addChildNode(node)
             spots.append(WorldSpot(id: "gate-" + before.id, kind: .gate(before), node: node))
         } else {
-            let home = emojiNode("🏠", size: 3.2)
-            home.simdPosition = SIMD3(0, 1.6, Self.halfLength + 1.5)
-            root.addChildNode(home)
-            spots.append(WorldSpot(id: "home", kind: .home, node: home))
+            let node = signpost(at: SIMD3(-4.9, 0, Self.halfLength - 1), sign: "🏠")
+            root.addChildNode(node)
+            spots.append(WorldSpot(id: "home", kind: .home, node: node))
         }
         nearID = "?"   // have the next frame announce again what the player is next to
     }
@@ -331,6 +331,19 @@ final class World: NSObject, ObservableObject, SCNSceneRendererDelegate {
         lamp.geometry?.firstMaterial?.emission.contents = UIColor(red: 0.6, green: 0.1, blue: 0.05, alpha: 1)
         lamp.position.y = 2.7
         node.addChildNode(lamp)
+        return node
+    }
+
+    private func signpost(at position: SIMD3<Float>, sign: String) -> SCNNode {
+        let node = SCNNode()
+        node.simdPosition = position
+        let pole = paint(SCNCylinder(radius: 0.08, height: 2.0), UIColor(red: 0.45, green: 0.32, blue: 0.22, alpha: 1))
+        pole.position.y = 1.0
+        node.addChildNode(pole)
+        let board = emojiNode(sign, size: 1.5)
+        board.position.y = 2.5
+        board.runAction(Self.bob(0.12, 0.8))
+        node.addChildNode(board)
         return node
     }
 
@@ -468,8 +481,8 @@ final class World: NSObject, ObservableObject, SCNSceneRendererDelegate {
         if let focus {
             let q = focus.presentation.simdWorldPosition
             let towardsStreet: Float = abs(q.x) < 2.5 ? 0 : (q.x > 0 ? -1 : 1)
-            seat = SIMD3(q.x + towardsStreet * 3.6, 1.5, q.z + (towardsStreet == 0 ? 3.6 : 0.6))
-            lookAt = SIMD3(q.x, 0.45, q.z)
+            seat = SIMD3(q.x + towardsStreet * 5.6, 1.6, q.z + (towardsStreet == 0 ? 5.6 : 0.8))
+            lookAt = SIMD3(q.x, -0.3, q.z)
         } else {
             seat = p + SIMD3(0, 7, 9.5)
             lookAt = p + SIMD3(0, 1.0, -1.5)
