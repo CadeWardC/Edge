@@ -13,6 +13,7 @@ export const START = { cash: 140, mat: 60, food: 14, gun: 1, med: 1, fuel: 30 };
 // Levels are arrays: [level 1, level 2, ...]. `up` is the price of going to the next level.
 export const BUILD = {
   wall: { name: 'WALL', names: ['WOOD WALL', 'METAL WALL', 'CONCRETE WALL'], desc: 'Blocks the way. Reinforce it twice.', cost: { mat: 5 }, up: [{ mat: 12 }, { mat: 26 }], hp: [70, 180, 360], block: true },
+  gate: { name: 'GATE', desc: 'A wall your own people walk straight through. Zombies have to break it.', cost: { mat: 8 }, up: [{ mat: 14 }, { mat: 28 }], hp: [60, 150, 300], block: true, gate: true },
   gun: { name: 'GUN TOWER', desc: 'Fast, all-round.', cost: { cash: 50, mat: 10 }, up: [{ cash: 70, gun: 1 }, { cash: 130, gun: 2 }], hp: [90, 120, 150], range: [72, 80, 90], dmg: [7, 11, 16], rate: [2.2, 2.8, 3.4], block: true },
   sniper: { name: 'SNIPER NEST', desc: 'Long range, picks the toughest.', cost: { cash: 90, mat: 15 }, up: [{ cash: 100, gun: 1 }, { cash: 170, gun: 2 }], hp: [80, 100, 120], range: [125, 145, 165], dmg: [42, 75, 120], rate: [.45, .5, .6], block: true },
   flame: { name: 'FLAMER', desc: 'Burns packs up close. Weak in rain.', cost: { cash: 80, mat: 20 }, up: [{ cash: 90, mat: 25 }, { cash: 150, mat: 45 }], hp: [100, 130, 160], range: [40, 44, 50], dmg: [16, 24, 34], block: true },
@@ -60,7 +61,7 @@ export const MED_HEAL = 80;
 
 // A player on foot: how fast they walk, how far and how hard they shoot, how quickly they patch up what they stand
 // next to, how close they must be to climb into the truck, and how long they lie there when they go down (longer with friends, who can get them up), and how fast they crawl.
-export const PLAYER = { hp: 100, spd: 50, fix: 9, reach: 26, down: 8, downMp: 14, crawl: 14, revive: 2.5 };
+export const PLAYER = { hp: 100, spd: 50, fix: 9, reach: 26, down: 8, downMp: 14, crawl: 14, revive: 2.5, bag: 4 };
 
 
 // What a player carries, one at a time. dmg is per hit, rate in hits a second, noise is what each one adds to the

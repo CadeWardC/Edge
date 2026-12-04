@@ -288,7 +288,8 @@ export function draw(g, s, ui) {
     list.push([a.y, () => {
       if (a.id === s.me && a.st === 'foot') { g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 1; g.beginPath(); g.ellipse(a.x, a.y, 7, 3.2, 0, 0, 7); g.stroke(); }
       if (a.fury > 0 && a.st === 'foot') { const k = .5 + Math.sin(ui.time * 18) * .2; g.fillStyle = `rgba(239,125,87,${k * .5})`; g.beginPath(); g.ellipse(a.x, a.y, 10, 4.6, 0, 0, 7); g.fill(); if (dt && Math.random() < .6) parts.push({ x: a.x + (Math.random() - .5) * 8, y: a.y - 4, vx: 0, vy: -30, life: .3, color: PAL.o, r: 1.2 }); }
-      A.person(g, a.x, a.y, a.dir, a.moving ? ui.time * 13 + a.id : 0, PCOL[a.id % 4], { down: a.st === 'down', w: a.w });
+      A.person(g, a.x, a.y, a.dir, a.moving ? ui.time * 13 + a.id : 0, PCOL[a.id % 4], { down: a.st === 'down', w: a.w, carry: a.bag && a.bag.includes('part') });
+      if (a.bag && a.bag.length && a.st === 'foot') { g.fillStyle = '#c28a52'; g.strokeStyle = '#241f2e'; g.lineWidth = .8; g.beginPath(); g.arc(a.x - a.dir * 3.6, a.y - 6.5, 2.2 + a.bag.length * .25, 0, 6.3); g.fill(); g.stroke(); }      // the bag on their back
       if (a.st === 'foot' && a.fix && s.t - a.fix < .3 && (ui.time * 6 | 0) % 2) { g.fillStyle = PAL.y; disc(g, a.x + a.dir * 6, a.y - 5, 1.2); }
     }]);
   }
@@ -384,7 +385,7 @@ export function draw(g, s, ui) {
   const word = words(g), names = ui.names || [];
   s.pois.forEach((p, i) => {
     if (!known(p.tx, p.ty) || !on(p.x, p.y, 60)) return;
-    const [x, y] = U(p.x, p.y), d = POI[p.type], n = p.crates.length, here = car && car.at === i, up = 20 * sc / dpr, dn = 14 * sc / dpr;
+    const [x, y] = U(p.x, p.y), d = POI[p.type], n = p.crates.length, here = (car && car.at === i) || s.ps.some(a => a.id === s.me && a.st === 'foot' && Math.hypot(a.x - p.x, a.y - p.y - 18) < 26), up = 20 * sc / dpr, dn = 14 * sc / dpr;
     word(d.name, n || p.surv ? PAL.w : PAL.l, x, y + dn + 2);
     if (p.part === 1) word('RADIO PART', PAL.c, x, y + dn + 15);
     if (!n && !p.surv) return;

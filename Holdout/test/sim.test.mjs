@@ -3,7 +3,7 @@
 // gives the same run, a camp nobody tends falls, a tended one holds, and nonsense commands are refused.
 import { create, step, act, left, bldAt, mine, forecast, DT, IW, IH, DOOR } from '../js/sim.js';
 import { snap, apply, ease } from '../js/sync.js';
-import { C, N, W, GY, HQX, HQY, BUILD, CARUP, ZOM, WEAPON, THROW, RADIO, COIN } from '../js/data.js';
+import { C, N, W, GX, GY, HQX, HQY, PLAYER, BUILD, CARUP, ZOM, WEAPON, THROW, RADIO, COIN } from '../js/data.js';
 
 let failed = 0;
 const ok = (cond, msg) => { if (!cond) { failed++; console.error('FAIL', msg); } else console.log('ok  ', msg); };
@@ -21,8 +21,8 @@ function bot(s, o) {
   if (o.truck && s.round >= (o.car || 3) && (s.phase === 'build' || s.kind === 'scav') && !s.car) { if (act(s, { k: 'buycar' })) return; }
   if (!save) TOWERS.some(([dx, dy], i) => !bldAt(s, C + dx, C + dy) && (act(s, { k: 'build', type: ORDER[i], x: C + dx, y: C + dy }), true));
   for (const b of s.blds) if (BUILD[b.type].range && s.res.cash > 220 && !save) act(s, { k: 'up', x: b.tx, y: b.ty });
-  if (s.res.mat > 40 + keep) for (let i = -6; i <= 5; i++) for (const [x, y] of [[i, -6], [i, 5], [-6, i], [5, i]]) if (!bldAt(s, C + x, C + y) && s.res.mat > 40 + keep) act(s, { k: 'build', type: (i + 6) % 4 === 3 ? 'wire' : 'wall', x: C + x, y: C + y });
-  for (const b of s.blds) if (b.type === 'wall' && s.res.mat > 90 + keep) act(s, { k: 'up', x: b.tx, y: b.ty });
+  if (s.res.mat > 40 + keep) for (let i = -6; i <= 5; i++) for (const [x, y] of [[i, -6], [i, 5], [-6, i], [5, i]]) if (!bldAt(s, C + x, C + y) && s.res.mat > 40 + keep) act(s, { k: 'build', type: (i + 6) % 4 === 3 ? 'wire' : i === 0 || i === -1 ? 'gate' : 'wall', x: C + x, y: C + y });
+  for (const b of s.blds) if ((b.type === 'wall' || b.type === 'gate') && s.res.mat > 90 + keep) act(s, { k: 'up', x: b.tx, y: b.ty });
   const me = s.ps[0];                                    // on foot, go and pick up what the dead dropped, never far from the bunker
   if (me.st === 'foot') {
     const near = s.coins.filter(q => Math.hypot(q.x - HQX, q.y - HQY) < 130).sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y))[0];
@@ -322,6 +322,7 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   const kept = bldAt(g, 20, 22); sync();
   ok(bldAt(g, 20, 22) === kept, 'a building stays the same object from one picture to the next');
   ok(!act(h, { k: 'enter', poi: 3 }, 1) && h.in.by === 1, 'a guest can go inside');
+  h.ps[0].x = h.pois[3].x; h.ps[0].y = h.pois[3].y + 18;
   ok(act(h, { k: 'enter', poi: 3 }, 0) === 'SOMEBODY IS ALREADY INSIDE' && act(h, { k: 'walk', x: 5, y: 10 }, 0) === 'NOT INSIDE', 'nobody else can go in or walk for them');
   ok(!act(h, { k: 'walk', x: DOOR % IW, y: IH - 2 }, 1), 'the one inside walks');
   for (let i = 0; i < 30; i++) step(h);
@@ -333,6 +334,47 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   ok(g.ps[1].st === 'in' && g.ps[0].st === 'foot', 'and knows who is where');
   ok(!act(h, { k: 'bail' }, 1) && !h.in && h.ev.some(e => e.k === 'ko' && e.by === 1) && h.car.by < 0 && h.ps[1].gone, 'a player who drops out while inside leaves the place and the truck empty');
   sync(); ok(!g.in, 'and the guest is told');
+}
+{
+  // walls are solid, a gate is not, and the bunker is in the way
+  const s = create(9); s.timer = 1e9; s.res.mat = 999; const a = s.ps[0], T = 16;
+  const go = (x, y, secs = 20) => { act(s, { k: 'move', x, y }); for (let i = 0; i < secs / DT && a.gx != null; i++) step(s); };
+  for (let x = C - 4; x <= C + 4; x++) act(s, { k: 'build', type: 'wall', x, y: C + 8 });
+  a.x = HQX; a.y = (C + 7) * T + 8; a.jx = 0; a.jy = 1;
+  for (let i = 0; i < 3 / DT; i++) step(s);
+  ok(a.y < (C + 8) * T, 'a player pushing at a wall stays on this side of it');
+  a.jy = 0; step(s);
+  go(HQX, (C + 10) * T + 8);
+  ok(Math.hypot(a.x - HQX, a.y - (C + 10) * T - 8) < 3, 'sent to the far side, they walk round the end of it');
+  act(s, { k: 'sell', x: C, y: C + 8 }); ok(!act(s, { k: 'build', type: 'gate', x: C, y: C + 8 }), 'a gate can be built into the wall');
+  const t0 = s.t; go(HQX + 8, (C + 7) * T + 8);
+  ok(s.t - t0 < 1.6 && a.y < (C + 8) * T, 'and they walk straight through it');
+  step(s); ok(s.nxt[C + (C + 10) * N] !== C + (C + 9) * N || s.flow[C + (C + 9) * N] > s.flow[C + 1 + (C + 9) * N] - 1, 'zombies still take a gate for a wall');
+  a.x = HQX; a.y = HQY - 30; go(HQX, HQY + 30, 6);
+  ok(Math.hypot(a.x - HQX, a.y - HQY) > 16 && a.y > HQY, 'nobody walks through the bunker; they go round');
+  const p = s.pois[0]; a.x = p.x; a.y = p.y + 40; go(p.x, p.y - 40, 8);
+  ok(a.y < p.y - 30, 'nor through a building in town');
+}
+{
+  // scavenging on foot: no truck, a bag of four, carried home by hand
+  const s = create(9); s.timer = 1e9; const a = s.ps[0], pi = s.pois.findIndex(p => p.part !== 1 && p.crates.length >= 2), p = s.pois[pi];
+  ok(!s.car && !act(s, { k: 'enter', poi: pi }) && a.goin === pi, 'without a truck, tapping a place sends you there on foot');
+  for (let i = 0; i < 90 / DT && !s.in; i++) step(s);
+  ok(s.in && s.in.foot && s.in.by === 0 && a.st === 'in' && s.in.cap === PLAYER.bag, 'and at the door you go in, with a bag of four');
+  p.zin.length = 0; const k = p.crates[0].k;
+  act(s, { k: 'walk', x: p.crates[0].x, y: p.crates[0].y });
+  for (let i = 0; i < 30 / DT && (s.in.me.goal || s.in.me.path.length); i++) step(s);
+  const n = s.in.bag.length; act(s, { k: 'leave' });
+  for (let i = 0; i < 30 / DT && s.in; i++) step(s);
+  ok(!s.in && a.st === 'foot' && a.bag.length === n && Math.hypot(a.x - p.x, a.y - p.y - 18) < 4, `back out of the door with the bag (${k})`);
+  const m = snap(s), g = create(9); apply(g, JSON.parse(JSON.stringify(m)));
+  ok(g.ps[0].bag.length === n, 'the others see the bag');
+  const before = JSON.stringify(s.res), sv = s.surv; s.ev.length = 0;
+  act(s, { k: 'move', x: GX, y: GY + 10 });
+  for (let i = 0; i < 120 / DT && a.bag.length; i++) step(s);
+  ok(!a.bag.length && (JSON.stringify(s.res) !== before || s.surv > sv || !n) && (!n || s.ev.some(e => e.k === 'unload')), 'carried to the bunker, it goes into the stores');
+  a.bag = ['mat', 'mat']; a.hp = -1; step(s);
+  ok(a.st === 'down' && !a.bag.length, 'whoever goes down drops what they carry');
 }
 if (failed) { console.error(failed + ' failed'); process.exit(1); }
 console.log('all good');

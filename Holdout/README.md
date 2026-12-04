@@ -35,12 +35,15 @@ or with up to three friends holding the same camp, each on their own phone.
   flamers, searchlights, barbed wire (dogs all but stop on it) and landmines. Tap anything you built to upgrade,
   repair or sell it. Zombies head for a gap in the walls if there is one and chew through the weakest stretch if
   there is not.
+- **Solid walls**: nobody walks through walls, towers, the bunker or the buildings in town; taps find the way
+  round. A **gate** is a wall your own people pass through and zombies have to break.
 - **The truck**: tap a marked place to send it there; tap bare ground to lay waypoints. It burns fuel, zombies
   claw at it, and it takes a ram plow, armor plating, headlights, cargo racks and a bigger tank.
-- **Going inside**: when the truck is parked at a place, tap the place and somebody goes in on foot. Each place has
+- **Going inside**: tap a place and you walk there and go in; no truck needed. On foot the bag holds four crates
+  and you carry it home yourself (slower, and lost if you go down). With the truck parked there, it holds what the
+  truck has room for. Each place has
   its own rooms, dark until you have looked into them. Tap the floor to walk, a crate to search it, the green mat
-  to walk out. Zombies wait in the rooms and are shot at when they are in sight. The bag holds what the truck has
-  room for; get hurt too badly and you are driven out without it. The waves outside do not wait.
+  to walk out. Zombies wait in the rooms and are shot at when they are in sight. Get hurt too badly and you are driven out without it. The waves outside do not wait.
 - **Places**: clinic (medkits), gun shop (guns), hardware store (materials), military checkpoint (a bit of
   everything, well guarded), gas station (fuel), market (food). **SOS** over a place is a survivor to bring home.
 - **Survivors and food**: each survivor fires a rifle from the bunker if there is a gun for them, repairs what is

@@ -19,9 +19,9 @@ export function snap(s) {
     z: s.zs.map(z => [z.id, z.type, r1(z.x), r1(z.y), r1(z.hp), r1(z.max), z.dir, z.lit > 0 ? 1 : 0, z.lurk < 0 ? -1 : 0]),
     car: c && { ...c, x: r1(c.x), y: r1(c.y), a: r2(c.a), hp: r1(c.hp), fuel: r1(c.fuel), up: { ...c.up } },
     p: s.pois.map(p => [p.surv, p.crates, p.part]),
-    a: s.ps.map(a => [r1(a.x), r1(a.y), r1(a.hp), a.st, a.dir, a.moving ? 1 : 0, a.gone ? 1 : 0, a.gx == null ? null : Math.round(a.gx), a.gx == null ? null : Math.round(a.gy), r1(a.t), a.fix ? r1(a.fix) : 0, a.stick ? 1 : 0, a.w, r2(a.rage), r1(Math.max(0, a.fury)), r1(a.rv)]),
+    a: s.ps.map(a => [r1(a.x), r1(a.y), r1(a.hp), a.st, a.dir, a.moving ? 1 : 0, a.gone ? 1 : 0, a.gx == null ? null : Math.round(a.gx), a.gx == null ? null : Math.round(a.gy), r1(a.t), a.fix ? r1(a.fix) : 0, a.stick ? 1 : 0, a.w, r2(a.rage), r1(Math.max(0, a.fury)), r1(a.rv), a.bag]),
     in: I && {
-      by: I.by, poi: I.poi, bag: I.bag, seen: Array.from(s.pois[I.poi].seen),
+      by: I.by, poi: I.poi, cap: I.cap, foot: !!I.foot, bag: I.bag, seen: Array.from(s.pois[I.poi].seen),
       me: { x: r1(I.me.x), y: r1(I.me.y), hp: r1(I.me.hp), max: I.me.max, dir: I.me.dir, search: r2(I.me.search), path: I.me.path, goal: I.me.goal && { exit: !!I.me.goal.exit } },
       z: s.pois[I.poi].zin.map(z => [z.id, z.type, r1(z.x), r1(z.y), r1(z.hp), r1(z.max), z.dir, z.awake ? 1 : 0]),
     },
@@ -64,13 +64,13 @@ export function apply(s, m) {
     const c = s.car || (s.car = {}), { x, y, ...rest } = m.car;
     Object.assign(c, rest); aim(c, x, y, 60);
   }
-  m.a.forEach(([x, y, hp, st, dir, moving, gone, gx, gy, t, fix, stick, w, rage, fury, rv], i) => { const a = s.ps[i]; if (!a) return; if (a.st !== st) a.x = null; aim(a, x, y, 50); Object.assign(a, { hp, st, dir, moving: !!moving, gone: !!gone, gx, gy, t, fix, stick: !!stick, want: null, w, rage, fury, rv }); });
+  m.a.forEach(([x, y, hp, st, dir, moving, gone, gx, gy, t, fix, stick, w, rage, fury, rv, bag], i) => { const a = s.ps[i]; if (!a) return; if (a.st !== st) a.x = null; aim(a, x, y, 50); Object.assign(a, { hp, st, dir, moving: !!moving, gone: !!gone, gx, gy, t, fix, stick: !!stick, want: null, w, rage, fury, rv, bag: bag || [] }); });
   m.p.forEach(([surv, crates, part], i) => { s.pois[i].surv = surv; s.pois[i].crates = crates; s.pois[i].part = part; });
   if (!m.in) s.in = null;
   else {
     const p = s.pois[m.in.poi], I = s.in && s.in.by === m.in.by && s.in.poi === m.in.poi ? s.in : (s.in = { by: m.in.by, poi: m.in.poi, me: {} });
     const { x, y, ...me } = m.in.me;
-    I.bag = m.in.bag; Object.assign(I.me, me); aim(I.me, x, y, 30);
+    I.bag = m.in.bag; I.cap = m.in.cap; I.foot = m.in.foot; Object.assign(I.me, me); aim(I.me, x, y, 30);
     p.seen.set(m.in.seen); p.zin = zombiesInto(p.zin, m.in.z, true);
   }
 }

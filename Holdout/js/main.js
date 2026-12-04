@@ -98,10 +98,10 @@ function open(name, keep) {
     }
   } else if (name === 'in') {
     const I = mine(s), t = el('h3', '', '<span></span>').firstChild, g = el('div', 'grid two'), p = el('p');
-    btn(g, 'WALK OUT<em>The bag goes in the truck</em>', () => cmd({ k: 'leave' }));
+    btn(g, `WALK OUT<em>${I && I.foot ? 'Carry the bag home yourself' : 'The bag goes in the truck'}</em>`, () => cmd({ k: 'leave' }));
     btn(g, '', () => { if (cmd({ k: 'med' })) sfx('up'); }, x => { x.innerHTML = `MEDKIT FOR THE BUNKER<small>${ic('med')}${s.res.med} LEFT</small>`; x.classList.toggle('no', !s.res.med || s.hq.hp >= s.hq.max); });
     p.innerHTML = '<b>Tap the floor</b> to walk, <b>a crate</b> to search it, <b>the green mat</b> to leave. Hurt too badly, you lose the bag.';
-    ups.push(() => { if (mine(s) !== I) return; const room = s.car.cap - s.car.cargo.length; set(t, `${POI[s.pois[I.poi].type].name} · HEALTH ${Math.max(0, Math.ceil(I.me.hp))}/${I.me.max} · BAG ${I.bag.length}/${room}`, 'textContent'); t.style.color = I.me.hp < 25 ? '#ef7d57' : ''; });
+    ups.push(() => { if (mine(s) !== I) return; const room = I.cap; set(t, `${POI[s.pois[I.poi].type].name} · HEALTH ${Math.max(0, Math.ceil(I.me.hp))}/${I.me.max} · BAG ${I.bag.length}/${room}`, 'textContent'); t.style.color = I.me.hp < 25 ? '#ef7d57' : ''; });
   } else if (name === 'arms') {
     const t = head(''), g = el('div', 'grid two'), a = s.ps[me];
     for (const k in WEAPON) {
@@ -210,7 +210,9 @@ function events() {
       case 'growl': sfx('die'); break;
       case 'parked': if (!demo) { toast(`AT THE ${POI[s.pois[e.poi].type].name}: TAP IT TO GO INSIDE`); sfx('up'); } break;
       case 'enter': sfx('build'); break;
-      case 'out': sfx('coin'); toast(e.n ? `OUT WITH ${e.n} IN THE BAG. HEADING HOME` : 'OUT EMPTY-HANDED'); break;
+      case 'out': sfx('coin'); toast(e.n ? (e.foot ? `OUT WITH ${e.n} IN THE BAG. CARRY IT TO THE BUNKER` : `OUT WITH ${e.n} IN THE BAG. HEADING HOME`) : 'OUT EMPTY-HANDED'); break;
+      case 'cant': if (e.by === me) toast(e.why); break;
+      case 'spill': if (e.by === me && e.n) toast('YOU DROPPED WHAT YOU WERE CARRYING'); break;
       case 'ko': sfx('lose'); banner('DRIVEN OUT', e.why === 'truck' ? 'The truck was wrecked' : e.n ? 'The bag was lost. Tap the place to try again.' : 'Tap the place to try again.', true); break;
       case 'wreck': sfx('boom'); if (!demo) banner('TRUCK WRECKED', 'The cargo is lost. It is being towed home.', true); break;
       case 'unload': {
@@ -409,9 +411,9 @@ function tap(cx, cy, kind) {
   s.pois.forEach((p, i) => { const d = Math.hypot(p.x - wx, p.y - 2 - wy); if (d < pd && R.known(p.tx, p.ty)) { pd = d; pi = i; } });
   if (pi >= 0) {
     const p = s.pois[pi], name = POI[p.type].name;
-    if (!c) return toast(`${name}: BUY THE TRUCK TO LOOT IT`);
-    if (c.at === pi && c.by === me) { cmd({ k: 'enter', poi: pi }); return; }
+    if (c && c.at === pi && c.by === me) { cmd({ k: 'enter', poi: pi }); return; }
     if (!p.crates.length && !p.surv) return toast(`${name}: EMPTY UNTIL THE NEXT BOSS FALLS`);
+    if (!drive) { if (cmd({ k: 'enter', poi: pi })) { if (s.ps[me] && s.ps[me].st === 'foot') toast(`ON FOOT TO THE ${name}`); follow = false; } return; }      // no truck needed: walk there and go in
     if (cmd({ k: 'go', poi: pi, clear: !drive || !c.wp.length || c.wp[0].home })) { toast(drive ? `TRUCK TO THE ${name}` : `TO THE TRUCK, THEN THE ${name}`); sfx('engine'); follow = true; if (panel !== 'car') open('car', true); }
     return;
   }

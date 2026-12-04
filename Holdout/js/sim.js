@@ -10,6 +10,49 @@ const HQ = { type: 'hq' }, PAD = { type: 'pad' };
 const hyp = Math.hypot, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const blocks = b => !!b && !!BUILD[b.type] && !!BUILD[b.type].block;
 const loud = (s, n) => { s.noise = Math.min(100, s.noise + n); };
+// Where people cannot walk: through the bunker, through a place out in town, or through what has been built
+// (a gate lets them pass). A person is a small box, so they cannot squeeze past a corner either.
+const solid = (s, tx, ty) => { if (tx < 0 || ty < 0 || tx >= N || ty >= N) return true; const i = tx + ty * N, b = s.grid[i]; return !!s.sol[i] || b === HQ || (blocks(b) && !BUILD[b.type].gate); };
+const hit = (s, x, y) => { const a = (x - 3) / T | 0, b = (x + 3) / T | 0, c = (y - 3) / T | 0, d = (y + 3) / T | 0; return solid(s, a, c) || solid(s, b, c) || solid(s, a, d) || solid(s, b, d); };
+function clearWay(s, x0, y0, x1, y1) {
+  const n = Math.ceil(hyp(x1 - x0, y1 - y0) / 4);
+  for (let i = 1; i <= n; i++) if (hit(s, x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n)) return false;
+  return true;
+}
+// One step for a person: stopped by what is solid, sliding along it. Whoever is somehow inside a wall walks out.
+function shove(s, a, dx, dy) {
+  const x0 = a.x, y0 = a.y, nx = clamp(a.x + dx, 6, W - 6), ny = clamp(a.y + dy, 6, W - 6);
+  if (hit(s, a.x, a.y) || !hit(s, nx, ny)) { a.x = nx; a.y = ny; }
+  else if (!hit(s, nx, a.y)) a.x = nx;
+  else if (!hit(s, a.x, ny)) a.y = ny;
+  return hyp(a.x - x0, a.y - y0);
+}
+const D8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
+// The way round: tile by tile to where a person was sent, or as near to it as they can get.
+function route(s, a) {
+  a.px = a.gx; a.py = a.gy; a.pt = s.t; a.path = [];
+  if (clearWay(s, a.x, a.y, a.gx, a.gy)) return;
+  const st = (a.x / T | 0) + (a.y / T | 0) * N, gx = a.gx / T | 0, gy = a.gy / T | 0, gt = gx + gy * N, from = new Int16Array(N * N).fill(-1), q = [st];
+  let best = st, bd = 1e9; from[st] = st;
+  for (let h = 0; h < q.length; h++) {
+    const i = q[h], x = i % N, y = i / N | 0, d = hyp(x - gx, y - gy);
+    if (d < bd) { bd = d; best = i; }
+    if (i === gt) break;
+    for (const [ex, ey] of D8) {
+      const nx = x + ex, ny = y + ey, j = nx + ny * N;
+      if (solid(s, nx, ny) || from[j] >= 0 || (ex && ey && (solid(s, nx, y) || solid(s, x, ny)))) continue;
+      from[j] = i; q.push(j);
+    }
+  }
+  for (let i = best; i !== st; i = from[i]) a.path.unshift(i);
+  if (best !== gt) { a.gx = a.px = (best % N) * T + 8; a.gy = a.py = (best / N | 0) * T + 8; }
+}
+// What was carried home, by truck or by hand, goes into the stores.
+function unload(s, list) {
+  const got = {};
+  for (const k of list) { if (k === '+') continue; if (k === 'part') { s.parts++; got.part = (got.part || 0) + 1; for (const p of s.pois) if (p.part === 2) { p.part = 3; break; } } else if (k === 'surv') { s.surv++; got.surv = (got.surv || 0) + 1; } else { s.res[k] += CRATE[k]; got[k] = (got[k] || 0) + CRATE[k]; } }
+  if (list.length) s.ev.push({ k: 'unload', got });
+}
 // Which side of the camp a place lies on: 0 north, 1 east, 2 south, 3 west.
 const sideOf = p => Math.abs(p.tx - C) > Math.abs(p.ty - C) ? (p.tx > C ? 1 : 3) : (p.ty > C ? 2 : 0);
 
@@ -32,7 +75,7 @@ export function create(seed, players = 1) {
     seed, np, me: 0, r: seed | 0, t: 0, id: 1, round: 0, phase: 'build', kind: '', timer: 45, roundT: 0, endless: false,
     res: { ...START, cash: START.cash + 40 * (np - 1), mat: START.mat + 20 * (np - 1), food: START.food + 2 * (np - 1) }, surv: 2, hq: { hp: 300, max: 300 }, hqcd: 0, fed: 0, feast: false, kills: 0,
     grid: new Array(N * N).fill(null), blds: [], zs: [], q: [], car: null, pois: [], map: new Uint8Array(N * N),
-    ps: [], in: null,
+    ps: [], in: null, sol: new Uint8Array(N * N),
     noise: 0, own: { pistol: 1 }, thr: { ...START_THROW }, coins: [], fld: [], parts: 0, radio: 0, breach: [0, 0, 0, 0], scav: [0, 0, 0, 0], mem: -1,
     wx: 'clear', night: 0, edges: [], next: null, ev: [], dirty: true, flow: new Float32Array(N * N), nxt: new Int16Array(N * N),
   };
@@ -41,7 +84,7 @@ export function create(seed, players = 1) {
   genMap(s);
   for (let x = C - 3; x <= C + 2; x++) { put(s, 'wall', x, C - 5); put(s, 'wall', x, C + 5); }
   put(s, 'gun', C + 2, C - 3);
-  for (let i = 0; i < np; i++) s.ps.push({ id: i, x: GX + (i - (np - 1) / 2) * 12, y: GY + 16, gx: null, gy: null, hp: PLAYER.hp, max: PLAYER.hp, cd: 0, dir: 1, st: 'foot', t: 0, want: null, moving: false, w: 'pistol', rage: 0, fury: 0, rt: 0, rv: 0, tcd: 0, ping: 0 });
+  for (let i = 0; i < np; i++) s.ps.push({ id: i, x: GX + (i - (np - 1) / 2) * 12, y: GY + 16, gx: null, gy: null, hp: PLAYER.hp, max: PLAYER.hp, cd: 0, dir: 1, st: 'foot', t: 0, want: null, bag: [], goin: null, pp: -1, moving: false, w: 'pistol', rage: 0, fury: 0, rt: 0, rv: 0, tcd: 0, ping: 0 });
   restock(s, 0);
   s.next = forecast(s, 1);
   return s;
@@ -58,6 +101,7 @@ function genMap(s) {
     const p = { type, tx, ty, x: tx * T + 8, y: ty * T + 8, crates: [], surv: 0, part: 0, zin: [], seen: new Uint8Array(IW * IH) };
     makeRoom(p, (s.seed ^ Math.imul(i + 1, 0x9e3779b1)) | 0);
     s.pois.push(p);
+    for (let y = ty - 1; y <= ty; y++) for (let x = tx - 1; x <= tx + 1; x++) s.sol[x + y * N] = 1;      // its walls; the door is just below
   });
   const idx = s.pois.map((p, i) => i);                   // three of the places hold a part of the radio
   for (let k = 0; k < RADIO.parts; k++) s.pois[idx.splice(Math.floor(rnd(s) * idx.length), 1)[0]].part = 1;
@@ -155,8 +199,9 @@ function credit(s, by, boss) {
 // what they can see. Meanwhile the world outside carries on.
 function inside(s) {
   const I = s.in; if (!I) return;
-  const p = s.pois[I.poi], me = I.me, c = s.car, out = (k, extra) => { s.in = null; const a = s.ps[I.by]; if (a && a.st === 'in') { a.st = c && c.state !== 'wreck' ? 'car' : 'foot'; if (a.st === 'foot') { a.gx = null; if (c) { a.x = c.x; a.y = c.y; } } } if (k === 'ko' && I.bag.includes('part')) dropPart(s, I.poi); s.ev.push({ k, in: true, by: I.by, poi: I.poi, ...extra }); };
-  if (!c || c.state !== 'out' || c.at !== I.poi) return out('ko', { why: 'truck' });
+  const p = s.pois[I.poi], me = I.me, c = s.car, out = (k, extra) => { s.in = null; const a = s.ps[I.by]; if (a && a.st === 'in' && I.foot) { a.st = 'foot'; a.x = p.x; a.y = p.y + 18; a.gx = null; } else if (a && a.st === 'in') { a.st = c && c.state !== 'wreck' ? 'car' : 'foot'; if (a.st === 'foot') { a.gx = null; if (c) { a.x = c.x; a.y = c.y; } } } if (k === 'ko' && I.bag.includes('part')) dropPart(s, I.poi); s.ev.push({ k, in: true, by: I.by, poi: I.poi, ...extra }); };
+  if (!I.foot && (!c || c.state !== 'out' || c.at !== I.poi)) return out('ko', { why: 'truck' });
+  if (!I.foot) I.cap = c.cap - c.cargo.length;
   const mt = itile(me.x, me.y);
   for (let i = 0; i < IW * IH; i++) if (!p.seen[i] && hyp(i % IW - mt % IW, (i / IW | 0) - (mt / IW | 0)) < 4.6 && los(p, mt, i)) p.seen[i] = 1;
   me.cd -= DT;
@@ -165,13 +210,14 @@ function inside(s) {
     if (l <= mv) { me.x = tx; me.y = ty; me.path.shift(); } else { me.x += dx / l * mv; me.y += dy / l * mv; if (Math.abs(dx) > 1) me.dir = dx > 0 ? 1 : -1; }
   } else if (me.goal) {
     const g = me.goal;
+    if (g.exit && I.foot) { const a = s.ps[I.by]; if (a) { a.bag.push(...I.bag); if (I.bag.includes('part')) a.pp = I.poi; } return out('out', { n: I.bag.length, foot: true }); }
     if (g.exit) { c.cargo.push(...I.bag); c.at = -1; if (!c.wp.length) c.wp.push({ x: GX, y: GY, poi: -1, home: true }); return out('out', { n: I.bag.length }); }
     me.search += DT;
     if (me.search >= .7) {
       me.goal = null; me.search = 0;
       const cr = g.surv ? null : p.crates.indexOf(g.crate), k = g.surv ? (p.surv > 0 ? 'surv' : '') : cr >= 0 ? g.crate.k : '';
       const now = k === 'w' || k === 'thr', wt = k === 'part' ? RADIO.weight : 1;      // weapons and things to throw are taken in hand, not in the bag
-      if (k && !now && I.bag.length + wt > c.cap - c.cargo.length) s.ev.push({ k: 'full', in: true, part: k === 'part' });
+      if (k && !now && I.bag.length + wt > I.cap) s.ev.push({ k: 'full', in: true, part: k === 'part' });
       else if (k) {
         let kind = k, name = '';
         if (g.surv) p.surv--; else p.crates.splice(cr, 1);
@@ -508,7 +554,7 @@ function truck(s) {
   }
   if (c.at >= 0) {                       // parked at a place until whoever went in comes out, or it is sent on
     const p = s.pois[c.at];
-    if (s.in || (c.idle && !c.wp.length) || (!c.wp.length && c.cargo.length < c.cap && (p.surv || p.crates.length))) { guard(s, c); return; }
+    if ((s.in && !s.in.foot) || (c.idle && !c.wp.length) || (!c.wp.length && c.cargo.length < c.cap && (p.surv || p.crates.length))) { guard(s, c); return; }
     c.at = -1;
   }
   if (!c.wp.length && (c.idle || c.by >= 0)) { guard(s, c); return; }      // it stays where its driver stopped or left it
@@ -530,9 +576,7 @@ function truck(s) {
   } else {
     c.wp.shift();
     if (w.home) {
-      const got = {};
-      for (const k of c.cargo) { if (k === '+') continue; if (k === 'part') { s.parts++; got.part = (got.part || 0) + 1; for (const p of s.pois) if (p.part === 2) p.part = 3; } else if (k === 'surv') { s.surv++; got.surv = (got.surv || 0) + 1; } else { s.res[k] += CRATE[k]; got[k] = (got[k] || 0) + CRATE[k]; } }
-      if (c.cargo.length) s.ev.push({ k: 'unload', got });
+      const dr = s.ps[c.by]; unload(s, dr ? c.cargo.concat(dr.bag.splice(0)) : c.cargo);
       c.cargo = []; c.state = 'home'; c.a = 0; c.x = GX; c.y = GY; alight(s, c);
     } else if (w.poi >= 0) { c.at = w.poi; s.ev.push({ k: 'parked', poi: w.poi }); }
   }
@@ -550,7 +594,8 @@ function alight(s, c, hurtBy = 0) {
 function board(s, a) {
   const c = s.car;
   if (!c || c.state === 'wreck' || (c.by >= 0 && c.by !== a.id)) { a.want = null; return false; }
-  c.by = a.id; a.st = 'car'; a.gx = null; a.moving = false;
+  c.by = a.id; a.st = 'car'; a.gx = null; a.moving = false; a.goin = null;
+  if (a.bag.length && c.cargo.length + a.bag.length <= c.cap) c.cargo.push(...a.bag.splice(0));      // what they carry goes in the back
   const w = a.want; a.want = null;
   if (w && w.k !== 'board') act(s, w, a.id);
   return true;
@@ -611,6 +656,12 @@ function fields(s) {
   }
   s.fld = s.fld.filter(o => o.t > 0);
 }
+// Whoever goes down, or leaves, loses what they were carrying; a radio part goes back to where it was found.
+function spill(s, a) {
+  if (!a.bag.length) return;
+  if (a.bag.includes('part') && s.pois[a.pp]) dropPart(s, a.pp);
+  s.ev.push({ k: 'spill', by: a.id, n: a.bag.filter(k => k !== '+').length }); a.bag = [];
+}
 function players(s) {
   const c = s.car, g = s.grid;
   if (c && c.state === 'wreck' && c.by >= 0) alight(s, c, 30);
@@ -621,14 +672,14 @@ function players(s) {
     if (a.fury > 0) a.fury -= DT; else if ((a.rt -= DT) <= 0) a.rage = Math.max(0, a.rage - RAGE.fade * DT);
     if (a.st === 'down') {                               // down: crawl, throw, call out targets, and hope a friend comes by
       a.t -= DT; a.moving = false;
-      if (push) { a.x = clamp(a.x + a.jx / push * PLAYER.crawl * DT, 6, W - 6); a.y = clamp(a.y + a.jy / push * PLAYER.crawl * DT, 6, W - 6); a.moving = true; if (Math.abs(a.jx) > .2) a.dir = a.jx > 0 ? 1 : -1; }
+      if (push) { shove(s, a, a.jx / push * PLAYER.crawl * DT, a.jy / push * PLAYER.crawl * DT); a.moving = true; if (Math.abs(a.jx) > .2) a.dir = a.jx > 0 ? 1 : -1; }
       const f = s.ps.find(o => o !== a && !o.gone && o.st === 'foot' && hyp(o.x - a.x, o.y - a.y) < 18);
       a.rv = f ? a.rv + DT : 0;
       if (a.rv >= PLAYER.revive) { a.st = 'foot'; a.hp = a.max * .5; a.rv = 0; a.gx = null; s.ev.push({ k: 'pup', by: a.id, x: a.x, y: a.y, friend: f.id }); }
       else if (a.t <= 0) { a.st = 'foot'; a.hp = a.max; a.rv = 0; a.x = GX + (a.id - (s.np - 1) / 2) * 12; a.y = GY + 16; s.ev.push({ k: 'pup', by: a.id, x: a.x, y: a.y }); }
       continue;
     }
-    if (a.st === 'car' && c && c.by === a.id && c.state !== 'wreck' && !s.in) {
+    if (a.st === 'car' && c && c.by === a.id && c.state !== 'wreck' && !(s.in && !s.in.foot)) {
       if (push) { c.wp = [{ x: clamp(c.x + a.jx / push * 40, 6, W - 6), y: clamp(c.y + a.jy / push * 40, 6, W - 6), poi: -1, home: false, stick: true }]; c.at = -1; c.idle = false; a.stick = true; }
       else if (a.stick) {                                  // let go of the stick: stop, and park if this is a place to park
         a.stick = false; c.wp = c.wp.filter(w => !w.stick);
@@ -636,21 +687,33 @@ function players(s) {
         if (i >= 0) { c.at = i; s.ev.push({ k: 'parked', poi: i }); } else if (c.state === 'out' && hyp(c.x - GX, c.y - GY) < 30) c.wp.push({ x: GX, y: GY, poi: -1, home: true });
       }
     }
-    if (a.st !== 'foot') { if (c) { a.x = c.x; a.y = c.y; } continue; }
-    if (push) { a.gx = clamp(a.x + a.jx / push * 24, 6, W - 6); a.gy = clamp(a.y + a.jy / push * 24, 6, W - 6); a.want = null; a.stick = true; }
+    if (a.st !== 'foot') { if (c && !(a.st === 'in' && s.in && s.in.foot)) { a.x = c.x; a.y = c.y; } continue; }
+    if (push) { a.gx = clamp(a.x + a.jx / push * 24, 6, W - 6); a.gy = clamp(a.y + a.jy / push * 24, 6, W - 6); a.want = null; a.goin = null; a.stick = true; }
     else if (a.stick) { a.stick = false; a.gx = null; }
+    if (a.goin != null) {                                // on the way to a place, to go in on foot
+      const p = s.pois[a.goin]; a.gx = p.x; a.gy = p.y + 18;
+      if (hyp(a.x - p.x, a.y - p.y - 18) < 12) { const i = a.goin, e = act(s, { k: 'enter', poi: i }, a.id); a.goin = null; a.gx = null; if (e) s.ev.push({ k: 'cant', by: a.id, why: e }); if (a.st !== 'foot') continue; }
+    }
     if (a.want && c) { a.gx = c.x; a.gy = c.y; if (hyp(c.x - a.x, c.y - a.y) < PLAYER.reach) { board(s, a); if (a.st !== 'foot') continue; } }
     else if (a.want) a.want = null;
     a.moving = false;
     if (a.gx != null) {
-      const dx = a.gx - a.x, dy = a.gy - a.y, l = hyp(dx, dy);
-      if (l < 1.5) a.gx = null;
+      if (a.stick) a.path = [];
+      else if (!a.path || hyp(a.gx - a.px, a.gy - a.py) > 6 || s.t - a.pt > 1) route(s, a);
+      const mid = i => [(i % N) * T + 8, (i / N | 0) * T + 8];
+      while (a.path.length && clearWay(s, a.x, a.y, ...(a.path.length > 1 ? mid(a.path[1]) : [a.gx, a.gy]))) a.path.shift();
+      const [tx, ty] = a.path.length ? mid(a.path[0]) : [a.gx, a.gy], dx = tx - a.x, dy = ty - a.y, l = hyp(dx, dy);
+      if (l < 1.5) { if (a.path.length) a.path.shift(); else a.gx = null; }
       else {
-        const b = g[clamp(a.x / T | 0, 0, N - 1) + clamp(a.y / T | 0, 0, N - 1) * N];        // climbing over what has been built is slow
-        const mv = Math.min(l, PLAYER.spd * (a.fury > 0 ? RAGE.spd : 1) * (a.stick ? Math.max(.35, push) : 1) * (blocks(b) ? .45 : b && b.type === 'wire' ? .6 : 1) * DT);
-        a.x += dx / l * mv; a.y += dy / l * mv; a.moving = true; if (Math.abs(dx) > 1) a.dir = dx > 0 ? 1 : -1;
+        const b = g[clamp(a.x / T | 0, 0, N - 1) + clamp(a.y / T | 0, 0, N - 1) * N], load = a.bag.includes('part') ? .7 : 1 - .05 * a.bag.length;      // a full bag is heavy, a radio part more so
+        const mv = Math.min(l, PLAYER.spd * (a.fury > 0 ? RAGE.spd : 1) * (a.stick ? Math.max(.35, push) : 1) * (b && b.type === 'wire' ? .6 : 1) * load * DT);
+        const went = shove(s, a, dx / l * mv, dy / l * mv);
+        a.moving = went > mv * .2; if (Math.abs(dx) > 1) a.dir = dx > 0 ? 1 : -1;
+        if (!a.stick && went < mv * .05) a.gx = null;     // nothing but wall this way
       }
     }
+    if (a.gx == null) a.path = null;
+    if (a.bag.length && hyp(a.x - HQX, a.y - HQY) < 52) unload(s, a.bag.splice(0));      // home with the bag
     a.cd -= DT;
     if (a.cd <= 0) {
       const w = WEAPON[a.w] || WEAPON.pistol, vis = w.melee ? 1 : visMul(s), cd = 1 / (w.rate * fireMul(s) * (a.fury > 0 ? RAGE.rate : 1));
@@ -671,7 +734,7 @@ function players(s) {
     }
     if (!a.moving) for (const b of s.blds) if (b.hp < b.max && b.type !== 'wire' && b.type !== 'mine' && hyp(b.x - a.x, b.y - a.y) < 22) { b.hp = Math.min(b.max, b.hp + PLAYER.fix * repairMul(s) * DT); a.fix = s.t; break; }
     if (a.hp > 0 && hyp(a.x - HQX, a.y - HQY) < 44) a.hp = Math.min(a.max, a.hp + 5 * DT);
-    if (a.hp <= 0) { a.st = 'down'; a.t = s.np > 1 ? PLAYER.downMp : PLAYER.down; a.rv = 0; a.rage = 0; a.fury = 0; a.gx = null; a.want = null; s.ev.push({ k: 'pdown', by: a.id, x: a.x, y: a.y }); }
+    if (a.hp <= 0) { a.st = 'down'; a.t = s.np > 1 ? PLAYER.downMp : PLAYER.down; a.rv = 0; a.rage = 0; a.fury = 0; a.gx = null; a.want = null; a.goin = null; spill(s, a); s.ev.push({ k: 'pdown', by: a.id, x: a.x, y: a.y }); }
   }
 }
 
@@ -741,7 +804,7 @@ export function act(s, c, who = 0) {
     case 'move': {
       if (!a || !(isFinite(c.x) && isFinite(c.y))) return 'WHERE?';
       if (a.st === 'down') return 'YOU ARE DOWN'; if (a.st !== 'foot') return 'GET OUT OF THE TRUCK FIRST';
-      a.gx = clamp(c.x, 6, W - 6); a.gy = clamp(c.y, 6, W - 6); a.want = null; return '';
+      a.gx = clamp(c.x, 6, W - 6); a.gy = clamp(c.y, 6, W - 6); a.want = null; a.goin = null; return '';
     }
     case 'board': case 'exit': {
       if (!a || !car) return 'NO TRUCK'; if (a.st === 'down') return 'YOU ARE DOWN';
@@ -827,7 +890,7 @@ export function act(s, c, who = 0) {
       s.ev.push({ k: 'up', x: GX, y: GY }); return '';
     }
     case 'go': case 'home': {
-      if (!car) return 'BUY A TRUCK FIRST'; if (car.state === 'wreck') return 'THE TRUCK IS BEING TOWED HOME'; if (s.in) return 'SOMEBODY IS STILL INSIDE';
+      if (!car) return 'BUY A TRUCK FIRST'; if (car.state === 'wreck') return 'THE TRUCK IS BEING TOWED HOME'; if (s.in && !s.in.foot) return 'SOMEBODY IS STILL INSIDE';
       if (a && a.st === 'down') return 'YOU ARE DOWN';
       if (car.by >= 0 && car.by !== who) return 'SOMEBODY ELSE IS DRIVING';
       if (a && a.st === 'foot') {                        // walk to the truck first, then do it
@@ -843,13 +906,23 @@ export function act(s, c, who = 0) {
       return '';
     }
     case 'enter': {
+      if (a && a.st === 'down') return 'YOU ARE DOWN';
+      if (a && a.st === 'foot') {                        // no truck needed: walk up to the door and go in with a bag
+        const p = s.pois[c.poi]; if (!p) return 'WHERE?';
+        if (a.bag.length >= PLAYER.bag) return 'YOUR BAG IS FULL. CARRY IT HOME FIRST';
+        if (hyp(a.x - p.x, a.y - p.y - 18) > 14) { a.goin = c.poi; a.want = null; a.gx = p.x; a.gy = p.y + 18; return ''; }
+        if (s.in) return s.in.by === who ? '' : 'SOMEBODY IS ALREADY INSIDE';
+        for (const z of p.zin) { z.awake = false; z.path = []; }
+        s.in = { by: who, poi: c.poi, foot: true, cap: PLAYER.bag - a.bag.length, bag: [], me: { x: (DOOR % IW) * T + 8, y: (IH - 1) * T + 8, hp: 70, max: 70, path: [DOOR - IW], goal: null, search: 0, cd: .5, dir: 1 } };
+        a.st = 'in'; a.gx = null; a.goin = null; a.moving = false; s.ev.push({ k: 'enter', in: true, by: who, poi: c.poi }); return '';
+      }
       if (!car || car.state !== 'out' || car.at < 0 || car.at !== c.poi) return 'THE TRUCK IS NOT THERE';
       if (s.in) return s.in.by === who ? '' : 'SOMEBODY IS ALREADY INSIDE';
       if (car.by !== who) return car.by >= 0 ? 'ONLY THE DRIVER CAN GO IN' : 'GET IN THE TRUCK FIRST';
       const p = s.pois[car.at];
       if (car.cargo.length >= car.cap) return 'THE TRUCK IS FULL';
       for (const z of p.zin) { z.awake = false; z.path = []; }
-      s.in = { by: who, poi: car.at, bag: [], me: { x: (DOOR % IW) * T + 8, y: (IH - 1) * T + 8, hp: 70, max: 70, path: [DOOR - IW], goal: null, search: 0, cd: .5, dir: 1 } };
+      s.in = { by: who, poi: car.at, cap: car.cap - car.cargo.length, bag: [], me: { x: (DOOR % IW) * T + 8, y: (IH - 1) * T + 8, hp: 70, max: 70, path: [DOOR - IW], goal: null, search: 0, cd: .5, dir: 1 } };
       if (a) a.st = 'in'; s.ev.push({ k: 'enter', in: true, by: who, poi: car.at }); return '';
     }
     case 'walk': return s.in && s.in.by === who ? walk(s, c.x | 0, c.y | 0) : 'NOT INSIDE';
@@ -857,7 +930,7 @@ export function act(s, c, who = 0) {
     case 'bail':                                       // the player inside has left the game: nobody is in there any more
       if (s.in && s.in.by === who) { const i = s.in.poi, had = s.in.bag.includes('part'); s.ev.push({ k: 'ko', in: true, by: who, poi: i, why: 'left', n: s.in.bag.length }); s.in = null; if (had) dropPart(s, i); }
       if (car && car.by === who) { car.by = -1; car.idle = false; if (car.state === 'out' && !car.wp.length) car.wp.push({ x: GX, y: GY, poi: -1, home: true }); }
-      if (a) { a.gone = true; a.st = 'down'; a.t = 1e9; }
+      if (a) { spill(s, a); a.gone = true; a.st = 'down'; a.t = 1e9; }
       return '';
   }
   return 'WHAT?';

@@ -133,6 +133,12 @@ export function bld(g, b, time) {
     else if (b.lv === 1) { g.fillStyle = 'rgba(36,31,46,.55)'; for (const [a, c] of [[3, 2.6], [13, 2.6], [3, 8.4], [13, 8.4]]) { disc(g, x + a, y + c, .7); g.fill(); } }
     else { line(g, x + 4, y + 3, x + 7, y + 6); line(g, x + 10, y + 12, x + 12, y + 14); }
     g.fillStyle = 'rgba(255,255,255,.28)'; g.fillRect(x + 2, y + 1.6, 4, 1.2);
+  } else if (t === 'gate') {                             // two posts and a low door between them
+    const [top, front] = WALLC[b.lv];
+    g.fillStyle = 'rgba(36,31,46,.28)'; g.fillRect(x + 3.6, y + 9.4, 8.8, 4.4);
+    g.fillStyle = b.lv ? '#73eff7' : '#a7f070'; rr(g, x + 3.8, y + 4.6, 8.4, 5.4, 1); g.fill(); g.stroke();
+    g.strokeStyle = 'rgba(36,31,46,.45)'; g.lineWidth = .7; line(g, x + 8, y + 5, x + 8, y + 9.6);
+    pen(g); block(g, x + .4, y + .4, 4, 10.2, 5.4, top, front, 1.3); block(g, x + 11.6, y + .4, 4, 10.2, 5.4, top, front, 1.3);
   } else if (t === 'wire') {
     g.fillStyle = '#6e4428'; for (const px of [2, 8, 14]) { rr(g, x + px - 1, y + 2, 2, 12, .6); g.fill(); g.stroke(); }
     g.strokeStyle = b.lv ? '#f4f4f4' : '#94b0c2'; g.lineWidth = .8;
