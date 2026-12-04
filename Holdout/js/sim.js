@@ -27,6 +27,7 @@ function shove(s, a, dx, dy) {
   else if (!hit(s, a.x, ny)) a.y = ny;
   return hyp(a.x - x0, a.y - y0);
 }
+const ROUTE = new WeakMap(), mid = i => [(i % N) * T + 8, (i / N | 0) * T + 8];      // the way the truck is taking, kept out of what is sent to the other phones
 const D8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
 // The way round: tile by tile to where a person was sent, or as near to it as they can get.
 function route(s, a) {
@@ -582,12 +583,24 @@ function truck(s) {
   }
   if (!c.wp.length && (c.idle || c.by >= 0)) { guard(s, c); return; }      // it stays where its driver stopped or left it
   if (!c.wp.length) c.wp.push({ x: GX, y: GY, poi: -1, home: true });
-  const w = c.wp[0], dx = w.x - c.x, dy = w.y - c.y, l = hyp(dx, dy);
+  const w = c.wp[0];
+  let tx = w.x, ty = w.y, free = false;                  // walls stop the truck as they stop people; left to itself it finds the way round
+  if (!w.stick) {
+    let r = ROUTE.get(c);
+    if (!r || r.w !== w || s.t - r.t > 1) { const o = { x: c.x, y: c.y, gx: w.x, gy: w.y }; route(s, o); r = { w, t: s.t, path: o.path, ok: o.gx === w.x && o.gy === w.y }; ROUTE.set(c, r); }
+    free = !r.ok;                                        // walled out altogether: it is let through rather than left stranded
+    if (!free) {
+      const P = r.path;
+      while (P.length && clearWay(s, c.x, c.y, ...(P.length > 1 ? mid(P[1]) : [w.x, w.y]))) P.shift();
+      if (P.length) { [tx, ty] = mid(P[0]); if (hyp(tx - c.x, ty - c.y) < 2) { P.shift(); return; } }
+    }
+  }
+  const dx = tx - c.x, dy = ty - c.y, l = hyp(dx, dy) || 1, far = hyp(w.x - c.x, w.y - c.y) > 2;
   const tile = s.map[clamp(c.x / T | 0, 0, N - 1) + clamp(c.y / T | 0, 0, N - 1) * N];
   const sp = (w.stick ? w.gas : 1) * CAR.spd * (tile === 2 ? 1.25 : tile === 3 ? .6 : 1) * (dark(s) ? .7 : 1) * (s.wx === 'rain' || s.wx === 'storm' ? .88 : 1) * (c.fuel <= 0 ? .3 : 1) * (c.slow > 0 ? .45 : 1);
-  if (l > 2) {
+  if (far) {
     const mv = Math.min(l, sp * DT);
-    c.x += dx / l * mv; c.y += dy / l * mv; c.a = w.rev ? Math.atan2(-dy, -dx) : Math.atan2(dy, dx); c.fuel = Math.max(0, c.fuel - mv * CAR.burn); loud(s, mv * NOISE.truck);
+    if (free) { c.x += dx / l * mv; c.y += dy / l * mv; } else shove(s, c, dx / l * mv, dy / l * mv); c.a = w.rev ? Math.atan2(-dy, -dx) : Math.atan2(dy, dx); c.fuel = Math.max(0, c.fuel - mv * CAR.burn); loud(s, mv * NOISE.truck);
     for (const z of s.zs) {
       const d = ZOM[z.type];
       if (z.hp <= 0 || z.hitcd > 0 || hyp(z.x - c.x, z.y - c.y) > d.r + 8) continue;
