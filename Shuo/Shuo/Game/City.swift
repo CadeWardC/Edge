@@ -17,7 +17,7 @@ struct Beat: Codable, Hashable {
 }
 
 /// An errand: a short scene with one person, played by listening and speaking.
-struct Scene: Codable, Hashable, Identifiable {
+struct Errand: Codable, Hashable, Identifiable {
     let id: String
     let title: String
     let place: String
@@ -51,14 +51,14 @@ struct District: Codable, Hashable, Identifiable {
     /// 元 to open it.
     let cost: Int
     let blurb: String
-    let scenes: [Scene]
+    let scenes: [Errand]
 }
 
 /// The city that ships with the app (Resources/city.json, built by scripts/build-course.py from scripts/city.txt).
 struct CityMap: Codable {
     let districts: [District]
 
-    var scenes: [Scene] { districts.flatMap { $0.scenes } }
+    var scenes: [Errand] { districts.flatMap { $0.scenes } }
 
     static let shared: CityMap = {
         guard let url = Bundle.main.url(forResource: "city", withExtension: "json"),
@@ -191,9 +191,9 @@ final class City: ObservableObject {
 
     // MARK: The day
 
-    func scene(_ id: String) -> Scene? { CityMap.shared.scenes.first { $0.id == id } }
+    func scene(_ id: String) -> Errand? { CityMap.shared.scenes.first { $0.id == id } }
 
-    var todaysErrands: [Scene] { errands.compactMap { scene($0) } }
+    var todaysErrands: [Errand] { errands.compactMap { scene($0) } }
 
     /// Draws the day's errands when a new day has begun.
     func beginDayIfNeeded() {
@@ -220,7 +220,7 @@ final class City: ObservableObject {
         save()
     }
 
-    private var playable: [Scene] {
+    private var playable: [Errand] {
         CityMap.shared.districts.filter { opened.contains($0.id) }.flatMap { $0.scenes }
     }
 
@@ -256,7 +256,7 @@ final class City: ObservableObject {
     }
 
     /// Records an errand that was seen through to the end.
-    func finish(_ scene: Scene, stars earnedStars: Int, coins earned: Int) {
+    func finish(_ scene: Errand, stars earnedStars: Int, coins earned: Int) {
         stars[scene.id] = max(stars[scene.id] ?? 0, earnedStars)
         coins += earned
         if errands.contains(scene.id) { doneToday.insert(scene.id) }
@@ -312,5 +312,18 @@ final class City: ObservableObject {
         case ..<60: return "Local"
         default: return "One of us"
         }
+    }
+
+    /// TEMPORARY, for screenshots: a city some way in.
+    func seedForScreenshots() {
+        coins = 46
+        let all = CityMap.shared.districts
+        for d in all.prefix(2) { opened.insert(d.id) }
+        for (i, s) in (all.first?.scenes ?? []).enumerated() { stars[s.id] = 3 - i % 2 }
+        if all.count > 1, let s = all[1].scenes.first { stars[s.id] = 2 }
+        daysPlayed = 4
+        day = Study.dayKey()
+        errands = ["shopping", "numbers", "hello"]
+        doneToday = ["numbers"]
     }
 }

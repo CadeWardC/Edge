@@ -86,7 +86,7 @@ enum Haptic {
 
 /// The place and the person, drawn large, with how much patience they have left.
 struct SceneBanner: View {
-    let scene: Scene
+    let scene: Errand
     let patience: Int
     var talking = false
 
@@ -128,7 +128,7 @@ struct SceneBanner: View {
 struct ErrandView: View {
     static let fullPatience = 3
 
-    let scene: Scene
+    let scene: Errand
     @EnvironmentObject private var study: Study
     @EnvironmentObject private var coach: Coach
     @EnvironmentObject private var city: City
@@ -203,6 +203,19 @@ struct ErrandView: View {
         }
         .onAppear {
             if stage == .brief { newPhrases = scene.taught.filter { !study.has($0.zh) } }
+            // TEMPORARY, for screenshots
+            switch UserDefaults.standard.string(forKey: "debugStage") {
+            case "teach": stage = .teach
+            case "play": stage = .play
+            case "words":
+                stage = .play; showWords = true; showMeaning = true; showHint = true
+                reaction = Self.lost; lastHeard = "我要两个包子"; patience = 2
+            case "solved": stage = .play; solved = scene.beats[0].accept[0]; lastGain = 4
+            case "act": stage = .play; beatIndex = 1
+            case "over": earned = 11; cleanCount = 2; end()
+            case "fail": failed = true; patience = 0; end()
+            default: break
+            }
         }
         .onDisappear { coach.stop() }
     }
