@@ -4,6 +4,7 @@ export const T = 16, N = 72, C = N / 2, W = N * T;          // tile size in pixe
 export const HQX = C * T, HQY = C * T;                      // the bunker sits on the four centre tiles
 export const GX = HQX, GY = (C + 1) * T + 8;                // where the truck parks
 export const BUILD_R = 9;                                   // how far from the bunker you can build, in tiles
+export const DAY = { secs: 70, dusk: 20 };                 // how long daylight lasts, and how long before dark the sky starts to turn
 
 
 export const RES = ['cash', 'mat', 'food', 'gun', 'med', 'fuel'];

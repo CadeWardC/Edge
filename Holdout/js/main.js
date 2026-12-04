@@ -1,6 +1,6 @@
 // The page: menus, the HUD, touch controls and the game loop. The game itself is in sim.js; this file only
 // turns taps into commands (act) and what happened (s.ev) into pictures, sounds and words.
-import { T, C, HQX, HQY, GX, GY, RES, BUILD, POI, CAR, CARUP, MED_HEAL, ZOM, WEAPON, THROW, THROW_R, RADIO } from './data.js';
+import { T, C, HQX, HQY, GX, GY, RES, BUILD, POI, CAR, CARUP, MED_HEAL, ZOM, WEAPON, THROW, THROW_R, RADIO, DAY } from './data.js';
 import { create, step, act, missing, tileFree, bldAt, repairCost, sellValue, left, upkeep, feastCost, rifles, fireMul, todName, bossOf, mine, waveMul, EDGES, DT } from './sim.js';
 import { snap, apply, ease } from './sync.js';
 import { hostRoom, joinRoom, makeCode } from './net.js';
@@ -43,7 +43,8 @@ function cmd(c, quiet) {
 }
 
 // ---- panels above the bottom bar. Each is built once when opened; `ups` keeps its numbers fresh. ----
-let ups = [];
+let ups = [], tab = 'arms', thrSel = 'molotov', duskFor = -1;
+const TABS = { arms: 'ITEMS', build: 'BUILD', car: 'TRUCK', camp: 'CAMP' };
 const P = $('panel');
 function el(tag, cls, html, parent = P) { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; parent.appendChild(e); return e; }
 function btn(parent, html, fn, fresh) { const b = el('button', '', html, parent); b.onclick = () => { unlock(); sfx('tap'); fn(b); refresh(); }; if (fresh) ups.push(() => fresh(b)); return b; }
@@ -56,7 +57,14 @@ function open(name, keep) {
   if (name !== 'sel') sel = null;
   if (name !== 'car') garage = false;
   hover = null;
-  $('bArm').classList.toggle('on', name === 'arms'); $('bBuild').classList.toggle('on', name === 'build'); $('bCar').classList.toggle('on', name === 'car'); $('bCamp').classList.toggle('on', name === 'camp');
+  if (TABS[name]) {                                      // the pack: one sheet, four tabs, and what the camp has in store
+    tab = name;
+    const tb = el('div', 'tabs');
+    for (const k in TABS) btn(tb, TABS[k], () => open(k)).classList.toggle('on', k === name);
+    btn(tb, 'MAP', () => { open(''); mapView(); });
+    const r = el('div', 'res'), sp = {}; for (const k of [...RES, 'surv']) sp[k] = el('span', '', '', r);
+    ups.push(() => { for (const k of RES) { const v = Math.floor(s.res[k]); set(sp[k], ic(k) + v); sp[k].classList.toggle('low', k === 'food' && v < upkeep(s)); } set(sp.surv, ic('surv') + s.surv); });
+  }
   if (name === 'build') {
     const t = head('BUILD: TAP THE GROUND INSIDE THE RING'), g = el('div', 'grid');
     for (const type in BUILD) {
@@ -109,8 +117,10 @@ function open(name, keep) {
       btn(g, '', () => { if (cmd({ k: 'arm', w: k })) sfx('build'); }, x => { const own = s.own[k], mine = a.w === k; x.innerHTML = `${d.name}<em>${d.desc} <b>${snd}</b></em><small>${mine ? 'IN YOUR HANDS' : own ? 'TAKE IT' : costH(d.cost)}</small>`; x.classList.toggle('on', mine); x.classList.toggle('no', !own && !!missing(s, d.cost)); });
     }
     const g2 = el('div', 'grid three'); g2.style.marginTop = '3px';
-    for (const k in THROW) { const d = THROW[k]; btn(g2, '', () => { if (cmd({ k: 'buythr', t: k })) sfx('coin'); }, x => { x.innerHTML = `${ic(k)}${d.name} ×${s.thr[k]}<em>${d.desc}</em><small>${costH(d.cost)}</small>`; x.classList.toggle('no', !!missing(s, d.cost)); }); }
-    el('p', '', 'Whatever the camp owns, anyone can take. <b>Loud weapons draw a bigger wave next round.</b> To throw, drag from a round button on the left to where it should land, or just tap it.');
+    for (const k in THROW) { const d = THROW[k]; btn(g2, '', () => { thrSel = k; }, x => { x.innerHTML = `${ic(k)}${d.name} ×${s.thr[k]}<em>${d.desc}</em><small>${thrSel === k ? 'READY TO THROW' : 'TAKE IN HAND'}</small>`; x.classList.toggle('on', thrSel === k); }); }
+    const g3 = el('div', 'grid three'); g3.style.marginTop = '3px';
+    for (const k in THROW) { const d = THROW[k]; btn(g3, '', () => { if (cmd({ k: 'buythr', t: k })) sfx('coin'); }, x => { x.innerHTML = `BUY ONE<small>${costH(d.cost)}</small>`; x.classList.toggle('no', !!missing(s, d.cost)); }); }
+    el('p', '', 'Whatever the camp owns, anyone can take. <b>Loud weapons draw a bigger wave next round.</b> The one in hand sits by the PACK button: drag from it to where it should land, or just tap it.');
     ups.push(() => set(t, `WEAPONS · ${WEAPON[a.w].name} IN HAND`, 'textContent'));
   } else if (name === 'camp') {
     const t = head(''), g = el('div', 'grid two'), p = el('p');
@@ -118,6 +128,8 @@ function open(name, keep) {
       x.innerHTML = s.radio ? 'THE RADIO IS UP<em>Hold out one last night</em>' : s.endless ? 'NO MORE RESCUES<em>You chose to stay</em>' : s.parts < RADIO.parts ? `RADIO TOWER<em>Bring home ${RADIO.parts} radio parts from the places marked on the map</em><small>${s.parts}/${RADIO.parts} PARTS</small>` : `BUILD THE RADIO<em>Calls the helicopter. One last night follows, from every side.</em><small>${costH(RADIO.cost)}</small>`;
       x.classList.toggle('no', !!s.radio || s.endless || s.parts < RADIO.parts || !!missing(s, RADIO.cost)); x.classList.toggle('go', !s.radio && !s.endless && s.parts >= RADIO.parts && !missing(s, RADIO.cost));
     });
+    btn(g, '', () => { if (cmd({ k: 'start' })) open(''); }, x => { x.innerHTML = s.phase === 'build' ? 'WAIT FOR NIGHT<em>Skip what is left of the day</em>' : 'IT IS NIGHT<em>Hold on until morning</em>'; x.classList.toggle('no', s.phase !== 'build'); });
+    const fo = el('p', 'fore'); ups.push(() => set(fo, foreText()));
     btn(g, '', () => { if (cmd({ k: 'feast' })) sfx('up'); }, x => { x.innerHTML = s.feast ? 'FEASTING<em>+30% fire rate, repairs x2 this round</em>' : `FEAST<em>+30% fire rate, repairs x2 for a round</em><small>${costH({ food: feastCost(s) })}</small>`; x.classList.toggle('no', s.feast || !!missing(s, { food: feastCost(s) })); });
     btn(g, '', () => { if (cmd({ k: 'med' })) sfx('up'); }, x => { x.innerHTML = `USE A MEDKIT<em>Heals the bunker by ${MED_HEAL}</em><small>${ic('med')}${s.res.med} LEFT</small>`; x.classList.toggle('no', !s.res.med || s.hq.hp >= s.hq.max); });
     ups.push(() => {
@@ -132,38 +144,31 @@ function open(name, keep) {
 
 // ---- the HUD ----
 const KIND = { wave: 'WAVE', boss: 'BOSS', scav: 'SCAVENGE', final: 'THE LAST NIGHT' }, WHY = { breach: ' · THEY REMEMBER THE WAY IN', scav: ' · IT FOLLOWED THE TRUCK', '': '' }, WX = { clear: '', rain: ' · RAIN', fog: ' · FOG', storm: ' · STORM' };
-{ const r = $('res'); for (const k of [...RES, 'surv']) { const e = el('span', '', '', r); e.id = 'r_' + k; } }
+const mmss = n => `${Math.floor(n / 60)}:${String(Math.floor(n % 60)).padStart(2, '0')}`;
+function foreText() {
+  const nm = Math.round((waveMul(s) - 1) * 100), noise = `NOISE: ${nm > 0 ? '<s>+' + nm + '% MORE OF THEM</s>' : nm < 0 ? '<u>' + -nm + '% FEWER OF THEM</u>' : 'AS EXPECTED'}`;
+  const buff = (s.feast ? '<u>FEAST</u> ' : '') + (s.fed > 0 ? '<u>WELL FED +15% FIRE</u>' : s.fed < 0 ? '<s>STARVING -25% FIRE</s>' : '');
+  const radio = s.endless ? '' : s.radio ? '<u>THE RADIO IS UP</u>' : s.parts >= RADIO.parts ? '<u>RADIO READY TO BUILD</u>' : `RADIO PARTS ${s.parts}/${RADIO.parts}`;
+  if (s.phase !== 'build') return [s.kind === 'final' ? `<em>HOLD ON.</em> THE HELICOPTER IS ${Math.ceil(s.timer)} SECONDS OUT` : `THEY COME FROM <s>${s.edges.map(e => EDGES[e][0]).join(' + ')}</s>`, radio, buff].filter(Boolean).join(' · ');
+  const f = s.next;
+  return [`TONIGHT: <em>${f.kind === 'boss' ? ZOM[bossOf(f.round)].boss : KIND[f.kind]}</em>${WX[f.wx]} · FROM <s>${f.kind === 'final' ? 'EVERY SIDE' : f.edges.map(e => EDGES[e][0]).join(' + ')}${WHY[f.why || '']}</s>`, noise, radio, buff].filter(Boolean).join(' · ');
+}
 function hud() {
-  set($('hRound'), s.round ? `ROUND ${s.round}` : 'GET READY', 'textContent');
-  set($('hInfo'), s.phase === 'build' ? 'BUILD' : todName(s.night) + WX[s.wx], 'textContent');
-  $('hpBar').firstElementChild.style.width = Math.max(0, s.hq.hp / s.hq.max * 100).toFixed(0) + '%';
-  set($('hpTxt'), `BUNKER ${Math.ceil(s.hq.hp)}/${s.hq.max}`, 'textContent');
-  for (const k of RES) { const e = $('r_' + k), v = Math.floor(s.res[k]); set(e, ic(k) + v); e.classList.toggle('low', k === 'food' && v < upkeep(s)); }
-  set($('r_surv'), ic('surv') + s.surv);
-  const nm = Math.round((waveMul(s) - 1) * 100);
-  $('noise').firstElementChild.style.width = s.noise.toFixed(0) + '%';
-  set($('noiseTxt'), s.kind === 'final' && s.phase === 'wave' ? 'EVERYTHING HEARS THE RADIO' : `NOISE · NEXT WAVE ${nm > 0 ? '+' : nm < 0 ? '−' : ''}${Math.abs(nm)}%`, 'textContent');
-  $('noise').classList.toggle('hot', nm > 12);
+  const a = s.ps[me], I = mine(s), day = $('chipDay'), hp = $('chipHp');
+  if (s.phase === 'build') {
+    const f = Math.max(0, Math.min(1, 1 - s.timer / DAY.secs)), mins = Math.floor((6 + f * 14) * 60 / 10) * 10;      // six in the morning to eight at night
+    set(day, `DAY ${s.round + 1} · ${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, '0')}`, 'textContent');
+    if (s.timer < DAY.dusk && duskFor !== s.round && !demo) { duskFor = s.round; const n = s.next; banner('NIGHT IS COMING', n.kind === 'final' ? 'From every side' : `${n.kind === 'boss' ? ZOM[bossOf(n.round)].boss + ' · ' : ''}From the ${n.edges.map(e => EDGES[e][0]).join(' and ')}`, n.kind === 'boss' || n.kind === 'final', 3.2); }
+  } else set(day, s.kind === 'final' ? `RESCUE IN ${mmss(s.timer)}` : s.kind === 'scav' ? `QUIET NIGHT ${s.round} · ${mmss(s.timer)}` : `NIGHT ${s.round} · ${left(s)} LEFT`, 'textContent');
+  day.className = 'chip' + (s.phase !== 'build' ? ' night' : s.timer < DAY.dusk ? ' dusk' : '');
+  const h = I ? I.me.hp : a ? a.hp : 0, mx = I ? I.me.max : a ? a.max : 1;
+  set(hp, a && a.st === 'down' && !I ? 'DOWN' : `${ic('med')}${Math.max(0, Math.ceil(h))}`); hp.className = 'chip' + (h < mx * .35 ? ' low' : '');
   const boss = s.zs.find(z => ZOM[z.type].boss), bb = $('bossBar');
   bb.hidden = !boss;
   if (boss) { bb.firstElementChild.style.width = Math.max(0, boss.hp / boss.max * 100).toFixed(0) + '%'; set($('bossTxt'), ZOM[boss.type].boss, 'textContent'); }
-  const fm = fireMul(s), buff = (s.feast ? '<u>FEAST</u> ' : '') + (s.fed > 0 ? '<u>WELL FED +15% FIRE</u>' : s.fed < 0 ? '<s>STARVING -25% FIRE</s>' : fm !== 1 ? '' : '');
-  let fore = buff;
-  if (s.phase === 'build') {
-    const f = s.next;
-    const radio = s.endless ? '' : s.radio ? '<u>THE RADIO IS UP</u>' : s.parts >= RADIO.parts ? '<u>RADIO READY: BUILD IT UNDER CAMP</u>' : `RADIO PARTS ${s.parts}/${RADIO.parts}`;
-    fore = `NEXT: <em>${f.kind === 'boss' ? ZOM[bossOf(f.round)].boss : KIND[f.kind]}</em> · ${todName(f.night)}${WX[f.wx]} · FROM <s>${f.kind === 'final' ? 'EVERY SIDE' : f.edges.map(e => EDGES[e][0]).join(' + ')}${WHY[f.why || '']}</s><br>${[radio, buff].filter(Boolean).join(' · ')}`;
-  } else if (s.kind === 'final') fore = `<em>HOLD ON.</em> THE HELICOPTER IS ${Math.ceil(s.timer)} SECONDS OUT${buff ? ' · ' + buff : ''}`;
-  else if (s.t - s.roundT < 9) fore = `FROM <s>${s.edges.map(e => EDGES[e][0]).join(' + ')}</s>${buff ? ' · ' + buff : ''}`;
-  set($('fore'), fore);
-  const go = $('bGo');
-  set(go, s.phase === 'build' ? `START ${Math.ceil(s.timer)}` : s.kind === 'final' ? `RESCUE ${Math.floor(s.timer / 60)}:${String(Math.floor(s.timer % 60)).padStart(2, '0')}` : s.kind === 'scav' ? `SCAVENGE ${Math.floor(s.timer / 60)}:${String(Math.floor(s.timer % 60)).padStart(2, '0')}` : `${left(s)} LEFT`, 'textContent');
-  go.classList.toggle('wait', s.phase !== 'build');
-  const c = s.car;
-  const a = s.ps[me];
-  if (a) { set($('bArm'), `${WEAPON[a.w].name}<small>${a.fury > 0 ? 'RAGE!' : 'CHANGE'}</small>`); $('bArm').classList.toggle('fury', a.fury > 0); }
-  for (const k in THROW) { const b = $('th_' + k); set(b.lastElementChild, String(s.thr[k]), 'textContent'); b.classList.toggle('no', !s.thr[k]); }
-  set($('bCar'), !c ? 'TRUCK' : c.state === 'wreck' ? 'WRECKED' : c.state === 'out' ? `TRUCK ${c.cargo.length}/${c.cap}` : 'TRUCK', 'textContent');
+  const ready = s.thr[thrSel] ? thrSel : Object.keys(THROW).find(k => s.thr[k]);       // one thing in hand to throw, if there is anything
+  for (const k in THROW) { const b = $('th_' + k); set(b.lastElementChild, String(s.thr[k]), 'textContent'); b.hidden = k !== ready; }
+  $('bPack').classList.toggle('fury', !!a && a.fury > 0);
 }
 
 // ---- what the simulation said happened ----
@@ -227,15 +232,15 @@ function events() {
       case 'round':
         if (demo) break;
         if (e.kind === 'final') { sfx('roar'); banner('THE LAST NIGHT', 'They come from every side. Hold until the helicopter lands', true, 4.5); }
-        else if (e.kind === 'boss') { sfx('roar'); banner(`ROUND ${e.round}: BOSS`, e.boss + ' is coming', true, 3.4); }
-        else if (e.kind === 'scav') { sfx('clear'); banner(`ROUND ${e.round}: SCAVENGE`, s.car ? 'Few zombies. Send the truck out!' : 'Few zombies. Buy the truck and go look for supplies!', false, 3.4); }
-        else { sfx('horn'); banner(`ROUND ${e.round}`, e.loud >= 112 ? 'The noise drew more of them' : e.why === 'breach' ? 'They remember the way in' : `${todName(s.night)}${WX[s.wx]}`, e.loud >= 112, 2.2); }
+        else if (e.kind === 'boss') { sfx('roar'); banner(`NIGHT ${e.round}: BOSS`, e.boss + ' is coming', true, 3.4); }
+        else if (e.kind === 'scav') { sfx('clear'); banner(`A QUIET NIGHT`, s.car ? 'Few zombies. Take the truck out!' : 'Few zombies. Buy the truck and go look for supplies!', false, 3.4); }
+        else { sfx('horn'); banner(`NIGHT ${e.round}`, e.loud >= 112 ? 'The noise drew more of them' : e.why === 'breach' ? 'They remember the way in' : `${todName(s.night)}${WX[s.wx]}`, e.loud >= 112, 2.2); }
         break;
       case 'boss': sfx('roar'); break;
       case 'clear':
         if (demo) break;
         sfx('clear');
-        toast(`ROUND ${e.round} CLEAR: +${e.cash} CASH` + (e.left ? ' · A HUNGRY SURVIVOR LEFT' : e.fed < 0 ? ' · THE CAMP IS STARVING' : ''), e.fed < 0);
+        toast(`MORNING. YOU LIVED THROUGH NIGHT ${e.round}: +${e.cash} CASH` + (e.left ? ' · A HUNGRY SURVIVOR LEFT' : e.fed < 0 ? ' · THE CAMP IS STARVING' : ''), e.fed < 0);
         break;
       case 'over': if (!demo) end(false); break;
       case 'won': if (!demo) end(true); break;
@@ -249,7 +254,7 @@ const show = (id, v) => { $(id).hidden = !v; };
 function soundLabel() { for (const id of ['mSound', 'pSound']) $(id).textContent = sound ? 'Sound on' : 'Sound off'; }
 const buzz = ms => { try { if (navigator.vibrate) navigator.vibrate(ms); } catch { } };
 function best() { const b = +store.get('best') || 0, w = +store.get('wins') || 0; $('mBest').innerHTML = w ? `Flown out <b>${w}</b> time${w === 1 ? '' : 's'}. Longest stand: <b>${b}</b> rounds.` : b ? `Longest stand: <b>${b}</b> round${b === 1 ? '' : 's'}. Nobody has been flown out yet.` : 'Find three radio parts, call the helicopter, hold the last night. About 20 minutes.'; }
-function start(seed = (Math.random() * 2 ** 31) | 0, n = 1) {
+function start(seed = (Math.random() * 2 ** 31) | 0, n = 1) { duskFor = -1;
   demo = null; s = create(seed, n); s.me = me; inBy = 0; evOut = []; sent = { x: 0, y: 0, at: 0 }; shot = { x: 0, y: 0, at: 0 }; aim = null; slow = 0;
   $('oAgain').hidden = net === 'guest';
   R.setWorld(s); R.cam.sc = R.cam.def; follow = true;
@@ -295,15 +300,10 @@ function pause() {
   paused = !net; soundLabel(); show('pause', true);
   $('pTitle').textContent = net ? 'The fight goes on' : 'Paused'; $('pQuit').textContent = net ? 'Leave the game' : 'Give up the run';
 }
-click('bPause', pause); click('pResume', () => { show('pause', false); paused = false; }); click('pQuit', menu);
+click('chipDay', pause); click('pResume', () => { show('pause', false); paused = false; }); click('pQuit', menu);
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
-click('bMap', () => { const c = R.cam; c.sc = c.sc > c.min * 1.05 ? c.min : c.def; if (c.sc === c.min) { c.x = HQX; c.y = HQY; follow = false; } else follow = true; });
-click('bMe', () => { follow = true; if (R.cam.sc < R.cam.def * .7) R.cam.sc = R.cam.def; });
-click('bArm', () => open(panel === 'arms' ? '' : 'arms'));
-click('bBuild', () => open(panel === 'build' ? '' : 'build'));
-click('bCar', () => open(panel === 'car' ? '' : 'car'));
-click('bCamp', () => open(panel === 'camp' ? '' : 'camp'));
-click('bGo', () => { if (mine(s)) toast('COME OUT OF THE BUILDING FIRST'); else if (s.phase === 'build') cmd({ k: 'start' }); else toast(s.kind === 'scav' ? 'SCAVENGE WHILE IT IS QUIET' : 'CLEAR THE ROUND FIRST'); });
+function mapView() { const c = R.cam; c.sc = c.sc > c.min * 1.05 ? c.min : c.def; if (c.sc === c.min) { c.x = HQX; c.y = HQY; follow = false; } else follow = true; }
+click('bPack', () => open(panel ? '' : tab));
 
 // ---- touch: drag to look around, pinch to zoom, tap to do things ----
 const pts = new Map();
@@ -340,7 +340,7 @@ function push(x, y) {
   const l = Math.hypot(x, y);
   if (l < .18) x = y = 0; else if (l > 1) { x /= l; y /= l; }
   stick.x = x; stick.y = y; knob.style.transform = `translate(${x * 34}px, ${y * 34}px)`;
-  if (x || y) follow = true;
+  if (x || y) { follow = true; if (R.cam.sc < R.cam.def * .7) R.cam.sc = R.cam.def; }      // moving brings the view back from the map
 }
 function stickAt(e) { const r = stickEl.getBoundingClientRect(); push((e.clientX - r.left - r.width / 2) / 44, (e.clientY - r.top - r.height / 2) / 44); }
 // At the wheel two fingers work like two hands: turn them round the middle to steer. Hands on means go; pull both down to back up.
@@ -477,7 +477,6 @@ function frame(now) {
     drive = !!(a && a.st === 'car' && s.car && s.car.by === me);
     if (s.kind === 'final' && s.phase !== 'build' && s.timer < 7 && !mine(s)) { follow = false; R.cam.x += (HQX - R.cam.x) * Math.min(1, dt * 3); R.cam.y += (HQY - 20 - R.cam.y) * Math.min(1, dt * 3); }   // watch it land
     if (follow && a && a.st !== 'in') { R.cam.x += (a.x - R.cam.x) * Math.min(1, dt * 4); R.cam.y += (a.y - R.cam.y) * Math.min(1, dt * 4); }
-    $('bMe').classList.toggle('on', !follow);
     const noStick = !!panel || paused || !a || a.st === 'in' || !$('pause').hidden || !$('over').hidden;
     const inAim = !!mine(s) && panel === 'in' && !paused && $('pause').hidden && $('over').hidden, up = inAim ? Math.round(innerHeight - $('panel').getBoundingClientRect().top + 8) + 'px' : '';      // inside a place both sticks sit just above the panel
     if (noStick && !inAim && (stick.x || stick.y)) { stick.id = null; hands.clear(); keys.clear(); push(0, 0); }

@@ -276,6 +276,7 @@ export function draw(g, s, ui) {
   s.pois.forEach((p, i) => { if (known(p.tx, p.ty)) list.push([p.y + 10, () => { A.place(g, p.type, p.x, p.y, !p.crates.length && !p.surv ? .6 : 1); if (p.part === 1) g.drawImage(S.icon.radio, p.x + 9, p.y - 31, 12, 12); if (p.surv) A.person(g, p.x + 24, p.y + 10, -1, 0, PAL.u, { wave: ui.time * 7 + i }); }]); });
   for (const b of s.blds) if (b.type !== 'wire' && b.type !== 'mine') list.push([b.y + 8, () => A.bld(g, b, ui.time)]);
   list.push([HQY + 16, () => A.hq(g, HQX, HQY, hurtT > 0, s.radio, ui.time)]);
+  if (s.hq.hp < s.hq.max) list.push([HQY + 17, () => bar(g, HQX - 12, HQY - 30, 24, s.hq.hp / s.hq.max, s.hq.hp < s.hq.max * .35 ? '#ff6b6b' : '#8ce99a')]);
   for (const z of s.zs) {
     if (!on(z.x, z.y, 60) || !sees(z.x, z.y)) continue;
     list.push([z.y, () => {

@@ -77,7 +77,7 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
 }
 {
   const runs = [1, 2, 3, 5, 6, 7].map(seed => run(seed)), wins = runs.filter(r => r.s.phase === 'won').length;
-  ok(wins <= 6, `the plain player is flown out of ${wins} of 6 other maps (rounds ${runs.map(r => r.s.round).join(', ')}; minutes ${runs.map(r => (r.s.t / 60).toFixed(0)).join(', ')}; parts ${runs.map(r => r.s.parts).join(', ')}; end ${runs.map(r => r.s.kind + "/radio" + r.s.radio + "/blds" + r.s.blds.length + "/car" + (r.s.car ? r.s.car.state : "-")).join(", ")}; trips ${runs.map(r => r.log.loot + '/' + r.log.visits + '/' + r.log.ko).join(', ')})`);
+  ok(wins >= 2 && wins <= 6, `the plain player is flown out of ${wins} of 6 other maps (rounds ${runs.map(r => r.s.round).join(', ')}; minutes ${runs.map(r => (r.s.t / 60).toFixed(0)).join(', ')}; parts ${runs.map(r => r.s.parts).join(', ')}; end ${runs.map(r => r.s.kind + "/radio" + r.s.radio + "/blds" + r.s.blds.length + "/car" + (r.s.car ? r.s.car.state : "-")).join(", ")}; trips ${runs.map(r => r.log.loot + '/' + r.log.visits + '/' + r.log.ko).join(', ')})`);
   ok(runs.every(r => r.s.phase !== 'build' && r.s.phase !== 'wave' || r.s.t / 60 >= 39), 'every run ends one way or the other');
   const far = [1, 2, 3].map(seed => run(seed, { truck: false }).s);
   ok(far.every(s => s.phase === 'over'), `without a truck there is no radio and no way out: the same player falls in rounds ${far.map(s => s.round).join(', ')}`);

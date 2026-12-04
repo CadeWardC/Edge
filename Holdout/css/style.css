@@ -119,3 +119,16 @@ button:active { transform: translateY(1px); box-shadow: inset 0 2px 0 rgba(0, 0,
 #bArm.fury { border-color: #ef7d57; box-shadow: 0 0 12px #ef7d57; } #bArm.fury small { color: #ef7d57; }
 .grid button em b { font-weight: 700; color: var(--ink); } .grid button.on em b { color: var(--k); }
 .grid button.go { background: var(--go); color: var(--k); } .grid button.go em { color: var(--k); }
+
+/* the bare screen: two chips on top, the sticks, and one PACK button that holds everything else */
+#top { flex-direction: row; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 6px; padding: calc(8px + var(--st)) calc(10px + var(--sr)) 0 calc(10px + var(--sl)); }
+.chip { min-height: 32px; padding: 6px 12px; border-radius: 17px; background: rgba(22, 24, 40, .74); border: 1px solid rgba(255, 255, 255, .14); box-shadow: none; font-size: 13px; color: var(--ink); white-space: nowrap; display: flex; align-items: center; gap: 5px; }
+.chip.dusk { color: #ffcd75; border-color: rgba(255, 205, 117, .5); } .chip.night { color: #a9bccb; } .chip.low { color: #ef7d57; border-color: rgba(239, 125, 87, .6); }
+#bossBar { flex-basis: 100%; }
+#stick, #stick2 { bottom: calc(20px + var(--sb)); }
+#acts { bottom: calc(134px + var(--sb)); flex-direction: row-reverse; justify-content: flex-start; align-items: center; gap: 10px; }
+#bPack { width: 58px; height: 58px; min-height: 0; padding: 0; border-radius: 50%; font-size: 12px; background: rgba(22, 24, 40, .8); border: 2px solid rgba(255, 255, 255, .3); color: var(--ink); }
+#panel { max-height: 62vh; }
+.tabs { display: flex; gap: 4px; margin-bottom: 4px; } .tabs button { flex: 1; min-height: 38px; padding: 0 4px; font-size: 12px; } .tabs button.on { background: var(--gold); color: var(--k); }
+.res { display: flex; margin-bottom: 4px; } .res span { flex: 1; text-align: center; font-size: 12px; padding: 3px 0; white-space: nowrap; } .res span.low { color: #ef7d57; }
+#panel p.fore { color: var(--ink); } #panel p.fore em { font-style: normal; color: var(--gold); } #panel p.fore s { text-decoration: none; color: #ef7d57; } #panel p.fore u { text-decoration: none; color: var(--go); }

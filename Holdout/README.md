@@ -17,6 +17,12 @@ or with up to three friends holding the same camp, each on their own phone.
 - **Weapons** are bought at the camp or found in crates, and anyone can take what the camp owns: pistol, spiked
   bat and crossbow (both silent), shotgun, assault rifle, flamethrower. **Things to throw**: a molotov, a noisemaker
   that drags zombies to where it lands, and a flare that lights the dark. Drag from the button to aim.
+- **Day and night.** There are no rounds to start. A clock runs from morning to dusk, which is the time to
+  scavenge and build; at dusk the light goes and the zombies come at the bunker until morning. WAIT FOR NIGHT
+  (pack, CAMP) skips the rest of a day. The first nights are barely dark; later ones are.
+- **A bare screen.** The clock (tap to pause), your health, one throw button and the PACK. Weapons and
+  throwables, building, the truck, the camp and the map are tabs inside the pack, with the stores listed once at
+  the top. The bunker shows a bar over itself when it is hurt.
 - **Coins.** A kill pays part of its cash at once and drops the rest on the ground, where it fades in a few
   seconds: go out and get it. Kills in quick succession fill a **rage** bar that makes you faster for a while.
 - **Down is not out.** A downed player can crawl, throw and call out targets (which lights them up for the
@@ -28,7 +34,7 @@ or with up to three friends holding the same camp, each on their own phone.
 - **What nobody has seen is black.** The camp sees a ring around itself; the rest of the map, and the places to
   loot, have to be found on foot or by truck. Ground nobody is looking at now is dim and shows no zombies.
 - **Together**: one player hosts and gives the others a four-letter code. Everybody has a player of their own and shares one camp, one purse and
-  one truck; anyone can build or start the round, and one at a time drives and goes inside a place while the rest
+  one truck; anyone can build or call the night early, and one at a time drives and goes inside a place while the rest
   keep the walls up. Waves and bosses grow with the number of players, nobody can pause, and there is a chat.
 - **The round after a boss is for scavenging**: few zombies, and every place on the map is full of crates again.
 - **Build** inside the ring around the bunker: walls (wood, then metal, then concrete), gun towers, sniper nests,
@@ -64,7 +70,7 @@ python3 -m http.server 8000 --directory Holdout
 # open http://localhost:8000
 ```
 
-Drag to look around, pinch (or the mouse wheel, or MAP) to zoom, tap to do everything else.
+Drag to look around, pinch (or the mouse wheel, or MAP in the pack) to zoom.
 
 ## How it is built
 

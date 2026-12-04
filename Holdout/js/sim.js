@@ -1,7 +1,7 @@
 // The game itself: the camp, the rounds, the zombies, the towers and the truck. No DOM and no network, so the
 // same code runs in the browser and in the headless tests. Everything the player does comes in through act(),
 // and every random number comes from the seed, so a run can be replayed (and later shared between phones).
-import { T, N, C, W, HQX, HQY, GX, GY, BUILD_R, START, BUILD, SELL, ZOM, BOSSES, BOSS_GROW, POI, CRATE, CAR, CARUP, RES_NAME, MED_HEAL, PLAYER, WEAPON, THROW, THROW_R, START_THROW, RADIO, RAGE, COIN, NOISE } from './data.js';
+import { T, N, C, W, HQX, HQY, GX, GY, BUILD_R, START, BUILD, SELL, ZOM, BOSSES, BOSS_GROW, POI, CRATE, CAR, CARUP, RES_NAME, MED_HEAL, PLAYER, WEAPON, THROW, THROW_R, START_THROW, RADIO, RAGE, COIN, NOISE, DAY } from './data.js';
 
 export const DT = 1 / 30;
 export const IW = 11, IH = 13, DOOR = 5 + (IH - 1) * IW;      // the inside of a place: tiles across and down, and its door
@@ -73,7 +73,7 @@ function weighted(s, w) {
 
 export function create(seed, players = 1) {
   const np = Math.max(1, Math.min(4, players | 0)), s = {
-    seed, np, me: 0, r: seed | 0, t: 0, id: 1, round: 0, phase: 'build', kind: '', timer: 45, roundT: 0, endless: false,
+    seed, np, me: 0, r: seed | 0, t: 0, id: 1, round: 0, phase: 'build', kind: '', timer: DAY.secs, roundT: 0, endless: false,
     res: { ...START, cash: START.cash + 40 * (np - 1), mat: START.mat + 20 * (np - 1), food: START.food + 2 * (np - 1) }, surv: 2, hq: { hp: 300, max: 300 }, hqcd: 0, fed: 0, feast: false, kills: 0,
     grid: new Array(N * N).fill(null), blds: [], zs: [], q: [], car: null, pois: [], map: new Uint8Array(N * N),
     ps: [], in: null, sol: new Uint8Array(N * N),
@@ -310,7 +310,7 @@ function spawn(s, type, x, y, mul, lurk = -1, e = -1) {
 export function forecast(s, round) {
   if (s.radio === 1 && !s.endless) return { round, kind: 'final', night: .88, wx: 'clear', edges: [0, 1, 2, 3], why: '' };   // the radio calls everything in
   const m = round % 5, kind = m === 0 ? 'boss' : m === 1 && round > 1 ? 'scav' : 'wave';
-  let night = kind === 'scav' ? 0 : m === 0 || m === 4 ? .8 : m === 3 ? .45 : round > 10 && m === 2 ? .45 : 0;
+  let night = kind === 'scav' ? .5 : m === 0 || m === 4 ? .8 : .58;      // they come after dark, every time; some nights have a moon
   if (round > 10 && night >= .8) night = .88;
   let wx = 'clear';
   if (round > 1 && rnd(s) < Math.min(.7, .1 + round * .04)) wx = (round >= 7 ? ['rain', 'fog', 'storm', 'fog'] : ['rain', 'fog'])[Math.floor(rnd(s) * (round >= 7 ? 4 : 2))];
@@ -358,7 +358,8 @@ export const feastCost = s => 8 + 2 * s.surv;
 export const rifles = s => Math.max(1, Math.min(s.surv, s.res.gun));
 export const fireMul = s => (s.fed > 0 ? 1.15 : s.fed < 0 ? .75 : 1) * (s.feast ? 1.3 : 1);
 export const repairMul = s => (s.fed > 0 ? 1.5 : s.fed < 0 ? .3 : 1) * (s.feast ? 2 : 1);
-export const visMul = s => Math.max(.5, (1 - .4 * s.night) * (s.wx === 'fog' ? .72 : s.wx === 'storm' ? .85 : s.wx === 'rain' ? .92 : 1));
+export const visMul = s => Math.max(.5, (1 - .4 * s.night * Math.min(1, Math.max(0, s.round - 1) / 4)) *      // the first nights are kind: eyes get used to the dark
+  (s.wx === 'fog' ? .72 : s.wx === 'storm' ? .85 : s.wx === 'rain' ? .92 : 1));
 
 function endRound(s) {
   const boss = s.kind === 'boss', cash = 12 + s.round * 3 + (boss ? 60 : 0), need = upkeep(s);
@@ -370,7 +371,7 @@ function endRound(s) {
   s.ev.push({ k: 'clear', round: s.round, cash, boss, fed: s.fed, left });
   const m = Math.max(...s.breach); s.mem = m > 0 ? s.breach.indexOf(m) : -1; s.breach = [0, 0, 0, 0];
   s.next = forecast(s, s.round + 1);
-  s.phase = 'build'; s.timer = s.next.kind === 'scav' ? 15 : 25;
+  s.phase = 'build'; s.timer = DAY.secs;
 }
 
 // ---- paths: how far every tile is from the bunker. Walls can be chewed through, at a price, so zombies head
@@ -792,7 +793,10 @@ export function step(s) {
   if (s.phase === 'over' || s.phase === 'won') return;
   s.t += DT;
   if (s.dirty) flow(s);
-  if (s.phase === 'build') { s.timer -= DT; if (s.timer <= 0) startRound(s); }
+  if (s.phase === 'build') {                             // daylight: the sky clears after the night, and turns again towards dusk
+    s.night = s.timer < DAY.dusk ? Math.max(s.night - DT / 5, (s.next ? s.next.night : .6) * (1 - s.timer / DAY.dusk)) : Math.max(0, s.night - DT / 5);
+    s.timer -= DT; if (s.timer <= 0) startRound(s);
+  }
   while (s.q.length && s.q[0].t <= s.t) {
     const o = s.q.shift(), [, ex, ey] = EDGES[o.e];
     spawn(s, o.type, clamp(HQX + (ex * 17 - ey * o.lat) * T, 8, W - 8), clamp(HQY + (ey * 17 + ex * o.lat) * T, 8, W - 8), o.mul, -1, o.e);
@@ -838,7 +842,7 @@ export const mine = s => s.in && s.in.by === s.me ? s.in : null;
 export function act(s, c, who = 0) {
   if (!c || typeof c !== 'object') return 'WHAT?';
   if (s.phase === 'over') return 'THE CAMP HAS FALLEN';
-  if (s.phase === 'won') { if (c.k !== 'endless') return 'YOU MADE IT'; s.endless = true; s.phase = 'build'; s.timer = 25; s.kind = ''; s.q = []; s.zs = s.zs.filter(z => z.lurk >= 0); s.next = forecast(s, s.round + 1); return ''; }
+  if (s.phase === 'won') { if (c.k !== 'endless') return 'YOU MADE IT'; s.endless = true; s.phase = 'build'; s.timer = DAY.secs; s.kind = ''; s.q = []; s.zs = s.zs.filter(z => z.lurk >= 0); s.next = forecast(s, s.round + 1); return ''; }
   const car = s.car, a = s.ps[who];
   switch (c.k) {
     case 'stick': {                                    // the joystick: a direction held until it changes
