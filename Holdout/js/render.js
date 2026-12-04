@@ -356,6 +356,10 @@ export function draw(g, s, ui) {
     if (a.st === 'foot' && (a.fury > 0 || a.rage > .01)) bar(g, a.x - 6, a.y - 22, 12, a.fury > 0 ? a.fury / 6 : a.rage, a.fury > 0 ? ((ui.time * 8 | 0) % 2 ? PAL.y : PAL.o) : PAL.o);
     if (a.st === 'down' && a.rv > 0) bar(g, a.x - 8, a.y - 10, 16, a.rv / PLAYER.revive, PAL.g);
   }
+  if (ui.shoot && meA && meA.st === 'foot') {            // which way the aiming stick points
+    const x = meA.x + ui.shoot.x * 12, y = meA.y - 7 + ui.shoot.y * 12;
+    g.strokeStyle = 'rgba(239,125,87,.75)'; g.lineWidth = 1; g.setLineDash([2, 4]); seg(g, x, y, meA.x + ui.shoot.x * 70, meA.y - 7 + ui.shoot.y * 70); g.setLineDash([]);
+  }
   if (ui.aim && meA) {                                   // where the throw will land
     const far = meA.st === 'down' ? THROW_R * .6 : THROW_R, dx = ui.aim.x - meA.x, dy = ui.aim.y - meA.y, l = Math.hypot(dx, dy) || 1, k = Math.min(1, far / l), x = meA.x + dx * k, y = meA.y + dy * k, r = THROW[ui.aim.t].rad;
     ring(g, meA.x, meA.y, far, 'rgba(244,244,244,.35)');

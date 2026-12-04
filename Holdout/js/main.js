@@ -248,7 +248,7 @@ function soundLabel() { for (const id of ['mSound', 'pSound']) $(id).textContent
 const buzz = ms => { try { if (navigator.vibrate) navigator.vibrate(ms); } catch { } };
 function best() { const b = +store.get('best') || 0, w = +store.get('wins') || 0; $('mBest').innerHTML = w ? `Flown out <b>${w}</b> time${w === 1 ? '' : 's'}. Longest stand: <b>${b}</b> rounds.` : b ? `Longest stand: <b>${b}</b> round${b === 1 ? '' : 's'}. Nobody has been flown out yet.` : 'Find three radio parts, call the helicopter, hold the last night. About 20 minutes.'; }
 function start(seed = (Math.random() * 2 ** 31) | 0, n = 1) {
-  demo = null; s = create(seed, n); s.me = me; inBy = 0; evOut = []; sent = { x: 0, y: 0, at: 0 }; aim = null; slow = 0;
+  demo = null; s = create(seed, n); s.me = me; inBy = 0; evOut = []; sent = { x: 0, y: 0, at: 0 }; shot = { x: 0, y: 0, at: 0 }; aim = null; slow = 0;
   $('bSpeed').hidden = net === 'guest'; $('oAgain').hidden = net === 'guest';
   R.setWorld(s); R.cam.sc = R.cam.def; follow = true;
   speed = 1; $('bSpeed').textContent = '1X'; acc = 0; paused = false; cache = new WeakMap();
@@ -350,11 +350,28 @@ function keyStick() { let x = 0, y = 0; for (const k of keys) { x += KEY[k][0]; 
 addEventListener('keydown', e => { const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; if (KEY[k] && !e.repeat && s && !demo) { keys.add(k); keyStick(); e.preventDefault(); } });
 addEventListener('keyup', e => { const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; if (keys.delete(k)) keyStick(); });
 addEventListener('blur', () => { keys.clear(); if (stick.id == null) push(0, 0); });
+// The other stick, under the right thumb: push it to shoot that way. Left alone, you shoot what is closest.
+const aimEl = $('stick2'), aimKnob = aimEl.firstElementChild;
+let shoot = { id: null, x: 0, y: 0 }, shot = { x: 0, y: 0, at: 0 };
+function aimAt(x, y) {
+  const l = Math.hypot(x, y);
+  if (l < .25) x = y = 0; else { x /= l; y /= l; }
+  shoot.x = x; shoot.y = y; aimKnob.style.transform = `translate(${x * 34}px, ${y * 34}px)`;
+}
+function aimEv(e) { const r = aimEl.getBoundingClientRect(); aimAt((e.clientX - r.left - r.width / 2) / 44, (e.clientY - r.top - r.height / 2) / 44); }
+aimEl.addEventListener('pointerdown', e => { unlock(); e.preventDefault(); shoot.id = e.pointerId; try { aimEl.setPointerCapture(e.pointerId); } catch { } aimEv(e); });
+aimEl.addEventListener('pointermove', e => { if (e.pointerId === shoot.id) aimEv(e); });
+for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) aimEl.addEventListener(t, e => { if (e.pointerId === shoot.id) { shoot.id = null; aimAt(0, 0); } });
 // Tell the game where the stick is: at once when it stops or starts, a few times a second while it turns.
 function sendStick(now) {
   const { x, y } = stick, moved = Math.hypot(x - sent.x, y - sent.y);
   if (!moved || (moved < .5 && (x || y) && (sent.x || sent.y) && now - sent.at < 90)) return;
   sent = { x, y, at: now }; cmd({ k: 'stick', x, y }, true);
+}
+function sendAim(now) {
+  const { x, y } = shoot, moved = Math.hypot(x - shot.x, y - shot.y);
+  if (!moved || (moved < .3 && (x || y) && (shot.x || shot.y) && now - shot.at < 90)) return;
+  shot = { x, y, at: now }; cmd({ k: 'aim', x, y }, true);
 }
 
 // ---- things to throw: drag from a button to where it should land and let go, or just tap the button ----
@@ -448,13 +465,15 @@ function frame(now) {
     stickEl.hidden = noStick; stickEl.classList.toggle('drive', drive);
     $('acts').hidden = noStick; $('thr').hidden = !a || a.st === 'car';
     if (aim && (noStick || !a || a.st === 'car')) aim = null;
-    sendStick(now);
+    if (noStick || a.st !== 'foot') { if (shoot.x || shoot.y) { shoot.id = null; aimAt(0, 0); } }
+    aimEl.hidden = noStick || a.st !== 'foot';
+    sendStick(now); sendAim(now);
     if (s.wx === 'storm' && !paused && (nextFlash -= dt) <= 0) { nextFlash = 4 + Math.random() * 7; flash = .22; sfx('thunder'); }
   } else { R.cam.x = HQX; R.cam.y = HQY - 20; }
   flash = Math.max(0, flash - dt);
   const top = demo ? 0 : $('top').offsetHeight, bottom = demo ? 0 : $('bottom').offsetHeight;
   R.cam.top += (top - R.cam.top) * Math.min(1, dt * 10); R.cam.bot += (bottom - R.cam.bot) * Math.min(1, dt * 10);
-  R.draw(ctx, s, { dt: paused ? 0 : dt, time, build: demo ? '' : build, hover, hoverOk: !!(hover && build && !tileFree(s, hover[0], hover[1])), sel: demo ? null : sel, drive, flash, top, bottom, aim: aim && aim.moved ? aim : null, nome: !!demo, names: net ? names : null });
+  R.draw(ctx, s, { dt: paused ? 0 : dt, time, build: demo ? '' : build, hover, hoverOk: !!(hover && build && !tileFree(s, hover[0], hover[1])), sel: demo ? null : sel, drive, flash, top, bottom, aim: aim && aim.moved ? aim : null, shoot: shoot.x || shoot.y ? shoot : null, nome: !!demo, names: net ? names : null });
 }
 
 // ---- playing together: one phone hosts and runs the game, up to three more join with its four letters ----

@@ -216,6 +216,16 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   ok(a.fury > 0 && s.ev.some(e => e.k === 'rage'), 'kills in a row set a player raging');
   const x0 = a.x; act(s, { k: 'stick', x: 1, y: 0 }); for (let i = 0; i < 30; i++) step(s); act(s, { k: 'stick', x: 0, y: 0 });
   ok(a.x - x0 > 50 * 1.2, 'which makes them faster on their feet');
+  // the aiming stick
+  s.zs = []; s.coins = []; a.fury = 0; a.rage = 0; a.w = 'pistol'; a.cd = 0;
+  const east = mk(s, a.x + 50, a.y, 500), west = mk(s, a.x - 20, a.y, 500);
+  act(s, { k: 'aim', x: 1, y: 0 }); for (let i = 0; i < 40; i++) step(s);
+  ok(east.hp < 500 && west.hp === 500 && a.dir === 1, 'the aiming stick shoots the way it is pushed, not at whatever is closest');
+  s.zs = []; a.cd = 0; s.ev.length = 0; const nz = s.noise; act(s, { k: 'aim', x: 0, y: -1 }); step(s);
+  ok(s.ev.some(e => e.k === 'shot' && e.by === 0) && s.noise > nz, 'at nothing, if there is nothing there');
+  act(s, { k: 'aim', x: 0, y: 0 }); mk(s, a.x - 20, a.y, 500); a.cd = 0; step(s);
+  ok(s.zs[0].hp < 500, 'and let go, the player shoots what is closest again');
+
   // thrown things
   s.zs = []; s.fld = []; s.ev.length = 0; a.fury = 0; a.tcd = 0;
   ok(act(s, { k: 'throw', t: 'brick', x: 1, y: 1 }) !== '' && !act(s, { k: 'throw', t: 'molotov', x: a.x + 900, y: a.y }) && s.thr.molotov === 0 && s.fld[0].x - a.x < 121, 'a throw only goes so far, and uses one up');

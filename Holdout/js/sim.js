@@ -556,13 +556,16 @@ function board(s, a) {
   return true;
 }
 // One pull of the trigger (or swing of the bat) at the zombie `z`.
-function fire(s, a, w, z) {
-  const ang = Math.atan2(z.y - a.y, z.x - a.x), wet = s.wx === 'rain' || s.wx === 'storm', e = { w: a.w, by: a.id, x: a.x, y: a.y - 7, tx: z.x, ty: z.y - 4 };
+// With the aiming stick pushed there may be nothing there: `z` is null and the shot goes where `ang` points.
+function fire(s, a, w, z, ang = Math.atan2(z.y - a.y, z.x - a.x)) {
+  const px = z ? z.x : a.x + Math.cos(ang) * w.range, py = z ? z.y : a.y + Math.sin(ang) * w.range;
+  const wet = s.wx === 'rain' || s.wx === 'storm', e = { w: a.w, by: a.id, x: a.x, y: a.y - 7, tx: px, ty: py - 4 };
   const hit = (o, dmg) => {
     if (w.kb && !ZOM[o.type].boss) { const l = hyp(o.x - a.x, o.y - a.y) || 1; o.x = clamp(o.x + (o.x - a.x) / l * w.kb, 4, W - 4); o.y = clamp(o.y + (o.y - a.y) / l * w.kb, 4, W - 4); }
     hurt(s, o, dmg * (o.lit > 0 ? 1.25 : 1), a.id);
   };
-  a.dir = z.x > a.x ? 1 : -1; loud(s, w.noise);
+  if (Math.abs(px - a.x) > 1) a.dir = px > a.x ? 1 : -1;
+  loud(s, w.noise);
   if (w.melee) {
     let n = 0;
     for (const o of s.zs) if (o.hp > 0 && n < 3 && hyp(o.x - a.x, o.y - a.y) < w.range + ZOM[o.type].r + 3) { hit(o, w.dmg); n++; }
@@ -576,9 +579,9 @@ function fire(s, a, w, z) {
     }
     s.ev.push({ k: 'blast', ...e });
   } else if (w.flame) {
-    for (const o of s.zs) if (o.hp > 0 && hyp(o.x - z.x, o.y - z.y) < 15) hit(o, w.dmg * (wet ? .7 : 1));
+    for (const o of s.zs) if (o.hp > 0 && hyp(o.x - px, o.y - py) < 15) hit(o, w.dmg * (wet ? .7 : 1));
     s.ev.push({ k: 'flame', ...e });
-  } else { hit(z, w.dmg); s.ev.push({ k: 'shot', ...e }); }
+  } else { if (z) hit(z, w.dmg); s.ev.push({ k: 'shot', ...e }); }
 }
 // Coins lie where a zombie fell, slide to whoever comes close, and are gone after a few seconds.
 function coins(s) {
@@ -650,9 +653,21 @@ function players(s) {
     }
     a.cd -= DT;
     if (a.cd <= 0) {
-      const w = WEAPON[a.w] || WEAPON.pistol, z = target(s, a.x, a.y, w.range, w.melee ? 1 : visMul(s), false, true);
-      if (!z) a.cd = .1;
-      else { a.cd = 1 / (w.rate * fireMul(s) * (a.fury > 0 ? RAGE.rate : 1)); fire(s, a, w, z); }
+      const w = WEAPON[a.w] || WEAPON.pistol, vis = w.melee ? 1 : visMul(s), cd = 1 / (w.rate * fireMul(s) * (a.fury > 0 ? RAGE.rate : 1));
+      if (a.ax || a.ay) {                                // the aiming stick: shoot that way, at the nearest thing in the line of fire
+        const ang = Math.atan2(a.ay, a.ax), wide = w.melee ? 1.1 : w.flame ? .5 : .32;
+        let z = null, zd = 1e9;
+        for (const o of s.zs) {
+          const l = hyp(o.x - a.x, o.y - a.y);
+          if (o.hp <= 0 || l >= zd || l > (o.lit > 0 ? w.range : w.range * vis) + ZOM[o.type].r) continue;
+          const da = Math.atan2(o.y - a.y, o.x - a.x) - ang;
+          if (l < 10 || Math.abs(Math.atan2(Math.sin(da), Math.cos(da))) < wide) { zd = l; z = o; }
+        }
+        a.cd = cd; fire(s, a, w, z, w.cone || !z ? ang : undefined);
+      } else {                                           // hands off it: shoot whatever is closest
+        const z = target(s, a.x, a.y, w.range, vis, false, true);
+        if (!z) a.cd = .1; else { a.cd = cd; fire(s, a, w, z); }
+      }
     }
     if (!a.moving) for (const b of s.blds) if (b.hp < b.max && b.type !== 'wire' && b.type !== 'mine' && hyp(b.x - a.x, b.y - a.y) < 22) { b.hp = Math.min(b.max, b.hp + PLAYER.fix * repairMul(s) * DT); a.fix = s.t; break; }
     if (a.hp > 0 && hyp(a.x - HQX, a.y - HQY) < 44) a.hp = Math.min(a.max, a.hp + 5 * DT);
@@ -717,6 +732,11 @@ export function act(s, c, who = 0) {
       if (!a) return 'WHAT?';
       const x = +c.x || 0, y = +c.y || 0, l = Math.max(1, hyp(x, y));
       a.jx = x / l; a.jy = y / l; return '';
+    }
+    case 'aim': {                                      // the other stick: where to shoot, or nowhere in particular
+      if (!a) return 'WHAT?';
+      const x = +c.x || 0, y = +c.y || 0, l = hyp(x, y);
+      a.ax = l > .01 ? x / l : 0; a.ay = l > .01 ? y / l : 0; return '';
     }
     case 'move': {
       if (!a || !(isFinite(c.x) && isFinite(c.y))) return 'WHERE?';
