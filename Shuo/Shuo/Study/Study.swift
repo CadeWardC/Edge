@@ -86,14 +86,6 @@ final class Study: ObservableObject {
         }
     }
 
-    /// TEMPORARY, for screenshots: some phrases due now.
-    func seedForScreenshots() {
-        let now = Date()
-        for p in Course.shared.lessons.prefix(2).flatMap({ $0.items }) {
-            cards[p.zh] = Card(zh: p.zh, en: p.en, due: now.addingTimeInterval(-60), interval: 1, ease: 2.5, reps: 1, lapses: 0, added: now)
-        }
-    }
-
     // MARK: Review deck
 
     func has(_ zh: String) -> Bool { cards[zh] != nil }

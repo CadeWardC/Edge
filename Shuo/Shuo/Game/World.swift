@@ -421,19 +421,13 @@ final class World: NSObject, ObservableObject, SCNSceneRendererDelegate {
         return .repeatForever(.sequence([up, down]))
     }
 
-    // TEMPORARY, for screenshots
-    func debugPlace(x: Float, z: Float) {
-        player.simdPosition = SIMD3(x, 0, z)
-        cameraNode.simdPosition = player.simdPosition + SIMD3(0, 7, 9.5)
-    }
-    func debugSpot(_ i: Int) -> WorldSpot? { spots.indices.contains(i) ? spots[i] : nil }
-
     // MARK: Talking
 
     /// Brings the camera in on a person while they are talked to.
     func closeIn(on spot: WorldSpot) {
         focus = spot.node
         input = SIMD2(0, 0)
+        player.isHidden = true      // out of the way of the view
         // straight there, so the person is in view the moment the conversation opens
         let (seat, lookAt) = Self.closeUp(of: spot.node)
         cameraNode.simdPosition = seat
@@ -445,11 +439,14 @@ final class World: NSObject, ObservableObject, SCNSceneRendererDelegate {
     private static func closeUp(of node: SCNNode) -> (SIMD3<Float>, SIMD3<Float>) {
         let q = node.presentation.simdWorldPosition
         let towardsStreet: Float = abs(q.x) < 2.5 ? 0 : (q.x > 0 ? -1 : 1)
-        let seat = SIMD3(q.x + towardsStreet * 5.6, -0.35, q.z + (towardsStreet == 0 ? 5.6 : 0))
-        return (seat, SIMD3(q.x, -0.35, q.z))
+        let seat = SIMD3(q.x + towardsStreet * 5.6, -0.1, q.z + (towardsStreet == 0 ? 5.6 : 0))
+        return (seat, SIMD3(q.x, -0.1, q.z))
     }
 
-    func stepBack() { focus = nil }
+    func stepBack() {
+        focus = nil
+        player.isHidden = false
+    }
 
     // MARK: Every frame
 

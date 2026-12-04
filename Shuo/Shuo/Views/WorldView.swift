@@ -106,7 +106,8 @@ struct WorldView: View {
             WorldCanvas(world: world, running: visible && !showNotebook)
                 .ignoresSafeArea(edges: .top)
             VStack(spacing: 8) {
-                hud
+                // nothing over the person's face while they are being talked to
+                hud.opacity(playing == nil && !showStrangers ? 1 : 0)
                 if let flash {
                     Text(flash)
                         .font(.subheadline.weight(.semibold))
@@ -135,15 +136,6 @@ struct WorldView: View {
                 show("🧧 +1 元")
             }
             world.apply(setup)
-            // TEMPORARY, for screenshots
-            let d = UserDefaults.standard
-            if d.bool(forKey: "debugSeed") { city.seedForScreenshots(); study.seedForScreenshots(); world.apply(setup) }
-            if d.object(forKey: "debugZ") != nil { world.debugPlace(x: d.float(forKey: "debugX"), z: d.float(forKey: "debugZ")) }
-            if d.bool(forKey: "debugTalk"), let spot = world.debugSpot(0), case .errand(let errand) = spot.kind {
-                world.closeIn(on: spot)
-                playing = errand
-            }
-            if d.bool(forKey: "debugNotebook") { showNotebook = true }
         }
         .onDisappear {
             visible = false

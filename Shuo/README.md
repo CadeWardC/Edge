@@ -6,7 +6,10 @@ drills, stories to listen to, and a conversation partner who answers out loud an
 
 ## What is in it
 
-- **City:** the game, and the first tab. Each day brings three errands, drawn from 25 in five districts (Old Street,
+- **City:** the game, and the first tab. Each district is a 3D street (SceneKit) that you walk with a thumb stick:
+  its people stand outside their places, passers-by with a speech bubble need a phrase from you, red envelopes lie
+  about (1 元 each, new every day), and a gate at the far end leads to the next district. Walk up to someone and
+  tap Talk; the notebook button lists everything without walking. Each day brings three errands, drawn from 25 in five districts (Old Street,
   the Market, the Park, the Station, the Teahouse). In an errand a person speaks to you with no text on screen, and you
   answer into the mic or act on what they said. Being understood earns 元, clean tones and a first-try answer earn
   more, and seeing the words, the meaning or what to say costs 元. Each person has three hearts of patience; not being
