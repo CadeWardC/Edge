@@ -1,6 +1,6 @@
 // Every number that sets the balance: the map, what can be built, the zombies, the places to loot and the truck.
 // No DOM and no state, so the simulation, the drawing and the tests all read the same table.
-export const T = 16, N = 48, C = N / 2, W = N * T;          // tile size in pixels, tiles across, centre tile, world size
+export const T = 16, N = 72, C = N / 2, W = N * T;          // tile size in pixels, tiles across, centre tile, world size
 export const HQX = C * T, HQY = C * T;                      // the bunker sits on the four centre tiles
 export const GX = HQX, GY = (C + 1) * T + 8;                // where the truck parks
 export const BUILD_R = 9;                                   // how far from the bunker you can build, in tiles
@@ -49,7 +49,7 @@ export const POI = {
 };
 export const CRATE = { cash: 30, mat: 14, food: 6, gun: 1, med: 1, fuel: 25 };   // what one crate is worth at camp
 
-export const CAR = { cost: { cash: 140, mat: 20 }, hp: 100, tank: 100, cap: 6, spd: 60, burn: .055, fuelCost: { cash: 20 }, fuelBuy: 25 };
+export const CAR = { cost: { cash: 140, mat: 20 }, hp: 100, tank: 100, cap: 6, spd: 100, burn: .04, fuelCost: { cash: 20 }, fuelBuy: 25 };
 export const CARUP = {
   ram: { name: 'RAM PLOW', desc: 'Smash through zombies unharmed.', cost: [{ cash: 90, mat: 25 }] },
   armor: { name: 'ARMOR PLATING', desc: '+50 hull, 25% less damage.', cost: [{ cash: 70, mat: 30 }, { cash: 120, mat: 50 }] },

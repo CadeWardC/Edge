@@ -96,7 +96,7 @@ function genMap(s) {
   for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(rnd(s) * (i + 1));[list[i], list[j]] = [list[j], list[i]]; }
   const off = rnd(s) * 6.283;
   list.forEach((type, i) => {
-    const a = off + (i + (rnd(s) - .5) * .5) * 6.283 / list.length, d = 13 + rnd(s) * 7.5;
+    const a = off + (i + (rnd(s) - .5) * .5) * 6.283 / list.length, d = 20 + rnd(s) * 12;      // well out of sight of the camp
     const tx = clamp(Math.round(C + Math.cos(a) * d), 3, N - 4), ty = clamp(Math.round(C + Math.sin(a) * d), 3, N - 4);
     const p = { type, tx, ty, x: tx * T + 8, y: ty * T + 8, crates: [], surv: 0, part: 0, zin: [], seen: new Uint8Array(IW * IH) };
     makeRoom(p, (s.seed ^ Math.imul(i + 1, 0x9e3779b1)) | 0);

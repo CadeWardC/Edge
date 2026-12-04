@@ -1,6 +1,6 @@
 // The page: menus, the HUD, touch controls and the game loop. The game itself is in sim.js; this file only
 // turns taps into commands (act) and what happened (s.ev) into pictures, sounds and words.
-import { T, HQX, HQY, GX, GY, RES, BUILD, POI, CAR, CARUP, MED_HEAL, ZOM, WEAPON, THROW, THROW_R, RADIO } from './data.js';
+import { T, C, HQX, HQY, GX, GY, RES, BUILD, POI, CAR, CARUP, MED_HEAL, ZOM, WEAPON, THROW, THROW_R, RADIO } from './data.js';
 import { create, step, act, missing, tileFree, bldAt, repairCost, sellValue, left, upkeep, feastCost, rifles, fireMul, todName, bossOf, mine, waveMul, EDGES, DT } from './sim.js';
 import { snap, apply, ease } from './sync.js';
 import { hostRoom, joinRoom, makeCode } from './net.js';
@@ -276,8 +276,8 @@ function menu() {
 function backdrop() {                                  // behind the menu, a camp plays by itself
   demo = true; s = create(20261204); paused = false; speed = 1;
   s.res.cash = 900; s.res.mat = 400; s.res.gun = 6;
-  for (const [type, x, y] of [['gun', 26, 21], ['gun', 21, 26], ['sniper', 21, 21], ['flame', 27, 26], ['light', 24, 20], ['gun', 27, 23]]) act(s, { k: 'build', type, x, y });
-  for (let i = 19; i <= 28; i++) for (const [x, y] of [[i, 18], [i, 29], [18, i], [29, i]]) act(s, { k: 'build', type: i % 5 === 3 ? 'wire' : 'wall', x, y });
+  for (const [type, x, y] of [['gun', 26, 21], ['gun', 21, 26], ['sniper', 21, 21], ['flame', 27, 26], ['light', 24, 20], ['gun', 27, 23]]) act(s, { k: 'build', type, x: x + C - 24, y: y + C - 24 });
+  for (let i = 19; i <= 28; i++) for (const [x, y] of [[i, 18], [i, 29], [18, i], [29, i]]) act(s, { k: 'build', type: i % 5 === 3 ? 'wire' : 'wall', x: x + C - 24, y: y + C - 24 });
   R.setWorld(s, true);
 }
 const click = (id, fn) => { $(id).onclick = () => { unlock(); sfx('tap'); fn(); }; };
@@ -446,7 +446,7 @@ function frame(now) {
   if (!demo) {
     // somebody chose to keep holding out after the win
     if (net && !$('over').hidden && (s.phase === 'build' || s.phase === 'wave')) { show('over', false); paused = false; }
-    if (mine(s) ? panel !== 'in' : panel === 'in') { const was = panel; panel = ''; open(mine(s) ? 'in' : was === 'in' && s.car ? 'car' : '', true); }
+    if (mine(s) ? panel !== 'in' : panel === 'in') { const was = panel; panel = ''; open(mine(s) ? 'in' : '', true); }      // out of a place: no menu, just the map
     hud();
     if (panel && (now / 250 | 0) !== ((now - dt * 1000) / 250 | 0)) refresh();
     if (toastT > 0 && (toastT -= dt) <= 0) $('toast').hidden = true;
