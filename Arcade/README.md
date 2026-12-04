@@ -8,6 +8,7 @@ The page at the top of the games site. It shows a card for each game; tapping on
 | `https://<user>.github.io/<repo>/Warcamp/` | [Warcamp](../Warcamp/README.md), real-time strategy | `Warcamp/` |
 | `https://<user>.github.io/<repo>/Belay/` | [Belay](../Belay/README.md), roped climbing | `Belay/` |
 | `https://<user>.github.io/<repo>/Tightrope/` | [Tight Rope](../Tightrope/README.md), a balancing race | `Tightrope/` |
+| `https://<user>.github.io/<repo>/Holdout/` | [Holdout](../Holdout/README.md), zombie base defense | `Holdout/` |
 
 `.github/workflows/games-pages.yml` publishes all of it with GitHub Pages whenever one of these folders changes on
 `main` (repository Settings › Pages › Source: **GitHub Actions**).

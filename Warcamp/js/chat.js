@@ -25,7 +25,7 @@ const CSS = `
 const PHRASES = ['Nice!', 'Oops', 'Wait for me', 'Go go go', 'Help!', 'Thanks', 'Good game', 'Again?'];
 export const MAX = 140;
 // What may be shown of a line: plain text of a sensible length. Everything is put on the page as text, never as markup.
-export const clean = (s, n = MAX) => (typeof s === 'string' ? s : '').replace(/[\u0000-\u001f\u007f  ]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
+export const clean = (s, n = MAX) => (typeof s === 'string' ? s : '').replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n);
 const colour = c => typeof c === 'string' && /^#[0-9a-f]{3,8}$/i.test(c) ? c : '#ffd166';
 
 // send(text): hand a line to the room. active(): is there a room to talk in? place: where the button sits (CSS).

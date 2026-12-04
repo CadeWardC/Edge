@@ -1,0 +1,82 @@
+# Holdout
+
+A pixel-art base defense and scavenging game that runs in the browser and installs as an app (PWA). Zombies come at
+a bunker in waves; you wall it in, put towers up, and send a truck out to the ruins for what the camp needs.
+
+![Holdout on a phone](docs/screenshot.png) ![Inside a gun shop](docs/inside.png)
+
+- **A run is 15 rounds**, about 20 minutes. Every map is new: the places to loot, the weather and where the waves
+  come from all come from the run's seed. After round 15 you can keep going for as long as the walls stand.
+- **Every fifth round is a boss**, and each is tougher than the last: the Butcher, the Alpha Hound and its pack of
+  dogs, the Colossus, then the same three again half as tough again each time.
+- **The round after a boss is for scavenging**: few zombies, and every place on the map is full of crates again.
+- **Build** inside the ring around the bunker: walls (wood, then metal, then concrete), gun towers, sniper nests,
+  flamers, searchlights, barbed wire (dogs all but stop on it) and landmines. Tap anything you built to upgrade,
+  repair or sell it. Zombies head for a gap in the walls if there is one and chew through the weakest stretch if
+  there is not.
+- **The truck**: tap a marked place to send it there; tap bare ground to lay waypoints. It burns fuel, zombies
+  claw at it, and it takes a ram plow, armor plating, headlights, cargo racks and a bigger tank.
+- **Going inside**: when the truck is parked at a place, tap the place and somebody goes in on foot. Each place has
+  its own rooms, dark until you have looked into them. Tap the floor to walk, a crate to search it, the green mat
+  to walk out. Zombies wait in the rooms and are shot at when they are in sight. The bag holds what the truck has
+  room for; get hurt too badly and you are driven out without it. The waves outside do not wait.
+- **Places**: clinic (medkits), gun shop (guns), hardware store (materials), military checkpoint (a bit of
+  everything, well guarded), gas station (fuel), market (food). **SOS** over a place is a survivor to bring home.
+- **Survivors and food**: each survivor fires a rifle from the bunker if there is a gun for them, repairs what is
+  damaged, and eats 1 food a round. A full larder makes towers fire faster, repairs quicker and mends the bunker;
+  an empty one slows everything down and people leave. Food also buys a feast (a round of faster fire and repairs).
+- **Night, fog, rain and storms** come more often as the rounds climb. Towers see less far in them; a searchlight
+  gives full range, and a quarter more damage, against whatever is in its beam.
+- **Offline**: after the first visit the game is cached and needs no connection.
+
+## Play it
+
+It is published with the other games (see [Arcade](../Arcade/README.md)) at `https://<user>.github.io/<repo>/Holdout/`.
+Locally, from the repository root:
+
+```sh
+python3 -m http.server 8000 --directory Holdout
+# open http://localhost:8000
+```
+
+Drag to look around, pinch (or the mouse wheel, or MAP) to zoom, tap to do everything else.
+
+## How it is built
+
+No build step, no dependencies and no image or sound files: plain ES modules, one canvas, sprites drawn in code and
+sound made with the Web Audio API.
+
+| File | What it does |
+| --- | --- |
+| `js/data.js` | Every number that sets the balance: buildings, zombies, bosses, places, crates, the truck and its upgrades. Start here to add or tune something. |
+| `js/sim.js` | The game: rounds, paths, zombies, towers, the truck, the insides of the places, food. No DOM. Everything the player does goes through `act(s, command)`, everything that happened comes out in `s.ev`, and every random number comes from the seed. |
+| `js/sprites.js` | The pictures. Characters and icons are rows of letters (one letter, one pixel); buildings are stacked rectangles. |
+| `js/render.js` | Drawing: the world at a whole number of screen pixels per pixel, the night and fog sheet with holes cut for lights, weather, markers. |
+| `js/audio.js` | Sound effects. |
+| `js/main.js` | Menus, the HUD, panels, touch controls and the game loop. |
+| `sw.js`, `manifest.webmanifest` | Offline cache and install. Add new files to the list in `sw.js`. |
+
+Adding things, step by step:
+
+- **A tower, trap or wall level**: an entry in `BUILD` (`data.js`), its behaviour in `towers()` (`sim.js`) if it is
+  a new kind, and a picture in `sprites.js`. The build menu and the upgrade panel pick it up from the table.
+- **A zombie or boss**: an entry in `ZOM` (and `BOSSES`), a sprite in `initSprites()`, and its place in the waves in
+  `startRound()`.
+- **A place to loot or a truck upgrade**: an entry in `POI` or `CARUP`.
+- **Playing together**: the simulation takes commands and a seed and never touches the page, the same shape as
+  Warcamp's and Belay's, so their `net.js` (a host that runs the game and sends it to the other phones) can be put
+  in front of it.
+
+Open the page with `?debug` to get `holdout.s` (the live game) and `holdout.act(...)` in the console.
+
+## Tests
+
+```sh
+node Holdout/test/sim.test.mjs
+node Holdout/test/assets.test.mjs
+```
+
+The first plays whole runs without a browser with a plain computer player: a boss on rounds 5, 10 and 15 and a
+scavenging round after each, three different bosses, a run inside 25 minutes, the truck bringing supplies and
+survivors home after trips on foot through the places (every crate in every place can be walked to), the same seed giving the same run, a camp nobody tends falling and one that is tended holding, and
+nonsense commands being refused. The second checks that every file the page and the offline cache ask for exists.

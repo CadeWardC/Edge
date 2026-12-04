@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Holdout</title>
+<meta name="description" content="Hold a camp against the horde: build walls and towers, send the truck out for supplies, and survive the boss every fifth round. Works offline, plays on phones.">
+<meta name="theme-color" content="#1a1c2c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Holdout">
+<meta name="format-detection" content="telephone=no">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud" hidden>
+  <div id="top">
+    <div class="row">
+      <b id="hRound"></b><span id="hInfo"></span><span class="sp"></span>
+      <button id="bMap" aria-label="Zoom out to the map">MAP</button><button id="bSpeed" aria-label="Game speed">1X</button><button id="bPause" aria-label="Pause">II</button>
+    </div>
+    <div class="bar" id="hpBar"><i></i><b id="hpTxt"></b></div>
+    <div id="res"></div>
+    <div class="bar boss" id="bossBar" hidden><i></i><b id="bossTxt"></b></div>
+    <div id="fore"></div>
+  </div>
+  <div id="banner" hidden><b></b><span></span></div>
+  <div id="bottom">
+    <div id="toast" hidden></div>
+    <div id="panel" hidden></div>
+    <div id="bar">
+      <button id="bBuild">BUILD</button><button id="bCar">TRUCK</button><button id="bCamp">CAMP</button><button id="bGo" class="go">START</button>
+    </div>
+  </div>
+</div>
+
+<div id="menu" class="screen">
+  <div class="card">
+    <h1>HOLDOUT</h1>
+    <p class="tag">Hold the camp. Raid the ruins. Outlast the horde.</p>
+    <button id="mPlay" class="big">New run</button>
+    <button id="mHelp">How to play</button>
+    <button id="mSound">Sound on</button>
+    <p id="mBest" class="hint"></p>
+    <a href="../">All games</a>
+  </div>
+</div>
+
+<div id="help" class="screen" hidden>
+  <div class="card wide">
+    <h2>How to play</h2>
+    <ul>
+      <li><b>Hold out 15 rounds.</b> Zombies walk at the bunker in the middle. If it falls, the run is over.</li>
+      <li><b>Build:</b> tap BUILD, pick a thing, tap the ground inside the ring. Zombies head for a gap in the walls if there is one, so leave one and fill it with wire, mines and gunfire.</li>
+      <li><b>Tap anything you built</b> to upgrade, repair or sell it. Tower upgrades cost guns.</li>
+      <li><b>Every 5th round is a boss</b>, tougher each time. The round after it is for <b>scavenging</b>: few zombies, fresh crates everywhere.</li>
+      <li><b>The truck:</b> buy it under TRUCK, then tap a marked place to send it there. Tap bare ground to lay waypoints. It burns fuel, and zombies claw at it.</li>
+      <li><b>Going inside:</b> when the truck is parked, tap the place to go in on foot. Tap the floor to walk, a crate to search it, the green mat to walk out. It is dark, there are zombies in the rooms, and the bag only holds what the truck has room for. Get hurt too badly and you are driven out without the bag. The waves do not wait while you are in there.</li>
+      <li><b>Places:</b> clinic (medkits), gun shop (guns), hardware (materials), checkpoint (a bit of everything, well guarded), gas station (fuel), market (food). <b>SOS</b> means a survivor to bring home.</li>
+      <li><b>Food:</b> each survivor eats 1 a round. A full larder speeds up shooting and repairs and heals the bunker; an empty one slows everything and people leave. Under CAMP you can spend food on a feast or use a medkit.</li>
+      <li><b>Night, fog and storms</b> shorten how far towers see. Searchlights fix that for whatever is in the beam.</li>
+      <li><b>Moving around:</b> drag to look around, pinch or tap MAP to zoom.</li>
+    </ul>
+    <button id="hClose" class="big">Got it</button>
+  </div>
+</div>
+
+<div id="pause" class="screen clear" hidden>
+  <div class="card">
+    <h2>Paused</h2>
+    <button id="pResume" class="big">Back to camp</button>
+    <button id="pHelp">How to play</button>
+    <button id="pSound">Sound on</button>
+    <button id="pQuit">Give up the run</button>
+  </div>
+</div>
+
+<div id="over" class="screen clear" hidden>
+  <div class="card">
+    <h2 id="oTitle"></h2>
+    <p class="hint" id="oText"></p>
+    <button id="oMore" class="big" hidden>Keep holding out</button>
+    <button id="oAgain" class="big">New run</button>
+    <button id="oMenu">Menu</button>
+  </div>
+</div>
+
+<script type="module" src="js/main.js"></script>
+<script>
+(function () {
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) && !/[?&]nosw/.test(location.search)) {
+    var had = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+    // A new release takes over at once; reload to run it, unless a run is under way.
+    navigator.serviceWorker.addEventListener('controllerchange', function () { if (had && !document.body.classList.contains('playing')) location.reload(); });
+  }
+})();
+</script>
+</body>
+</html>
