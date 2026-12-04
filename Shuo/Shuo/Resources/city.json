@@ -1,0 +1,2612 @@
+{
+ "districts": [
+  {
+   "id": "old-street",
+   "zh": "老街",
+   "name": "Old Street",
+   "emoji": "🏮",
+   "cost": 0,
+   "blurb": "Your new home. Meet the neighbours and find your feet.",
+   "scenes": [
+    {
+     "id": "hello",
+     "title": "Meet your neighbour",
+     "place": "The stairwell",
+     "placeEmoji": "🏠",
+     "personEmoji": "👵",
+     "person": "Auntie Wang, your neighbour",
+     "situation": "You have just moved in. Auntie Wang from next door is on the stairs. Be friendly.",
+     "beats": [
+      {
+       "says": null,
+       "kind": "say",
+       "goal": "Greet her",
+       "accept": [
+        {
+         "zh": "你好",
+         "en": "Hello"
+        },
+        {
+         "zh": "您好",
+         "en": "Hello (polite)"
+        },
+        {
+         "zh": "阿姨好",
+         "en": "Hello, auntie"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "你好！你好吗？",
+        "en": "Hello! How are you?"
+       },
+       "kind": "say",
+       "goal": "Say you are fine and ask her back",
+       "accept": [
+        {
+         "zh": "我很好，你呢？",
+         "en": "I'm fine, and you?"
+        },
+        {
+         "zh": "我很好",
+         "en": "I'm fine"
+        },
+        {
+         "zh": "还不错，你呢？",
+         "en": "Not bad, and you?"
+        },
+        {
+         "zh": "还不错",
+         "en": "Not bad"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "我也很好。认识你很高兴！",
+        "en": "I'm fine too. Nice to meet you!"
+       },
+       "kind": "say",
+       "goal": "Say it is nice to meet her",
+       "accept": [
+        {
+         "zh": "认识你很高兴",
+         "en": "Nice to meet you"
+        },
+        {
+         "zh": "认识您很高兴",
+         "en": "Nice to meet you (polite)"
+        },
+        {
+         "zh": "我也很高兴",
+         "en": "I'm glad too"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "我要去买菜。明天见！",
+        "en": "I'm off to buy vegetables. See you tomorrow!"
+       },
+       "kind": "say",
+       "goal": "Say see you tomorrow",
+       "accept": [
+        {
+         "zh": "明天见",
+         "en": "See you tomorrow"
+        },
+        {
+         "zh": "再见",
+         "en": "Goodbye"
+        }
+       ],
+       "options": []
+      }
+     ],
+     "farewell": null
+    },
+    {
+     "id": "introductions",
+     "title": "Register at the office",
+     "place": "The building office",
+     "placeEmoji": "🏢",
+     "personEmoji": "🧑‍💼",
+     "person": "Mr Chen, the building manager",
+     "situation": "New tenants have to register. Mr Chen has a form and a lot of questions.",
+     "beats": [
+      {
+       "says": {
+        "zh": "你好！你叫什么名字？",
+        "en": "Hello! What is your name?"
+       },
+       "kind": "say",
+       "goal": "Tell him your name",
+       "accept": [
+        {
+         "zh": "我叫…",
+         "en": "My name is …"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "你是哪国人？",
+        "en": "Which country are you from?"
+       },
+       "kind": "say",
+       "goal": "Say where you are from",
+       "accept": [
+        {
+         "zh": "我是美国人",
+         "en": "I am American"
+        },
+        {
+         "zh": "我是英国人",
+         "en": "I am British"
+        },
+        {
+         "zh": "我是…",
+         "en": "I am …"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "你会说中文吗？",
+        "en": "Can you speak Chinese?"
+       },
+       "kind": "say",
+       "goal": "Say you speak a little",
+       "accept": [
+        {
+         "zh": "我会说一点儿中文",
+         "en": "I can speak a little Chinese"
+        },
+        {
+         "zh": "我会说一点儿",
+         "en": "I can speak a little"
+        },
+        {
+         "zh": "会一点儿",
+         "en": "A little"
+        },
+        {
+         "zh": "一点儿",
+         "en": "A little"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "很好！你住在三楼。",
+        "en": "Very good! You live on the third floor."
+       },
+       "kind": "act",
+       "goal": "",
+       "accept": [],
+       "options": [
+        "Take the stairs to the third floor",
+        "Take the stairs to the fourth floor",
+        "Wait on the ground floor"
+       ]
+      }
+     ],
+     "farewell": null
+    },
+    {
+     "id": "numbers",
+     "title": "Buy breakfast",
+     "place": "The bun stall",
+     "placeEmoji": "🥟",
+     "personEmoji": "👨‍🍳",
+     "person": "Old Li, who sells steamed buns",
+     "situation": "The buns smell wonderful and you are hungry. You want two.",
+     "beats": [
+      {
+       "says": {
+        "zh": "早上好！你要几个包子？",
+        "en": "Good morning! How many buns do you want?"
+       },
+       "kind": "say",
+       "goal": "Ask for two",
+       "accept": [
+        {
+         "zh": "两个",
+         "en": "Two"
+        },
+        {
+         "zh": "我要两个",
+         "en": "I want two"
+        },
+        {
+         "zh": "我要两个包子",
+         "en": "I want two buns"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "两个包子，六块。",
+        "en": "Two buns, six yuan."
+       },
+       "kind": "act",
+       "goal": "",
+       "accept": [],
+       "options": [
+        "Hand over 6 元",
+        "Hand over 2 元",
+        "Hand over 10 元"
+       ]
+      },
+      {
+       "says": {
+        "zh": "你多大了？",
+        "en": "How old are you?"
+       },
+       "kind": "say",
+       "goal": "Tell him your age",
+       "accept": [
+        {
+         "zh": "我二十五岁",
+         "en": "I am twenty-five"
+        },
+        {
+         "zh": "我…岁",
+         "en": "I am … years old"
+        },
+        {
+         "zh": "我三十岁",
+         "en": "I am thirty"
+        },
+        {
+         "zh": "我二十岁",
+         "en": "I am twenty"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "我有三个孩子，他们也喜欢吃包子！",
+        "en": "I have three children, and they like buns too!"
+       },
+       "kind": "act",
+       "goal": "",
+       "accept": [],
+       "options": [
+        "Smile: he is telling you about his three children",
+        "Give him three more yuan",
+        "Order three more buns"
+       ]
+      }
+     ],
+     "farewell": null
+    },
+    {
+     "id": "time",
+     "title": "Fix a time with Lin",
+     "place": "A phone call",
+     "placeEmoji": "📱",
+     "personEmoji": "👩",
+     "person": "Lin, your friend in the city",
+     "situation": "Lin wants to show you around. She phones to fix a time. Listen for the day and the hour.",
+     "beats": [
+      {
+       "says": {
+        "zh": "喂！明天你有空吗？",
+        "en": "Hello! Are you free tomorrow?"
+       },
+       "kind": "say",
+       "goal": "Say you are free tomorrow afternoon",
+       "accept": [
+        {
+         "zh": "我明天下午有空",
+         "en": "I am free tomorrow afternoon"
+        },
+        {
+         "zh": "明天下午有空",
+         "en": "Free tomorrow afternoon"
+        },
+        {
+         "zh": "有空",
+         "en": "I'm free"
+        },
+        {
+         "zh": "我有空",
+         "en": "I'm free"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "太好了！我们几点见？",
+        "en": "Great! What time shall we meet?"
+       },
+       "kind": "say",
+       "goal": "Ask her what time it is now",
+       "accept": [
+        {
+         "zh": "现在几点？",
+         "en": "What time is it now?"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "现在三点半。我们明天下午四点见，好吗？",
+        "en": "It is half past three now. Let's meet tomorrow at four in the afternoon, OK?"
+       },
+       "kind": "act",
+       "goal": "",
+       "accept": [],
+       "options": [
+        "Write down: tomorrow, 4 pm",
+        "Write down: tomorrow, 3:30 pm",
+        "Write down: today, 4 pm"
+       ]
+      },
+      {
+       "says": {
+        "zh": "明天见！",
+        "en": "See you tomorrow!"
+       },
+       "kind": "say",
+       "goal": "Say see you tomorrow",
+       "accept": [
+        {
+         "zh": "明天见",
+         "en": "See you tomorrow"
+        },
+        {
+         "zh": "再见",
+         "en": "Goodbye"
+        }
+       ],
+       "options": []
+      }
+     ],
+     "farewell": null
+    },
+    {
+     "id": "survival",
+     "title": "A fast talker",
+     "place": "The corner shop",
+     "placeEmoji": "🏪",
+     "personEmoji": "👨‍🦳",
+     "person": "Uncle Zhao, the shopkeeper",
+     "situation": "Uncle Zhao is kind but talks like a machine gun. Slow him down.",
+     "beats": [
+      {
+       "says": {
+        "zh": "你好你好！你是新来的吧？住在哪儿啊？",
+        "en": "Hello hello! You're new, aren't you? Where do you live?"
+       },
+       "kind": "say",
+       "goal": "Tell him you do not understand",
+       "accept": [
+        {
+         "zh": "我听不懂",
+         "en": "I don't understand"
+        },
+        {
+         "zh": "听不懂",
+         "en": "Don't understand"
+        },
+        {
+         "zh": "对不起，我听不懂",
+         "en": "Sorry, I don't understand"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "哦，对不起！",
+        "en": "Oh, sorry!"
+       },
+       "kind": "say",
+       "goal": "Tell him it does not matter",
+       "accept": [
+        {
+         "zh": "没关系",
+         "en": "It doesn't matter"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": null,
+       "kind": "say",
+       "goal": "Ask him to speak a bit slower",
+       "accept": [
+        {
+         "zh": "请说慢一点儿",
+         "en": "Please speak a bit slower"
+        },
+        {
+         "zh": "慢一点儿",
+         "en": "A bit slower"
+        },
+        {
+         "zh": "请再说一遍",
+         "en": "Please say it again"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "你，住，在，哪儿？",
+        "en": "You. Live. Where?"
+       },
+       "kind": "act",
+       "goal": "",
+       "accept": [],
+       "options": [
+        "Point at the building next door",
+        "Show him the time",
+        "Hand him some money"
+       ]
+      },
+      {
+       "says": {
+        "zh": "欢迎你！这个送给你。",
+        "en": "Welcome! This is a present for you."
+       },
+       "kind": "say",
+       "goal": "Thank him",
+       "accept": [
+        {
+         "zh": "谢谢",
+         "en": "Thank you"
+        },
+        {
+         "zh": "谢谢你",
+         "en": "Thank you"
+        },
+        {
+         "zh": "谢谢您",
+         "en": "Thank you (polite)"
+        }
+       ],
+       "options": []
+      }
+     ],
+     "farewell": null
+    }
+   ]
+  },
+  {
+   "id": "market",
+   "zh": "市场",
+   "name": "The Market",
+   "emoji": "🥬",
+   "cost": 30,
+   "blurb": "Food, shops and getting around. Money changes hands here.",
+   "scenes": [
+    {
+     "id": "food",
+     "title": "Lunch at the noodle shop",
+     "place": "The noodle shop",
+     "placeEmoji": "🍜",
+     "personEmoji": "👩‍🍳",
+     "person": "Mrs Zhang, the owner",
+     "situation": "It is noon and the noodle shop is full. You want noodles, and you cannot eat spicy food.",
+     "beats": [
+      {
+       "says": null,
+       "kind": "say",
+       "goal": "Call the waiter to order",
+       "accept": [
+        {
+         "zh": "服务员，点菜",
+         "en": "Waiter, we'd like to order"
+        },
+        {
+         "zh": "服务员",
+         "en": "Waiter"
+        },
+        {
+         "zh": "点菜",
+         "en": "I'd like to order"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "来了！你想吃什么？",
+        "en": "Coming! What would you like to eat?"
+       },
+       "kind": "say",
+       "goal": "Order noodles",
+       "accept": [
+        {
+         "zh": "我想吃面条",
+         "en": "I'd like to eat noodles"
+        },
+        {
+         "zh": "我要面条",
+         "en": "I want noodles"
+        },
+        {
+         "zh": "面条",
+         "en": "Noodles"
+        },
+        {
+         "zh": "我要一碗面条",
+         "en": "I want a bowl of noodles"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "要辣的吗？",
+        "en": "Do you want it spicy?"
+       },
+       "kind": "say",
+       "goal": "Say not spicy",
+       "accept": [
+        {
+         "zh": "不要辣",
+         "en": "Not spicy"
+        },
+        {
+         "zh": "不要",
+         "en": "No"
+        },
+        {
+         "zh": "不要辣的",
+         "en": "Not the spicy one"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "好吃吗？",
+        "en": "Is it good?"
+       },
+       "kind": "say",
+       "goal": "Tell her it is delicious",
+       "accept": [
+        {
+         "zh": "很好吃",
+         "en": "It's delicious"
+        },
+        {
+         "zh": "好吃",
+         "en": "It's good"
+        },
+        {
+         "zh": "非常好吃",
+         "en": "It's really delicious"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": null,
+       "kind": "say",
+       "goal": "Ask for the bill",
+       "accept": [
+        {
+         "zh": "买单",
+         "en": "The bill, please"
+        },
+        {
+         "zh": "服务员，买单",
+         "en": "Waiter, the bill"
+        }
+       ],
+       "options": []
+      }
+     ],
+     "farewell": null
+    },
+    {
+     "id": "shopping",
+     "title": "Haggle for a jacket",
+     "place": "A clothes stall",
+     "placeEmoji": "🧥",
+     "personEmoji": "🧔",
+     "person": "Boss Liu, who never gives a first price twice",
+     "situation": "It is getting cold and you need a jacket. Boss Liu's first price is always too high.",
+     "beats": [
+      {
+       "says": null,
+       "kind": "say",
+       "goal": "Ask how much it is",
+       "accept": [
+        {
+         "zh": "这个多少钱？",
+         "en": "How much is this?"
+        },
+        {
+         "zh": "多少钱？",
+         "en": "How much?"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "这个三百块。",
+        "en": "This one is three hundred yuan."
+       },
+       "kind": "say",
+       "goal": "Say it is too expensive",
+       "accept": [
+        {
+         "zh": "太贵了",
+         "en": "Too expensive"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "那你说多少？",
+        "en": "Then how much do you say?"
+       },
+       "kind": "say",
+       "goal": "Ask for a better price",
+       "accept": [
+        {
+         "zh": "便宜一点儿吧",
+         "en": "A bit cheaper, please"
+        },
+        {
+         "zh": "便宜一点儿",
+         "en": "A bit cheaper"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "好吧，两百块。",
+        "en": "All right, two hundred yuan."
+       },
+       "kind": "act",
+       "goal": "",
+       "accept": [],
+       "options": [
+        "Pay 200 元",
+        "Pay 300 元",
+        "Pay 100 元"
+       ]
+      },
+      {
+       "says": null,
+       "kind": "say",
+       "goal": "Say you will take it",
+       "accept": [
+        {
+         "zh": "我要这个",
+         "en": "I'll take this one"
+        },
+        {
+         "zh": "我要了",
+         "en": "I'll take it"
+        },
+        {
+         "zh": "好，我要这个",
+         "en": "OK, I'll take this one"
+        }
+       ],
+       "options": []
+      }
+     ],
+     "farewell": null
+    },
+    {
+     "id": "directions",
+     "title": "Find the metro",
+     "place": "A street corner",
+     "placeEmoji": "🚇",
+     "personEmoji": "👮",
+     "person": "A police officer",
+     "situation": "You are meeting Lin across town and cannot find the metro station.",
+     "beats": [
+      {
+       "says": null,
+       "kind": "say",
+       "goal": "Ask where the metro station is",
+       "accept": [
+        {
+         "zh": "请问，地铁站在哪儿？",
+         "en": "Excuse me, where is the metro station?"
+        },
+        {
+         "zh": "地铁站在哪儿？",
+         "en": "Where is the metro station?"
+        },
+        {
+         "zh": "请问，地铁站在哪里？",
+         "en": "Excuse me, where is the metro station?"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "一直走，然后往左拐。",
+        "en": "Go straight ahead, then turn left."
+       },
+       "kind": "act",
+       "goal": "",
+       "accept": [],
+       "options": [
+        "Go straight, then turn left",
+        "Go straight, then turn right",
+        "Turn left straight away"
+       ]
+      },
+      {
+       "says": null,
+       "kind": "say",
+       "goal": "Ask if it is far",
+       "accept": [
+        {
+         "zh": "离这儿远吗？",
+         "en": "Is it far from here?"
+        },
+        {
+         "zh": "远吗？",
+         "en": "Is it far?"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "不远，走路五分钟。",
+        "en": "Not far, five minutes on foot."
+       },
+       "kind": "act",
+       "goal": "",
+       "accept": [],
+       "options": [
+        "Walk: it is only five minutes",
+        "Take a taxi: it is fifty minutes",
+        "Wait five minutes for a bus"
+       ]
+      },
+      {
+       "says": null,
+       "kind": "say",
+       "goal": "Thank the officer",
+       "accept": [
+        {
+         "zh": "谢谢",
+         "en": "Thank you"
+        },
+        {
+         "zh": "谢谢你",
+         "en": "Thank you"
+        },
+        {
+         "zh": "谢谢您",
+         "en": "Thank you (polite)"
+        }
+       ],
+       "options": []
+      }
+     ],
+     "farewell": null
+    },
+    {
+     "id": "family",
+     "title": "Tea with Auntie Wang",
+     "place": "Auntie Wang's kitchen",
+     "placeEmoji": "🫖",
+     "personEmoji": "👵",
+     "person": "Auntie Wang, your neighbour",
+     "situation": "Auntie Wang has invited you for tea. There are family photos everywhere, and she is curious about yours.",
+     "beats": [
+      {
+       "says": {
+        "zh": "这是我儿子，他住在上海。",
+        "en": "This is my son. He lives in Shanghai."
+       },
+       "kind": "act",
+       "goal": "",
+       "accept": [],
+       "options": [
+        "Look at the photo of her son",
+        "Look at the photo of her daughter",
+        "Look at the photo of her husband"
+       ]
+      },
+      {
+       "says": {
+        "zh": "你家有几口人？",
+        "en": "How many people are there in your family?"
+       },
+       "kind": "say",
+       "goal": "Say how many people are in your family",
+       "accept": [
+        {
+         "zh": "我家有四口人",
+         "en": "There are four people in my family"
+        },
+        {
+         "zh": "我家有三口人",
+         "en": "There are three people in my family"
+        },
+        {
+         "zh": "我家有五口人",
+         "en": "There are five people in my family"
+        },
+        {
+         "zh": "我家有…",
+         "en": "My family has …"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "你有孩子吗？",
+        "en": "Do you have children?"
+       },
+       "kind": "say",
+       "goal": "Say you do not have children",
+       "accept": [
+        {
+         "zh": "我没有孩子",
+         "en": "I don't have children"
+        },
+        {
+         "zh": "没有",
+         "en": "No"
+        },
+        {
+         "zh": "我有孩子",
+         "en": "I have children"
+        },
+        {
+         "zh": "有",
+         "en": "Yes"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "你爸爸做什么工作？",
+        "en": "What work does your dad do?"
+       },
+       "kind": "say",
+       "goal": "Say your dad is a doctor",
+       "accept": [
+        {
+         "zh": "我爸爸是医生",
+         "en": "My dad is a doctor"
+        },
+        {
+         "zh": "我爸爸是老师",
+         "en": "My dad is a teacher"
+        },
+        {
+         "zh": "我爸爸是…",
+         "en": "My dad is …"
+        }
+       ],
+       "options": []
+      }
+     ],
+     "farewell": null
+    },
+    {
+     "id": "work",
+     "title": "Small talk in the taxi",
+     "place": "A taxi",
+     "placeEmoji": "🚕",
+     "personEmoji": "👨‍✈️",
+     "person": "Master Sun, the driver",
+     "situation": "The metro is closed, so you take a taxi. Master Sun likes to chat with his passengers.",
+     "beats": [
+      {
+       "says": {
+        "zh": "你好！你去哪儿？",
+        "en": "Hello! Where are you going?"
+       },
+       "kind": "say",
+       "goal": "Say you want to go to the airport",
+       "accept": [
+        {
+         "zh": "我想去机场",
+         "en": "I want to go to the airport"
+        },
+        {
+         "zh": "去机场",
+         "en": "To the airport"
+        },
+        {
+         "zh": "我去机场",
+         "en": "I'm going to the airport"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "好。你做什么工作？",
+        "en": "OK. What work do you do?"
+       },
+       "kind": "say",
+       "goal": "Say you are a teacher",
+       "accept": [
+        {
+         "zh": "我是老师",
+         "en": "I am a teacher"
+        },
+        {
+         "zh": "我在一家公司工作",
+         "en": "I work at a company"
+        },
+        {
+         "zh": "我是…",
+         "en": "I am …"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "你的中文很好！",
+        "en": "Your Chinese is very good!"
+       },
+       "kind": "say",
+       "goal": "Say you are learning Chinese",
+       "accept": [
+        {
+         "zh": "我在学中文",
+         "en": "I am learning Chinese"
+        },
+        {
+         "zh": "谢谢，我在学中文",
+         "en": "Thanks, I am learning Chinese"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "你工作忙吗？",
+        "en": "Is your work busy?"
+       },
+       "kind": "say",
+       "goal": "Say it has been very busy lately",
+       "accept": [
+        {
+         "zh": "最近很忙",
+         "en": "It's been very busy lately"
+        },
+        {
+         "zh": "很忙",
+         "en": "Very busy"
+        },
+        {
+         "zh": "不太忙",
+         "en": "Not very busy"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "机场到了，一百块。",
+        "en": "Here is the airport. One hundred yuan."
+       },
+       "kind": "act",
+       "goal": "",
+       "accept": [],
+       "options": [
+        "Pay 100 元",
+        "Pay 1000 元",
+        "Pay 10 元"
+       ]
+      }
+     ],
+     "farewell": null
+    }
+   ]
+  },
+  {
+   "id": "park",
+   "zh": "公园",
+   "name": "The Park",
+   "emoji": "🌳",
+   "cost": 60,
+   "blurb": "Friends, free time and talking about yourself.",
+   "scenes": [
+    {
+     "id": "likes",
+     "title": "A new friend",
+     "place": "A park bench",
+     "placeEmoji": "🪁",
+     "personEmoji": "🧑‍🎤",
+     "person": "Xiao Ming, Lin's friend",
+     "situation": "Lin has brought her friend Xiao Ming along. See if you two have anything in common.",
+     "beats": [
+      {
+       "says": {
+        "zh": "你喜欢做什么？",
+        "en": "What do you like to do?"
+       },
+       "kind": "say",
+       "goal": "Say you like listening to music",
+       "accept": [
+        {
+         "zh": "我喜欢听音乐",
+         "en": "I like listening to music"
+        },
+        {
+         "zh": "我喜欢看电影",
+         "en": "I like watching films"
+        },
+        {
+         "zh": "我喜欢…",
+         "en": "I like …"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "我也是！你喜欢运动吗？",
+        "en": "Me too! Do you like sport?"
+       },
+       "kind": "say",
+       "goal": "Say you do not really like sport",
+       "accept": [
+        {
+         "zh": "我不太喜欢运动",
+         "en": "I don't really like sport"
+        },
+        {
+         "zh": "不太喜欢",
+         "en": "Not really"
+        },
+        {
+         "zh": "我喜欢运动",
+         "en": "I like sport"
+        },
+        {
+         "zh": "喜欢",
+         "en": "I do"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "周末我常常去爬山。",
+        "en": "I often go hiking at the weekend."
+       },
+       "kind": "act",
+       "goal": "",
+       "accept": [],
+       "options": [
+        "Picture him on a mountain at the weekend",
+        "Picture him at the cinema at the weekend",
+        "Picture him at work at the weekend"
+       ]
+      },
+      {
+       "says": {
+        "zh": "这个周末你想去吗？",
+        "en": "Do you want to go this weekend?"
+       },
+       "kind": "say",
+       "goal": "Say let's go together",
+       "accept": [
+        {
+         "zh": "我们一起去吧",
+         "en": "Let's go together"
+        },
+        {
+         "zh": "好，我们一起去吧",
+         "en": "OK, let's go together"
+        },
+        {
+         "zh": "想去",
+         "en": "I want to go"
+        },
+        {
+         "zh": "我想去",
+         "en": "I want to go"
+        }
+       ],
+       "options": []
+      }
+     ],
+     "farewell": null
+    },
+    {
+     "id": "routine",
+     "title": "The morning regular",
+     "place": "The coffee cart",
+     "placeEmoji": "☕",
+     "personEmoji": "👩‍🦱",
+     "person": "Xiao Yu, the barista",
+     "situation": "You buy a coffee from Xiao Yu every morning. Today she has time to talk.",
+     "beats": [
+      {
+       "says": {
+        "zh": "早！你平时几点起床？",
+        "en": "Morning! What time do you usually get up?"
+       },
+       "kind": "say",
+       "goal": "Say you get up at seven every day",
+       "accept": [
+        {
+         "zh": "我每天七点起床",
+         "en": "I get up at seven every day"
+        },
+        {
+         "zh": "七点",
+         "en": "Seven o'clock"
+        },
+        {
+         "zh": "我七点起床",
+         "en": "I get up at seven"
+        },
+        {
+         "zh": "我每天六点起床",
+         "en": "I get up at six every day"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "你怎么上班？",
+        "en": "How do you get to work?"
+       },
+       "kind": "say",
+       "goal": "Say you take the metro to work",
+       "accept": [
+        {
+         "zh": "我坐地铁上班",
+         "en": "I take the metro to work"
+        },
+        {
+         "zh": "坐地铁",
+         "en": "By metro"
+        },
+        {
+         "zh": "我坐地铁",
+         "en": "I take the metro"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "你几点下班？",
+        "en": "What time do you finish work?"
+       },
+       "kind": "say",
+       "goal": "Say you finish at six",
+       "accept": [
+        {
+         "zh": "我六点下班",
+         "en": "I finish work at six"
+        },
+        {
+         "zh": "六点",
+         "en": "Six o'clock"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "你的咖啡好了，十五块。",
+        "en": "Your coffee is ready. Fifteen yuan."
+       },
+       "kind": "act",
+       "goal": "",
+       "accept": [],
+       "options": [
+        "Pay 15 元",
+        "Pay 50 元",
+        "Pay 5 元"
+       ]
+      }
+     ],
+     "farewell": null
+    },
+    {
+     "id": "past",
+     "title": "What did you do?",
+     "place": "The park gate",
+     "placeEmoji": "⛩️",
+     "personEmoji": "👩",
+     "person": "Lin, your friend",
+     "situation": "It is Monday. Lin wants to hear about your weekend.",
+     "beats": [
+      {
+       "says": {
+        "zh": "你吃饭了吗？",
+        "en": "Have you eaten?"
+       },
+       "kind": "say",
+       "goal": "Say you have already eaten",
+       "accept": [
+        {
+         "zh": "我已经吃了",
+         "en": "I've already eaten"
+        },
+        {
+         "zh": "吃了",
+         "en": "I've eaten"
+        },
+        {
+         "zh": "我吃了",
+         "en": "I've eaten"
+        },
+        {
+         "zh": "还没吃",
+         "en": "Not yet"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "上个周末你做了什么？",
+        "en": "What did you do last weekend?"
+       },
+       "kind": "say",
+       "goal": "Say you went to the shop yesterday",
+       "accept": [
+        {
+         "zh": "昨天我去了商店",
+         "en": "Yesterday I went to the shop"
+        },
+        {
+         "zh": "我去了商店",
+         "en": "I went to the shop"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "你买了什么？",
+        "en": "What did you buy?"
+       },
+       "kind": "say",
+       "goal": "Say you bought a piece of clothing",
+       "accept": [
+        {
+         "zh": "我买了一件衣服",
+         "en": "I bought a piece of clothing"
+        },
+        {
+         "zh": "一件衣服",
+         "en": "A piece of clothing"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "你去过北京吗？",
+        "en": "Have you ever been to Beijing?"
+       },
+       "kind": "say",
+       "goal": "Say you have not been to Beijing yet",
+       "accept": [
+        {
+         "zh": "我还没去过北京",
+         "en": "I haven't been to Beijing yet"
+        },
+        {
+         "zh": "还没去过",
+         "en": "Not yet"
+        },
+        {
+         "zh": "没去过",
+         "en": "Never been"
+        },
+        {
+         "zh": "我去过两次",
+         "en": "I've been twice"
+        },
+        {
+         "zh": "去过",
+         "en": "I have"
+        }
+       ],
+       "options": []
+      }
+     ],
+     "farewell": null
+    },
+    {
+     "id": "plans",
+     "title": "Plans for tomorrow",
+     "place": "By the lake",
+     "placeEmoji": "🛶",
+     "personEmoji": "🧑‍🎤",
+     "person": "Xiao Ming, your friend",
+     "situation": "Xiao Ming is planning something. Find out what, and whether the weather will hold.",
+     "beats": [
+      {
+       "says": {
+        "zh": "明天你打算做什么？",
+        "en": "What do you plan to do tomorrow?"
+       },
+       "kind": "say",
+       "goal": "Say you are going to see a friend",
+       "accept": [
+        {
+         "zh": "我要去看朋友",
+         "en": "I'm going to see a friend"
+        },
+        {
+         "zh": "我去看朋友",
+         "en": "I'm going to see a friend"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "明天会下雨吗？",
+        "en": "Will it rain tomorrow?"
+       },
+       "kind": "say",
+       "goal": "Say you do not think so",
+       "accept": [
+        {
+         "zh": "我觉得不会",
+         "en": "I don't think so"
+        },
+        {
+         "zh": "不会",
+         "en": "It won't"
+        },
+        {
+         "zh": "我觉得会",
+         "en": "I think it will"
+        },
+        {
+         "zh": "会",
+         "en": "It will"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "那我们周末一起吃饭吧！",
+        "en": "Then let's have a meal together at the weekend!"
+       },
+       "kind": "act",
+       "goal": "",
+       "accept": [],
+       "options": [
+        "Keep the weekend free for a meal with him",
+        "Keep tomorrow free for a meal with him",
+        "Keep the weekend free for a hike with him"
+       ]
+      },
+      {
+       "says": null,
+       "kind": "say",
+       "goal": "Tell him it is a good idea",
+       "accept": [
+        {
+         "zh": "好主意",
+         "en": "Good idea"
+        },
+        {
+         "zh": "好",
+         "en": "OK"
+        },
+        {
+         "zh": "好的",
+         "en": "OK"
+        },
+        {
+         "zh": "太好了",
+         "en": "That's great"
+        }
+       ],
+       "options": []
+      }
+     ],
+     "farewell": null
+    },
+    {
+     "id": "feelings",
+     "title": "A rainy day",
+     "place": "Under a pavilion",
+     "placeEmoji": "🌧️",
+     "personEmoji": "👵",
+     "person": "Auntie Wang, your neighbour",
+     "situation": "It has started to rain and you shelter with Auntie Wang. She looks at you with concern.",
+     "beats": [
+      {
+       "says": {
+        "zh": "今天天气怎么样？",
+        "en": "How is the weather today?"
+       },
+       "kind": "say",
+       "goal": "Say it is raining outside",
+       "accept": [
+        {
+         "zh": "外面在下雨",
+         "en": "It's raining outside"
+        },
+        {
+         "zh": "在下雨",
+         "en": "It's raining"
+        },
+        {
+         "zh": "下雨了",
+         "en": "It's raining"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "你怎么了？",
+        "en": "What's wrong?"
+       },
+       "kind": "say",
+       "goal": "Say you are a bit tired",
+       "accept": [
+        {
+         "zh": "我有点儿累",
+         "en": "I'm a bit tired"
+        },
+        {
+         "zh": "有点儿累",
+         "en": "A bit tired"
+        },
+        {
+         "zh": "我很累",
+         "en": "I'm very tired"
+        },
+        {
+         "zh": "我不太舒服",
+         "en": "I don't feel very well"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "今天很冷，你穿得太少了！",
+        "en": "It's very cold today, and you are wearing too little!"
+       },
+       "kind": "act",
+       "goal": "",
+       "accept": [],
+       "options": [
+        "Put on your jacket",
+        "Take off your jacket",
+        "Open your umbrella"
+       ]
+      },
+      {
+       "says": {
+        "zh": "回家吧，好好休息。",
+        "en": "Go home and have a good rest."
+       },
+       "kind": "say",
+       "goal": "Thank her",
+       "accept": [
+        {
+         "zh": "谢谢",
+         "en": "Thank you"
+        },
+        {
+         "zh": "谢谢你",
+         "en": "Thank you"
+        },
+        {
+         "zh": "谢谢您",
+         "en": "Thank you (polite)"
+        },
+        {
+         "zh": "谢谢阿姨",
+         "en": "Thank you, auntie"
+        }
+       ],
+       "options": []
+      }
+     ],
+     "farewell": null
+    }
+   ]
+  },
+  {
+   "id": "station",
+   "zh": "火车站",
+   "name": "The Station",
+   "emoji": "🚉",
+   "cost": 100,
+   "blurb": "Tickets, hotels, phone calls and things going wrong.",
+   "scenes": [
+    {
+     "id": "comparing",
+     "title": "Two phones",
+     "place": "The phone shop",
+     "placeEmoji": "📱",
+     "personEmoji": "🧑‍💻",
+     "person": "Xiao Gao, the salesman",
+     "situation": "Your phone is dying. Xiao Gao has two on the counter and wants to sell you the dear one.",
+     "beats": [
+      {
+       "says": {
+        "zh": "这个比那个好。",
+        "en": "This one is better than that one."
+       },
+       "kind": "say",
+       "goal": "Ask which one is cheaper",
+       "accept": [
+        {
+         "zh": "哪个更便宜？",
+         "en": "Which one is cheaper?"
+        },
+        {
+         "zh": "哪个便宜？",
+         "en": "Which one is cheap?"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "那个便宜，可是这个更快。",
+        "en": "That one is cheaper, but this one is faster."
+       },
+       "kind": "act",
+       "goal": "",
+       "accept": [],
+       "options": [
+        "Note that the one he is holding is faster but dearer",
+        "Note that the one he is holding is cheaper",
+        "Note that the two cost the same"
+       ]
+      },
+      {
+       "says": null,
+       "kind": "say",
+       "goal": "Say you think this one is the best",
+       "accept": [
+        {
+         "zh": "我觉得这个最好",
+         "en": "I think this one is the best"
+        },
+        {
+         "zh": "这个最好",
+         "en": "This one is the best"
+        },
+        {
+         "zh": "这个好",
+         "en": "This one is good"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "可以刷卡，也可以用手机。",
+        "en": "You can pay by card, or with your phone."
+       },
+       "kind": "say",
+       "goal": "Say you will pay with your phone",
+       "accept": [
+        {
+         "zh": "我用手机付钱",
+         "en": "I'll pay with my phone"
+        },
+        {
+         "zh": "用手机",
+         "en": "By phone"
+        },
+        {
+         "zh": "刷卡",
+         "en": "By card"
+        },
+        {
+         "zh": "我刷卡",
+         "en": "I'll pay by card"
+        }
+       ],
+       "options": []
+      }
+     ],
+     "farewell": null
+    },
+    {
+     "id": "ability",
+     "title": "A favour",
+     "place": "The museum door",
+     "placeEmoji": "🏛️",
+     "personEmoji": "💂",
+     "person": "The museum guard",
+     "situation": "You want to see the museum and take some photos. The guard decides who gets in.",
+     "beats": [
+      {
+       "says": null,
+       "kind": "say",
+       "goal": "Ask if you may come in",
+       "accept": [
+        {
+         "zh": "我可以进来吗？",
+         "en": "May I come in?"
+        },
+        {
+         "zh": "可以进来吗？",
+         "en": "May I come in?"
+        },
+        {
+         "zh": "我可以进去吗？",
+         "en": "May I go in?"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "可以，请进。",
+        "en": "You may. Come in, please."
+       },
+       "kind": "say",
+       "goal": "Ask if you can take photos here",
+       "accept": [
+        {
+         "zh": "这儿可以拍照吗？",
+         "en": "Can I take photos here?"
+        },
+        {
+         "zh": "可以拍照吗？",
+         "en": "Can I take photos?"
+        },
+        {
+         "zh": "这里可以拍照吗？",
+         "en": "Can I take photos here?"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "这儿不可以，外面可以。",
+        "en": "Not in here. Outside you can."
+       },
+       "kind": "act",
+       "goal": "",
+       "accept": [],
+       "options": [
+        "Put the camera away until you are outside",
+        "Start taking photos inside",
+        "Leave your camera with the guard"
+       ]
+      },
+      {
+       "says": null,
+       "kind": "say",
+       "goal": "Ask him to help you for a moment",
+       "accept": [
+        {
+         "zh": "你能帮我一下吗？",
+         "en": "Can you help me for a moment?"
+        },
+        {
+         "zh": "能帮我一下吗？",
+         "en": "Can you help me?"
+        },
+        {
+         "zh": "请帮帮我",
+         "en": "Please help me"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "没问题！",
+        "en": "No problem!"
+       },
+       "kind": "act",
+       "goal": "",
+       "accept": [],
+       "options": [
+        "Hand him your camera for a photo of you outside",
+        "Walk away: he said no",
+        "Pay him"
+       ]
+      }
+     ],
+     "farewell": null
+    },
+    {
+     "id": "arranging",
+     "title": "Call Lin",
+     "place": "A phone call",
+     "placeEmoji": "📞",
+     "personEmoji": "👩",
+     "person": "Lin, your friend",
+     "situation": "You want to see Lin before your trip. Phone her and fix a day and a place.",
+     "beats": [
+      {
+       "says": null,
+       "kind": "say",
+       "goal": "Start the call",
+       "accept": [
+        {
+         "zh": "喂，你好",
+         "en": "Hello?"
+        },
+        {
+         "zh": "喂",
+         "en": "Hello?"
+        },
+        {
+         "zh": "你好",
+         "en": "Hello"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "喂！是你啊！",
+        "en": "Hello! It's you!"
+       },
+       "kind": "say",
+       "goal": "Ask if now is a good time",
+       "accept": [
+        {
+         "zh": "你现在方便吗？",
+         "en": "Is now a good time?"
+        },
+        {
+         "zh": "现在方便吗？",
+         "en": "Is now a good time?"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "方便，你说吧。",
+        "en": "It is. Go ahead."
+       },
+       "kind": "say",
+       "goal": "Ask when she is free",
+       "accept": [
+        {
+         "zh": "你什么时候有空？",
+         "en": "When are you free?"
+        },
+        {
+         "zh": "什么时候有空？",
+         "en": "When are you free?"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "星期六怎么样？",
+        "en": "How about Saturday?"
+       },
+       "kind": "act",
+       "goal": "",
+       "accept": [],
+       "options": [
+        "Mark Saturday in your calendar",
+        "Mark Sunday in your calendar",
+        "Mark Friday in your calendar"
+       ]
+      },
+      {
+       "says": null,
+       "kind": "say",
+       "goal": "Ask where you will meet",
+       "accept": [
+        {
+         "zh": "我们在哪儿见面？",
+         "en": "Where shall we meet?"
+        },
+        {
+         "zh": "在哪儿见面？",
+         "en": "Where shall we meet?"
+        },
+        {
+         "zh": "我们在哪儿见？",
+         "en": "Where shall we meet?"
+        }
+       ],
+       "options": []
+      }
+     ],
+     "farewell": {
+      "zh": "在火车站吧。不见不散！",
+      "en": "At the train station. Be there or be square!"
+     }
+    },
+    {
+     "id": "travel",
+     "title": "A ticket to Shanghai",
+     "place": "The ticket window",
+     "placeEmoji": "🎫",
+     "personEmoji": "👩‍💼",
+     "person": "The ticket clerk",
+     "situation": "You are off to Shanghai for the weekend. The queue behind you is long, so be quick.",
+     "beats": [
+      {
+       "says": null,
+       "kind": "say",
+       "goal": "Ask for a ticket to Shanghai",
+       "accept": [
+        {
+         "zh": "我要买一张去上海的票",
+         "en": "I want to buy a ticket to Shanghai"
+        },
+        {
+         "zh": "一张去上海的票",
+         "en": "One ticket to Shanghai"
+        },
+        {
+         "zh": "我要一张去上海的票",
+         "en": "I want a ticket to Shanghai"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "今天的还是明天的？",
+        "en": "For today or for tomorrow?"
+       },
+       "kind": "say",
+       "goal": "Say tomorrow",
+       "accept": [
+        {
+         "zh": "明天的",
+         "en": "Tomorrow's"
+        },
+        {
+         "zh": "明天",
+         "en": "Tomorrow"
+        },
+        {
+         "zh": "今天的",
+         "en": "Today's"
+        },
+        {
+         "zh": "今天",
+         "en": "Today"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": null,
+       "kind": "say",
+       "goal": "Ask what time it leaves",
+       "accept": [
+        {
+         "zh": "几点出发？",
+         "en": "What time does it leave?"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "早上八点出发，三号站台。",
+        "en": "It leaves at eight in the morning, platform three."
+       },
+       "kind": "act",
+       "goal": "",
+       "accept": [],
+       "options": [
+        "Be at platform 3 before 8 am",
+        "Be at platform 8 before 3 pm",
+        "Be at platform 3 before 8 pm"
+       ]
+      },
+      {
+       "says": null,
+       "kind": "say",
+       "goal": "Ask where the toilet is",
+       "accept": [
+        {
+         "zh": "洗手间在哪儿？",
+         "en": "Where is the toilet?"
+        },
+        {
+         "zh": "请问，洗手间在哪儿？",
+         "en": "Excuse me, where is the toilet?"
+        },
+        {
+         "zh": "洗手间在哪里？",
+         "en": "Where is the toilet?"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "往右拐。一路平安！",
+        "en": "Turn right. Have a safe trip!"
+       },
+       "kind": "act",
+       "goal": "",
+       "accept": [],
+       "options": [
+        "Turn right",
+        "Turn left",
+        "Go straight ahead"
+       ]
+      }
+     ],
+     "farewell": null
+    },
+    {
+     "id": "health",
+     "title": "At the pharmacy",
+     "place": "The pharmacy",
+     "placeEmoji": "💊",
+     "personEmoji": "👩‍⚕️",
+     "person": "The pharmacist",
+     "situation": "You wake up in Shanghai feeling awful. You find a pharmacy.",
+     "beats": [
+      {
+       "says": {
+        "zh": "你好，你怎么了？",
+        "en": "Hello. What's wrong?"
+       },
+       "kind": "say",
+       "goal": "Say you have a headache",
+       "accept": [
+        {
+         "zh": "我头疼",
+         "en": "I have a headache"
+        },
+        {
+         "zh": "头疼",
+         "en": "Headache"
+        },
+        {
+         "zh": "我生病了",
+         "en": "I'm ill"
+        },
+        {
+         "zh": "我不太舒服",
+         "en": "I don't feel very well"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "你感冒了吗？",
+        "en": "Have you caught a cold?"
+       },
+       "kind": "say",
+       "goal": "Say you have caught a cold",
+       "accept": [
+        {
+         "zh": "我感冒了",
+         "en": "I've caught a cold"
+        },
+        {
+         "zh": "感冒了",
+         "en": "Caught a cold"
+        },
+        {
+         "zh": "是的",
+         "en": "Yes"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "这个药，一天吃三次。",
+        "en": "This medicine: take it three times a day."
+       },
+       "kind": "act",
+       "goal": "",
+       "accept": [],
+       "options": [
+        "Take it three times a day",
+        "Take three at once",
+        "Take it once every three days"
+       ]
+      },
+      {
+       "says": null,
+       "kind": "say",
+       "goal": "Ask if you need to see a doctor",
+       "accept": [
+        {
+         "zh": "我需要看医生吗？",
+         "en": "Do I need to see a doctor?"
+        },
+        {
+         "zh": "需要看医生吗？",
+         "en": "Do I need to see a doctor?"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "不用，别担心。好好休息。",
+        "en": "No need, don't worry. Have a good rest."
+       },
+       "kind": "say",
+       "goal": "Thank her",
+       "accept": [
+        {
+         "zh": "谢谢",
+         "en": "Thank you"
+        },
+        {
+         "zh": "谢谢你",
+         "en": "Thank you"
+        },
+        {
+         "zh": "谢谢您",
+         "en": "Thank you (polite)"
+        }
+       ],
+       "options": []
+      }
+     ],
+     "farewell": null
+    }
+   ]
+  },
+  {
+   "id": "teahouse",
+   "zh": "茶馆",
+   "name": "The Teahouse",
+   "emoji": "🍵",
+   "cost": 150,
+   "blurb": "Long talks, opinions and evenings out. Real conversation.",
+   "scenes": [
+    {
+     "id": "opinions",
+     "title": "The film debate",
+     "place": "A table by the window",
+     "placeEmoji": "🎬",
+     "personEmoji": "🧑‍🎤",
+     "person": "Xiao Ming, your friend",
+     "situation": "You and Xiao Ming have just seen a film. He loved it. You are less sure.",
+     "beats": [
+      {
+       "says": {
+        "zh": "这个电影，你觉得怎么样？",
+        "en": "What did you think of this film?"
+       },
+       "kind": "say",
+       "goal": "Say you think it is very good",
+       "accept": [
+        {
+         "zh": "我觉得很好",
+         "en": "I think it's very good"
+        },
+        {
+         "zh": "很好",
+         "en": "Very good"
+        },
+        {
+         "zh": "我觉得不太好",
+         "en": "I think it's not very good"
+        },
+        {
+         "zh": "我觉得很有意思",
+         "en": "I think it's very interesting"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "我觉得这是今年最好的电影！",
+        "en": "I think it is the best film of the year!"
+       },
+       "kind": "say",
+       "goal": "Say you do not think so",
+       "accept": [
+        {
+         "zh": "我不这么认为",
+         "en": "I don't think so"
+        },
+        {
+         "zh": "我不同意",
+         "en": "I disagree"
+        },
+        {
+         "zh": "我同意",
+         "en": "I agree"
+        },
+        {
+         "zh": "你说得对",
+         "en": "You're right"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "为什么？",
+        "en": "Why?"
+       },
+       "kind": "say",
+       "goal": "Say that although it is hard, it is interesting",
+       "accept": [
+        {
+         "zh": "虽然很难，但是很有意思",
+         "en": "Although it's hard, it's very interesting"
+        },
+        {
+         "zh": "很难，但是很有意思",
+         "en": "Hard, but very interesting"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "可能吧。下次你选电影！",
+        "en": "Maybe. Next time you choose the film!"
+       },
+       "kind": "act",
+       "goal": "",
+       "accept": [],
+       "options": [
+        "Agree to pick the next film",
+        "Agree to pay for the next film",
+        "Agree to see this film again"
+       ]
+      }
+     ],
+     "farewell": null
+    },
+    {
+     "id": "reacting",
+     "title": "A long story",
+     "place": "The teahouse counter",
+     "placeEmoji": "🍵",
+     "personEmoji": "👴",
+     "person": "Grandpa Zhou, the owner",
+     "situation": "Grandpa Zhou tells stories to anyone who listens well. Show him you are following.",
+     "beats": [
+      {
+       "says": {
+        "zh": "我年轻的时候，在北京工作。",
+        "en": "When I was young, I worked in Beijing."
+       },
+       "kind": "say",
+       "goal": "React with interest",
+       "accept": [
+        {
+         "zh": "真的吗？",
+         "en": "Really?"
+        },
+        {
+         "zh": "真的？",
+         "en": "Really?"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "真的！那时候我认识了我太太。",
+        "en": "Really! That is when I met my wife."
+       },
+       "kind": "say",
+       "goal": "Ask what happened next",
+       "accept": [
+        {
+         "zh": "然后呢？",
+         "en": "And then?"
+        },
+        {
+         "zh": "然后？",
+         "en": "Then?"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "然后我们开了这家茶馆。",
+        "en": "Then we opened this teahouse."
+       },
+       "kind": "say",
+       "goal": "Say so that is how it is",
+       "accept": [
+        {
+         "zh": "原来是这样",
+         "en": "So that's how it is"
+        },
+        {
+         "zh": "我明白了",
+         "en": "I understand now"
+        },
+        {
+         "zh": "太好了",
+         "en": "That's great"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "你喝过这种茶吗？",
+        "en": "Have you ever drunk this kind of tea?"
+       },
+       "kind": "say",
+       "goal": "Ask what this means",
+       "accept": [
+        {
+         "zh": "这是什么意思？",
+         "en": "What does this mean?"
+        },
+        {
+         "zh": "什么意思？",
+         "en": "What does it mean?"
+        },
+        {
+         "zh": "没喝过",
+         "en": "Never"
+        },
+        {
+         "zh": "我没喝过",
+         "en": "I never have"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "来，我请你喝一杯。",
+        "en": "Come, have a cup on me."
+       },
+       "kind": "act",
+       "goal": "",
+       "accept": [],
+       "options": [
+        "Accept the cup: it is his treat",
+        "Take out your wallet",
+        "Order a second cup"
+       ]
+      }
+     ],
+     "farewell": null
+    },
+    {
+     "id": "learning",
+     "title": "How is your Chinese?",
+     "place": "A corner table",
+     "placeEmoji": "📚",
+     "personEmoji": "👩‍🏫",
+     "person": "Teacher He, a retired teacher",
+     "situation": "Teacher He hears your accent and wants to know all about your studies.",
+     "beats": [
+      {
+       "says": {
+        "zh": "你学中文多长时间了？",
+        "en": "How long have you been learning Chinese?"
+       },
+       "kind": "say",
+       "goal": "Say you have been learning for half a year",
+       "accept": [
+        {
+         "zh": "我学了半年了",
+         "en": "I've been learning for half a year"
+        },
+        {
+         "zh": "半年了",
+         "en": "Half a year"
+        },
+        {
+         "zh": "我学了一年了",
+         "en": "I've been learning for a year"
+        },
+        {
+         "zh": "我学了…了",
+         "en": "I've been learning for …"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "你是在哪儿学的？",
+        "en": "Where did you learn it?"
+       },
+       "kind": "say",
+       "goal": "Say you study at home by yourself",
+       "accept": [
+        {
+         "zh": "我自己在家学",
+         "en": "I study at home by myself"
+        },
+        {
+         "zh": "在家学",
+         "en": "At home"
+        },
+        {
+         "zh": "自己学",
+         "en": "By myself"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "你觉得中文难吗？",
+        "en": "Do you find Chinese hard?"
+       },
+       "kind": "say",
+       "goal": "Say the tones are hard",
+       "accept": [
+        {
+         "zh": "中文的声调很难",
+         "en": "The tones of Chinese are hard"
+        },
+        {
+         "zh": "声调很难",
+         "en": "The tones are hard"
+        },
+        {
+         "zh": "很难",
+         "en": "Very hard"
+        },
+        {
+         "zh": "不太难",
+         "en": "Not very hard"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "慢慢来。多说多练！",
+        "en": "Take it slowly. Speak more, practise more!"
+       },
+       "kind": "act",
+       "goal": "",
+       "accept": [],
+       "options": [
+        "Nod: she says to take it slowly and practise",
+        "Leave: she says you are too slow",
+        "Speak faster: she says to hurry up"
+       ]
+      }
+     ],
+     "farewell": null
+    },
+    {
+     "id": "friends",
+     "title": "Dinner is on you",
+     "place": "The hotpot place",
+     "placeEmoji": "🍲",
+     "personEmoji": "👩",
+     "person": "Lin and her friends",
+     "situation": "Lin has helped you since the day you arrived. Tonight you are paying, whatever she says.",
+     "beats": [
+      {
+       "says": {
+        "zh": "你想喝点儿什么？",
+        "en": "What would you like to drink?"
+       },
+       "kind": "say",
+       "goal": "Order two bottles of beer",
+       "accept": [
+        {
+         "zh": "来两瓶啤酒",
+         "en": "Two bottles of beer, please"
+        },
+        {
+         "zh": "两瓶啤酒",
+         "en": "Two bottles of beer"
+        },
+        {
+         "zh": "啤酒",
+         "en": "Beer"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": null,
+       "kind": "say",
+       "goal": "Raise your glass",
+       "accept": [
+        {
+         "zh": "干杯",
+         "en": "Cheers"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "干杯！多吃点儿！",
+        "en": "Cheers! Have some more!"
+       },
+       "kind": "say",
+       "goal": "Say you are full",
+       "accept": [
+        {
+         "zh": "我吃饱了",
+         "en": "I'm full"
+        },
+        {
+         "zh": "吃饱了",
+         "en": "Full"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "今天我来买单。",
+        "en": "I'll get the bill today."
+       },
+       "kind": "say",
+       "goal": "Insist that it is your treat",
+       "accept": [
+        {
+         "zh": "我请客",
+         "en": "It's my treat"
+        },
+        {
+         "zh": "今天我请客",
+         "en": "Today it's my treat"
+        },
+        {
+         "zh": "不，我请客",
+         "en": "No, it's my treat"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "好吧，下次我请你！",
+        "en": "All right, next time it's on me!"
+       },
+       "kind": "act",
+       "goal": "",
+       "accept": [],
+       "options": [
+        "Pay the bill tonight; she pays next time",
+        "Let her pay tonight",
+        "Split the bill"
+       ]
+      }
+     ],
+     "farewell": null
+    },
+    {
+     "id": "goodbye",
+     "title": "The last train",
+     "place": "The teahouse door",
+     "placeEmoji": "🌙",
+     "personEmoji": "👴",
+     "person": "Grandpa Zhou and your friends",
+     "situation": "It is late and the last metro leaves soon. Leave politely: these are your people now.",
+     "beats": [
+      {
+       "says": null,
+       "kind": "say",
+       "goal": "Say it is late and you should go",
+       "accept": [
+        {
+         "zh": "时间不早了，我该走了",
+         "en": "It's getting late, I should go"
+        },
+        {
+         "zh": "我该走了",
+         "en": "I should go"
+        },
+        {
+         "zh": "时间不早了",
+         "en": "It's getting late"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "这么早？今天玩得开心吗？",
+        "en": "So early? Did you have a good time today?"
+       },
+       "kind": "say",
+       "goal": "Say you had a great time today",
+       "accept": [
+        {
+         "zh": "今天玩得很开心",
+         "en": "I had a great time today"
+        },
+        {
+         "zh": "很开心",
+         "en": "Very happy"
+        },
+        {
+         "zh": "玩得很开心",
+         "en": "Had a great time"
+        }
+       ],
+       "options": []
+      },
+      {
+       "says": {
+        "zh": "保持联系！路上小心。",
+        "en": "Keep in touch! Take care on the way."
+       },
+       "kind": "act",
+       "goal": "",
+       "accept": [],
+       "options": [
+        "Promise to stay in touch and go carefully",
+        "Promise to come back tomorrow",
+        "Ask him to walk you home"
+       ]
+      },
+      {
+       "says": {
+        "zh": "祝你好运！",
+        "en": "Good luck!"
+       },
+       "kind": "say",
+       "goal": "Say goodbye until next time",
+       "accept": [
+        {
+         "zh": "再见，下次见",
+         "en": "Goodbye, see you next time"
+        },
+        {
+         "zh": "再见",
+         "en": "Goodbye"
+        },
+        {
+         "zh": "下次见",
+         "en": "See you next time"
+        }
+       ],
+       "options": []
+      }
+     ],
+     "farewell": null
+    }
+   ]
+  }
+ ]
+}

@@ -7,7 +7,7 @@ struct PathView: View {
     var body: some View {
         List {
             Section {
-                Text("Each stage is done when everything in it is. Work on the one marked “You are here”; the day's plan on Today always points at it.")
+                Text("Each stage is done when everything in it is. Everything you do in the city counts towards them.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -22,7 +22,7 @@ struct PathView: View {
                 }
             }
         }
-        .navigationTitle("Your path")
+        .navigationTitle("Milestones")
         .navigationBarTitleDisplayMode(.inline)
     }
 

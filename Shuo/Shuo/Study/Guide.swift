@@ -74,7 +74,7 @@ enum Guide {
             title: "A little every day, and sleep on it",
             icon: "moon.zzz",
             finding: "New words settle into memory during sleep: in experiments, words learned in the evening behaved like known words the next morning, while words learned in the morning did not until the learner had slept. Short daily sessions also give the spacing effect room to work.",
-            inShuo: "Twenty minutes every day beats two hours at the weekend. A session in the evening is a good one. The streak on Today is there to keep the days joined up.",
+            inShuo: "Twenty minutes every day beats two hours at the weekend. A session in the evening is a good one. The streak in the City is there to keep the days joined up.",
             source: "Dumay & Gaskell 2007, Psychological Science"),
         GuidePrinciple(
             title: "Expect it to take a while",

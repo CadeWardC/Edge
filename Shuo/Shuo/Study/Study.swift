@@ -34,7 +34,7 @@ enum Grade: Int, CaseIterable, Identifiable {
 
 /// The things counted each day for the plan and the streak.
 enum Activity: String, CaseIterable {
-    case review, lesson, tones, story, talk, spoken
+    case review, lesson, tones, story, talk, spoken, errand
 }
 
 /// Everything the learner has done: the review deck, finished lessons, their own lessons and stories, and a daily log.

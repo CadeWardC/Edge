@@ -11,6 +11,7 @@ struct ShuoApp: App {
                 .environmentObject(ModelStore.shared)
                 .environmentObject(Study.shared)
                 .environmentObject(Coach.shared)
+                .environmentObject(City.shared)
                 .onAppear {
                     KeyboardDismisser.shared.install()
                     SpeechEngines.shared.warmUp()   // load the models before the first turn

@@ -153,8 +153,77 @@ def parse():
     return {"units": units, "stories": stories, "toneWords": tone_words}
 
 
+def parse_city():
+    """scripts/city.txt: the districts of the game, each with errands (scenes) made of beats."""
+    districts = []
+    scene = None
+    said = None        # what the person says before the next thing the player does
+
+    def close():
+        # a line from the person with nothing after it is their goodbye
+        nonlocal said
+        if said is not None:
+            scene["farewell"] = said
+            said = None
+
+    for raw in (ROOT / "scripts" / "city.txt").read_text(encoding="utf-8").split("\n"):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        tag, body = line[:2], line[2:].strip()
+        parts = [p.strip() for p in body.split("|")]
+        if tag in ("@@", ">>"):
+            close()
+        if tag == "@@":
+            districts.append({"id": parts[0], "zh": parts[1], "name": parts[2], "emoji": parts[3],
+                              "cost": int(parts[4]), "blurb": parts[5], "scenes": []})
+        elif tag == ">>":
+            scene = {"id": parts[0], "title": parts[1], "place": parts[2], "placeEmoji": parts[3],
+                     "personEmoji": parts[4], "person": parts[5], "situation": "", "beats": [], "farewell": None}
+            districts[-1]["scenes"].append(scene)
+        elif tag == "::":
+            scene["situation"] = body
+        elif tag == "N:":
+            assert said is None, f"two lines in a row from the person in {scene['id']}"
+            said = {"zh": parts[0], "en": parts[1]}
+        elif tag == "S:":
+            goal, rest = body.split("|", 1)
+            accept = []
+            for pair in rest.split(";"):
+                zh, en = [p.strip() for p in pair.split("|")]
+                accept.append({"zh": zh, "en": en})
+            scene["beats"].append({"says": said, "kind": "say", "goal": goal.strip(), "accept": accept, "options": []})
+            said = None
+        elif tag == "A:":
+            assert said is not None and len(parts) == 3, f"an action needs a line to act on, and three options: {scene['id']}"
+            scene["beats"].append({"says": said, "kind": "act", "goal": "", "accept": [], "options": parts})
+            said = None
+        else:
+            raise AssertionError("city.txt: " + line)
+    close()
+    for d in districts:
+        for s in d["scenes"]:
+            assert s["situation"] and len(s["beats"]) >= 3, s["id"]
+            assert any(b["kind"] == "say" for b in s["beats"]), s["id"]
+    return districts
+
+
+def city_lines(districts):
+    out = []
+    for d in districts:
+        for s in d["scenes"]:
+            for b in s["beats"]:
+                if b["says"]:
+                    out.append(b["says"])
+                out += b["accept"]
+            if s["farewell"]:
+                out.append(s["farewell"])
+    return out
+
+
 def main():
     course = parse()
+    city = parse_city()
     lessons = [l for u in course["units"] for l in u["lessons"]]
     assert len({l["id"] for l in lessons}) == len(lessons), "lesson ids must be unique"
     for l in lessons:
@@ -167,12 +236,20 @@ def main():
         sylls = syllables(w["zh"])
         assert len(sylls) == 2 and all(1 <= s["spoken"] <= 4 for s in sylls), w["zh"]
     every = [i for l in lessons for i in l["items"]] + [i for s in course["stories"] for i in s["lines"]] + course["toneWords"]
+    scenes = [s for d in city for s in d["scenes"]]
+    assert len({s["id"] for s in scenes}) == len(scenes), "scene ids must be unique"
+    if "--city" in sys.argv:
+        every = []
+    every += city_lines(city)
     for item in every:
         count = sum(1 for c in item["zh"] if is_hanzi(c))
         assert len(syllables(item["zh"])) == count, f"no reading for part of {item['zh']}"
     if "--show" in sys.argv:
         for item in every:
             print(item["zh"], "\t", reading(item["zh"]))
+    (RES / "city.json").write_text(json.dumps({"districts": city}, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print(f"Shuo/Resources/city.json: {len(city)} districts, {len(scenes)} errands, "
+          f"{sum(len(s['beats']) for s in scenes)} beats", file=sys.stderr)
     out = RES / "course.json"
     out.write_text(json.dumps(course, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(f"{out.relative_to(ROOT)}: {len(lessons)} lessons, {sum(len(l['items']) for l in lessons)} phrases, "

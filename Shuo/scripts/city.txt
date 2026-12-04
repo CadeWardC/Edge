@@ -1,0 +1,302 @@
+# The city Shuō is played in. scripts/build-course.py turns this into Shuo/Resources/city.json
+# and checks every Chinese line against the pinyin dictionary.
+#
+#   @@ district-id | Chinese name | English name | emoji | 元 to open | what goes on there
+#   >> scene-id | The errand | The place | emoji of the place | emoji of the person | Who they are
+#   :: The situation, in English
+#   N: Chinese | English                          (the person says this aloud)
+#   S: what to do | Chinese | English ; Chinese | English ...
+#                                                 (say it: any of these is understood; the first is the one taught.
+#                                                  An answer ending in … only needs its beginning, e.g. 我叫…)
+#   A: right action | wrong action | wrong action (do what they said: the first is the right one)
+#
+# An N line belongs to the S or A line after it. An N line at the very end is their goodbye.
+
+@@ old-street | 老街 | Old Street | 🏮 | 0 | Your new home. Meet the neighbours and find your feet.
+
+>> hello | Meet your neighbour | The stairwell | 🏠 | 👵 | Auntie Wang, your neighbour
+:: You have just moved in. Auntie Wang from next door is on the stairs. Be friendly.
+S: Greet her | 你好 | Hello ; 您好 | Hello (polite) ; 阿姨好 | Hello, auntie
+N: 你好！你好吗？ | Hello! How are you?
+S: Say you are fine and ask her back | 我很好，你呢？ | I'm fine, and you? ; 我很好 | I'm fine ; 还不错，你呢？ | Not bad, and you? ; 还不错 | Not bad
+N: 我也很好。认识你很高兴！ | I'm fine too. Nice to meet you!
+S: Say it is nice to meet her | 认识你很高兴 | Nice to meet you ; 认识您很高兴 | Nice to meet you (polite) ; 我也很高兴 | I'm glad too
+N: 我要去买菜。明天见！ | I'm off to buy vegetables. See you tomorrow!
+S: Say see you tomorrow | 明天见 | See you tomorrow ; 再见 | Goodbye
+
+>> introductions | Register at the office | The building office | 🏢 | 🧑‍💼 | Mr Chen, the building manager
+:: New tenants have to register. Mr Chen has a form and a lot of questions.
+N: 你好！你叫什么名字？ | Hello! What is your name?
+S: Tell him your name | 我叫… | My name is …
+N: 你是哪国人？ | Which country are you from?
+S: Say where you are from | 我是美国人 | I am American ; 我是英国人 | I am British ; 我是… | I am …
+N: 你会说中文吗？ | Can you speak Chinese?
+S: Say you speak a little | 我会说一点儿中文 | I can speak a little Chinese ; 我会说一点儿 | I can speak a little ; 会一点儿 | A little ; 一点儿 | A little
+N: 很好！你住在三楼。 | Very good! You live on the third floor.
+A: Take the stairs to the third floor | Take the stairs to the fourth floor | Wait on the ground floor
+
+>> numbers | Buy breakfast | The bun stall | 🥟 | 👨‍🍳 | Old Li, who sells steamed buns
+:: The buns smell wonderful and you are hungry. You want two.
+N: 早上好！你要几个包子？ | Good morning! How many buns do you want?
+S: Ask for two | 两个 | Two ; 我要两个 | I want two ; 我要两个包子 | I want two buns
+N: 两个包子，六块。 | Two buns, six yuan.
+A: Hand over 6 元 | Hand over 2 元 | Hand over 10 元
+N: 你多大了？ | How old are you?
+S: Tell him your age | 我二十五岁 | I am twenty-five ; 我…岁 | I am … years old ; 我三十岁 | I am thirty ; 我二十岁 | I am twenty
+N: 我有三个孩子，他们也喜欢吃包子！ | I have three children, and they like buns too!
+A: Smile: he is telling you about his three children | Give him three more yuan | Order three more buns
+
+>> time | Fix a time with Lin | A phone call | 📱 | 👩 | Lin, your friend in the city
+:: Lin wants to show you around. She phones to fix a time. Listen for the day and the hour.
+N: 喂！明天你有空吗？ | Hello! Are you free tomorrow?
+S: Say you are free tomorrow afternoon | 我明天下午有空 | I am free tomorrow afternoon ; 明天下午有空 | Free tomorrow afternoon ; 有空 | I'm free ; 我有空 | I'm free
+N: 太好了！我们几点见？ | Great! What time shall we meet?
+S: Ask her what time it is now | 现在几点？ | What time is it now?
+N: 现在三点半。我们明天下午四点见，好吗？ | It is half past three now. Let's meet tomorrow at four in the afternoon, OK?
+A: Write down: tomorrow, 4 pm | Write down: tomorrow, 3:30 pm | Write down: today, 4 pm
+N: 明天见！ | See you tomorrow!
+S: Say see you tomorrow | 明天见 | See you tomorrow ; 再见 | Goodbye
+
+>> survival | A fast talker | The corner shop | 🏪 | 👨‍🦳 | Uncle Zhao, the shopkeeper
+:: Uncle Zhao is kind but talks like a machine gun. Slow him down.
+N: 你好你好！你是新来的吧？住在哪儿啊？ | Hello hello! You're new, aren't you? Where do you live?
+S: Tell him you do not understand | 我听不懂 | I don't understand ; 听不懂 | Don't understand ; 对不起，我听不懂 | Sorry, I don't understand
+N: 哦，对不起！ | Oh, sorry!
+S: Tell him it does not matter | 没关系 | It doesn't matter
+S: Ask him to speak a bit slower | 请说慢一点儿 | Please speak a bit slower ; 慢一点儿 | A bit slower ; 请再说一遍 | Please say it again
+N: 你，住，在，哪儿？ | You. Live. Where?
+A: Point at the building next door | Show him the time | Hand him some money
+N: 欢迎你！这个送给你。 | Welcome! This is a present for you.
+S: Thank him | 谢谢 | Thank you ; 谢谢你 | Thank you ; 谢谢您 | Thank you (polite)
+
+@@ market | 市场 | The Market | 🥬 | 30 | Food, shops and getting around. Money changes hands here.
+
+>> food | Lunch at the noodle shop | The noodle shop | 🍜 | 👩‍🍳 | Mrs Zhang, the owner
+:: It is noon and the noodle shop is full. You want noodles, and you cannot eat spicy food.
+S: Call the waiter to order | 服务员，点菜 | Waiter, we'd like to order ; 服务员 | Waiter ; 点菜 | I'd like to order
+N: 来了！你想吃什么？ | Coming! What would you like to eat?
+S: Order noodles | 我想吃面条 | I'd like to eat noodles ; 我要面条 | I want noodles ; 面条 | Noodles ; 我要一碗面条 | I want a bowl of noodles
+N: 要辣的吗？ | Do you want it spicy?
+S: Say not spicy | 不要辣 | Not spicy ; 不要 | No ; 不要辣的 | Not the spicy one
+N: 好吃吗？ | Is it good?
+S: Tell her it is delicious | 很好吃 | It's delicious ; 好吃 | It's good ; 非常好吃 | It's really delicious
+S: Ask for the bill | 买单 | The bill, please ; 服务员，买单 | Waiter, the bill
+
+>> shopping | Haggle for a jacket | A clothes stall | 🧥 | 🧔 | Boss Liu, who never gives a first price twice
+:: It is getting cold and you need a jacket. Boss Liu's first price is always too high.
+S: Ask how much it is | 这个多少钱？ | How much is this? ; 多少钱？ | How much?
+N: 这个三百块。 | This one is three hundred yuan.
+S: Say it is too expensive | 太贵了 | Too expensive
+N: 那你说多少？ | Then how much do you say?
+S: Ask for a better price | 便宜一点儿吧 | A bit cheaper, please ; 便宜一点儿 | A bit cheaper
+N: 好吧，两百块。 | All right, two hundred yuan.
+A: Pay 200 元 | Pay 300 元 | Pay 100 元
+S: Say you will take it | 我要这个 | I'll take this one ; 我要了 | I'll take it ; 好，我要这个 | OK, I'll take this one
+
+>> directions | Find the metro | A street corner | 🚇 | 👮 | A police officer
+:: You are meeting Lin across town and cannot find the metro station.
+S: Ask where the metro station is | 请问，地铁站在哪儿？ | Excuse me, where is the metro station? ; 地铁站在哪儿？ | Where is the metro station? ; 请问，地铁站在哪里？ | Excuse me, where is the metro station?
+N: 一直走，然后往左拐。 | Go straight ahead, then turn left.
+A: Go straight, then turn left | Go straight, then turn right | Turn left straight away
+S: Ask if it is far | 离这儿远吗？ | Is it far from here? ; 远吗？ | Is it far?
+N: 不远，走路五分钟。 | Not far, five minutes on foot.
+A: Walk: it is only five minutes | Take a taxi: it is fifty minutes | Wait five minutes for a bus
+S: Thank the officer | 谢谢 | Thank you ; 谢谢你 | Thank you ; 谢谢您 | Thank you (polite)
+
+>> family | Tea with Auntie Wang | Auntie Wang's kitchen | 🫖 | 👵 | Auntie Wang, your neighbour
+:: Auntie Wang has invited you for tea. There are family photos everywhere, and she is curious about yours.
+N: 这是我儿子，他住在上海。 | This is my son. He lives in Shanghai.
+A: Look at the photo of her son | Look at the photo of her daughter | Look at the photo of her husband
+N: 你家有几口人？ | How many people are there in your family?
+S: Say how many people are in your family | 我家有四口人 | There are four people in my family ; 我家有三口人 | There are three people in my family ; 我家有五口人 | There are five people in my family ; 我家有… | My family has …
+N: 你有孩子吗？ | Do you have children?
+S: Say you do not have children | 我没有孩子 | I don't have children ; 没有 | No ; 我有孩子 | I have children ; 有 | Yes
+N: 你爸爸做什么工作？ | What work does your dad do?
+S: Say your dad is a doctor | 我爸爸是医生 | My dad is a doctor ; 我爸爸是老师 | My dad is a teacher ; 我爸爸是… | My dad is …
+
+>> work | Small talk in the taxi | A taxi | 🚕 | 👨‍✈️ | Master Sun, the driver
+:: The metro is closed, so you take a taxi. Master Sun likes to chat with his passengers.
+N: 你好！你去哪儿？ | Hello! Where are you going?
+S: Say you want to go to the airport | 我想去机场 | I want to go to the airport ; 去机场 | To the airport ; 我去机场 | I'm going to the airport
+N: 好。你做什么工作？ | OK. What work do you do?
+S: Say you are a teacher | 我是老师 | I am a teacher ; 我在一家公司工作 | I work at a company ; 我是… | I am …
+N: 你的中文很好！ | Your Chinese is very good!
+S: Say you are learning Chinese | 我在学中文 | I am learning Chinese ; 谢谢，我在学中文 | Thanks, I am learning Chinese
+N: 你工作忙吗？ | Is your work busy?
+S: Say it has been very busy lately | 最近很忙 | It's been very busy lately ; 很忙 | Very busy ; 不太忙 | Not very busy
+N: 机场到了，一百块。 | Here is the airport. One hundred yuan.
+A: Pay 100 元 | Pay 1000 元 | Pay 10 元
+
+@@ park | 公园 | The Park | 🌳 | 60 | Friends, free time and talking about yourself.
+
+>> likes | A new friend | A park bench | 🪁 | 🧑‍🎤 | Xiao Ming, Lin's friend
+:: Lin has brought her friend Xiao Ming along. See if you two have anything in common.
+N: 你喜欢做什么？ | What do you like to do?
+S: Say you like listening to music | 我喜欢听音乐 | I like listening to music ; 我喜欢看电影 | I like watching films ; 我喜欢… | I like …
+N: 我也是！你喜欢运动吗？ | Me too! Do you like sport?
+S: Say you do not really like sport | 我不太喜欢运动 | I don't really like sport ; 不太喜欢 | Not really ; 我喜欢运动 | I like sport ; 喜欢 | I do
+N: 周末我常常去爬山。 | I often go hiking at the weekend.
+A: Picture him on a mountain at the weekend | Picture him at the cinema at the weekend | Picture him at work at the weekend
+N: 这个周末你想去吗？ | Do you want to go this weekend?
+S: Say let's go together | 我们一起去吧 | Let's go together ; 好，我们一起去吧 | OK, let's go together ; 想去 | I want to go ; 我想去 | I want to go
+
+>> routine | The morning regular | The coffee cart | ☕ | 👩‍🦱 | Xiao Yu, the barista
+:: You buy a coffee from Xiao Yu every morning. Today she has time to talk.
+N: 早！你平时几点起床？ | Morning! What time do you usually get up?
+S: Say you get up at seven every day | 我每天七点起床 | I get up at seven every day ; 七点 | Seven o'clock ; 我七点起床 | I get up at seven ; 我每天六点起床 | I get up at six every day
+N: 你怎么上班？ | How do you get to work?
+S: Say you take the metro to work | 我坐地铁上班 | I take the metro to work ; 坐地铁 | By metro ; 我坐地铁 | I take the metro
+N: 你几点下班？ | What time do you finish work?
+S: Say you finish at six | 我六点下班 | I finish work at six ; 六点 | Six o'clock
+N: 你的咖啡好了，十五块。 | Your coffee is ready. Fifteen yuan.
+A: Pay 15 元 | Pay 50 元 | Pay 5 元
+
+>> past | What did you do? | The park gate | ⛩️ | 👩 | Lin, your friend
+:: It is Monday. Lin wants to hear about your weekend.
+N: 你吃饭了吗？ | Have you eaten?
+S: Say you have already eaten | 我已经吃了 | I've already eaten ; 吃了 | I've eaten ; 我吃了 | I've eaten ; 还没吃 | Not yet
+N: 上个周末你做了什么？ | What did you do last weekend?
+S: Say you went to the shop yesterday | 昨天我去了商店 | Yesterday I went to the shop ; 我去了商店 | I went to the shop
+N: 你买了什么？ | What did you buy?
+S: Say you bought a piece of clothing | 我买了一件衣服 | I bought a piece of clothing ; 一件衣服 | A piece of clothing
+N: 你去过北京吗？ | Have you ever been to Beijing?
+S: Say you have not been to Beijing yet | 我还没去过北京 | I haven't been to Beijing yet ; 还没去过 | Not yet ; 没去过 | Never been ; 我去过两次 | I've been twice ; 去过 | I have
+
+>> plans | Plans for tomorrow | By the lake | 🛶 | 🧑‍🎤 | Xiao Ming, your friend
+:: Xiao Ming is planning something. Find out what, and whether the weather will hold.
+N: 明天你打算做什么？ | What do you plan to do tomorrow?
+S: Say you are going to see a friend | 我要去看朋友 | I'm going to see a friend ; 我去看朋友 | I'm going to see a friend
+N: 明天会下雨吗？ | Will it rain tomorrow?
+S: Say you do not think so | 我觉得不会 | I don't think so ; 不会 | It won't ; 我觉得会 | I think it will ; 会 | It will
+N: 那我们周末一起吃饭吧！ | Then let's have a meal together at the weekend!
+A: Keep the weekend free for a meal with him | Keep tomorrow free for a meal with him | Keep the weekend free for a hike with him
+S: Tell him it is a good idea | 好主意 | Good idea ; 好 | OK ; 好的 | OK ; 太好了 | That's great
+
+>> feelings | A rainy day | Under a pavilion | 🌧️ | 👵 | Auntie Wang, your neighbour
+:: It has started to rain and you shelter with Auntie Wang. She looks at you with concern.
+N: 今天天气怎么样？ | How is the weather today?
+S: Say it is raining outside | 外面在下雨 | It's raining outside ; 在下雨 | It's raining ; 下雨了 | It's raining
+N: 你怎么了？ | What's wrong?
+S: Say you are a bit tired | 我有点儿累 | I'm a bit tired ; 有点儿累 | A bit tired ; 我很累 | I'm very tired ; 我不太舒服 | I don't feel very well
+N: 今天很冷，你穿得太少了！ | It's very cold today, and you are wearing too little!
+A: Put on your jacket | Take off your jacket | Open your umbrella
+N: 回家吧，好好休息。 | Go home and have a good rest.
+S: Thank her | 谢谢 | Thank you ; 谢谢你 | Thank you ; 谢谢您 | Thank you (polite) ; 谢谢阿姨 | Thank you, auntie
+
+@@ station | 火车站 | The Station | 🚉 | 100 | Tickets, hotels, phone calls and things going wrong.
+
+>> comparing | Two phones | The phone shop | 📱 | 🧑‍💻 | Xiao Gao, the salesman
+:: Your phone is dying. Xiao Gao has two on the counter and wants to sell you the dear one.
+N: 这个比那个好。 | This one is better than that one.
+S: Ask which one is cheaper | 哪个更便宜？ | Which one is cheaper? ; 哪个便宜？ | Which one is cheap?
+N: 那个便宜，可是这个更快。 | That one is cheaper, but this one is faster.
+A: Note that the one he is holding is faster but dearer | Note that the one he is holding is cheaper | Note that the two cost the same
+S: Say you think this one is the best | 我觉得这个最好 | I think this one is the best ; 这个最好 | This one is the best ; 这个好 | This one is good
+N: 可以刷卡，也可以用手机。 | You can pay by card, or with your phone.
+S: Say you will pay with your phone | 我用手机付钱 | I'll pay with my phone ; 用手机 | By phone ; 刷卡 | By card ; 我刷卡 | I'll pay by card
+
+>> ability | A favour | The museum door | 🏛️ | 💂 | The museum guard
+:: You want to see the museum and take some photos. The guard decides who gets in.
+S: Ask if you may come in | 我可以进来吗？ | May I come in? ; 可以进来吗？ | May I come in? ; 我可以进去吗？ | May I go in?
+N: 可以，请进。 | You may. Come in, please.
+S: Ask if you can take photos here | 这儿可以拍照吗？ | Can I take photos here? ; 可以拍照吗？ | Can I take photos? ; 这里可以拍照吗？ | Can I take photos here?
+N: 这儿不可以，外面可以。 | Not in here. Outside you can.
+A: Put the camera away until you are outside | Start taking photos inside | Leave your camera with the guard
+S: Ask him to help you for a moment | 你能帮我一下吗？ | Can you help me for a moment? ; 能帮我一下吗？ | Can you help me? ; 请帮帮我 | Please help me
+N: 没问题！ | No problem!
+A: Hand him your camera for a photo of you outside | Walk away: he said no | Pay him
+
+>> arranging | Call Lin | A phone call | 📞 | 👩 | Lin, your friend
+:: You want to see Lin before your trip. Phone her and fix a day and a place.
+S: Start the call | 喂，你好 | Hello? ; 喂 | Hello? ; 你好 | Hello
+N: 喂！是你啊！ | Hello! It's you!
+S: Ask if now is a good time | 你现在方便吗？ | Is now a good time? ; 现在方便吗？ | Is now a good time?
+N: 方便，你说吧。 | It is. Go ahead.
+S: Ask when she is free | 你什么时候有空？ | When are you free? ; 什么时候有空？ | When are you free?
+N: 星期六怎么样？ | How about Saturday?
+A: Mark Saturday in your calendar | Mark Sunday in your calendar | Mark Friday in your calendar
+S: Ask where you will meet | 我们在哪儿见面？ | Where shall we meet? ; 在哪儿见面？ | Where shall we meet? ; 我们在哪儿见？ | Where shall we meet?
+N: 在火车站吧。不见不散！ | At the train station. Be there or be square!
+
+>> travel | A ticket to Shanghai | The ticket window | 🎫 | 👩‍💼 | The ticket clerk
+:: You are off to Shanghai for the weekend. The queue behind you is long, so be quick.
+S: Ask for a ticket to Shanghai | 我要买一张去上海的票 | I want to buy a ticket to Shanghai ; 一张去上海的票 | One ticket to Shanghai ; 我要一张去上海的票 | I want a ticket to Shanghai
+N: 今天的还是明天的？ | For today or for tomorrow?
+S: Say tomorrow | 明天的 | Tomorrow's ; 明天 | Tomorrow ; 今天的 | Today's ; 今天 | Today
+S: Ask what time it leaves | 几点出发？ | What time does it leave?
+N: 早上八点出发，三号站台。 | It leaves at eight in the morning, platform three.
+A: Be at platform 3 before 8 am | Be at platform 8 before 3 pm | Be at platform 3 before 8 pm
+S: Ask where the toilet is | 洗手间在哪儿？ | Where is the toilet? ; 请问，洗手间在哪儿？ | Excuse me, where is the toilet? ; 洗手间在哪里？ | Where is the toilet?
+N: 往右拐。一路平安！ | Turn right. Have a safe trip!
+A: Turn right | Turn left | Go straight ahead
+
+>> health | At the pharmacy | The pharmacy | 💊 | 👩‍⚕️ | The pharmacist
+:: You wake up in Shanghai feeling awful. You find a pharmacy.
+N: 你好，你怎么了？ | Hello. What's wrong?
+S: Say you have a headache | 我头疼 | I have a headache ; 头疼 | Headache ; 我生病了 | I'm ill ; 我不太舒服 | I don't feel very well
+N: 你感冒了吗？ | Have you caught a cold?
+S: Say you have caught a cold | 我感冒了 | I've caught a cold ; 感冒了 | Caught a cold ; 是的 | Yes
+N: 这个药，一天吃三次。 | This medicine: take it three times a day.
+A: Take it three times a day | Take three at once | Take it once every three days
+S: Ask if you need to see a doctor | 我需要看医生吗？ | Do I need to see a doctor? ; 需要看医生吗？ | Do I need to see a doctor?
+N: 不用，别担心。好好休息。 | No need, don't worry. Have a good rest.
+S: Thank her | 谢谢 | Thank you ; 谢谢你 | Thank you ; 谢谢您 | Thank you (polite)
+
+@@ teahouse | 茶馆 | The Teahouse | 🍵 | 150 | Long talks, opinions and evenings out. Real conversation.
+
+>> opinions | The film debate | A table by the window | 🎬 | 🧑‍🎤 | Xiao Ming, your friend
+:: You and Xiao Ming have just seen a film. He loved it. You are less sure.
+N: 这个电影，你觉得怎么样？ | What did you think of this film?
+S: Say you think it is very good | 我觉得很好 | I think it's very good ; 很好 | Very good ; 我觉得不太好 | I think it's not very good ; 我觉得很有意思 | I think it's very interesting
+N: 我觉得这是今年最好的电影！ | I think it is the best film of the year!
+S: Say you do not think so | 我不这么认为 | I don't think so ; 我不同意 | I disagree ; 我同意 | I agree ; 你说得对 | You're right
+N: 为什么？ | Why?
+S: Say that although it is hard, it is interesting | 虽然很难，但是很有意思 | Although it's hard, it's very interesting ; 很难，但是很有意思 | Hard, but very interesting
+N: 可能吧。下次你选电影！ | Maybe. Next time you choose the film!
+A: Agree to pick the next film | Agree to pay for the next film | Agree to see this film again
+
+>> reacting | A long story | The teahouse counter | 🍵 | 👴 | Grandpa Zhou, the owner
+:: Grandpa Zhou tells stories to anyone who listens well. Show him you are following.
+N: 我年轻的时候，在北京工作。 | When I was young, I worked in Beijing.
+S: React with interest | 真的吗？ | Really? ; 真的？ | Really?
+N: 真的！那时候我认识了我太太。 | Really! That is when I met my wife.
+S: Ask what happened next | 然后呢？ | And then? ; 然后？ | Then?
+N: 然后我们开了这家茶馆。 | Then we opened this teahouse.
+S: Say so that is how it is | 原来是这样 | So that's how it is ; 我明白了 | I understand now ; 太好了 | That's great
+N: 你喝过这种茶吗？ | Have you ever drunk this kind of tea?
+S: Ask what this means | 这是什么意思？ | What does this mean? ; 什么意思？ | What does it mean? ; 没喝过 | Never ; 我没喝过 | I never have
+N: 来，我请你喝一杯。 | Come, have a cup on me.
+A: Accept the cup: it is his treat | Take out your wallet | Order a second cup
+
+>> learning | How is your Chinese? | A corner table | 📚 | 👩‍🏫 | Teacher He, a retired teacher
+:: Teacher He hears your accent and wants to know all about your studies.
+N: 你学中文多长时间了？ | How long have you been learning Chinese?
+S: Say you have been learning for half a year | 我学了半年了 | I've been learning for half a year ; 半年了 | Half a year ; 我学了一年了 | I've been learning for a year ; 我学了…了 | I've been learning for …
+N: 你是在哪儿学的？ | Where did you learn it?
+S: Say you study at home by yourself | 我自己在家学 | I study at home by myself ; 在家学 | At home ; 自己学 | By myself
+N: 你觉得中文难吗？ | Do you find Chinese hard?
+S: Say the tones are hard | 中文的声调很难 | The tones of Chinese are hard ; 声调很难 | The tones are hard ; 很难 | Very hard ; 不太难 | Not very hard
+N: 慢慢来。多说多练！ | Take it slowly. Speak more, practise more!
+A: Nod: she says to take it slowly and practise | Leave: she says you are too slow | Speak faster: she says to hurry up
+
+>> friends | Dinner is on you | The hotpot place | 🍲 | 👩 | Lin and her friends
+:: Lin has helped you since the day you arrived. Tonight you are paying, whatever she says.
+N: 你想喝点儿什么？ | What would you like to drink?
+S: Order two bottles of beer | 来两瓶啤酒 | Two bottles of beer, please ; 两瓶啤酒 | Two bottles of beer ; 啤酒 | Beer
+S: Raise your glass | 干杯 | Cheers
+N: 干杯！多吃点儿！ | Cheers! Have some more!
+S: Say you are full | 我吃饱了 | I'm full ; 吃饱了 | Full
+N: 今天我来买单。 | I'll get the bill today.
+S: Insist that it is your treat | 我请客 | It's my treat ; 今天我请客 | Today it's my treat ; 不，我请客 | No, it's my treat
+N: 好吧，下次我请你！ | All right, next time it's on me!
+A: Pay the bill tonight; she pays next time | Let her pay tonight | Split the bill
+
+>> goodbye | The last train | The teahouse door | 🌙 | 👴 | Grandpa Zhou and your friends
+:: It is late and the last metro leaves soon. Leave politely: these are your people now.
+S: Say it is late and you should go | 时间不早了，我该走了 | It's getting late, I should go ; 我该走了 | I should go ; 时间不早了 | It's getting late
+N: 这么早？今天玩得开心吗？ | So early? Did you have a good time today?
+S: Say you had a great time today | 今天玩得很开心 | I had a great time today ; 很开心 | Very happy ; 玩得很开心 | Had a great time
+N: 保持联系！路上小心。 | Keep in touch! Take care on the way.
+A: Promise to stay in touch and go carefully | Promise to come back tomorrow | Ask him to walk you home
+N: 祝你好运！ | Good luck!
+S: Say goodbye until next time | 再见，下次见 | Goodbye, see you next time ; 再见 | Goodbye ; 下次见 | See you next time
