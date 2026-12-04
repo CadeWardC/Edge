@@ -12,27 +12,28 @@ const blocks = b => !!b && !!BUILD[b.type] && !!BUILD[b.type].block;
 const loud = (s, n) => { s.noise = Math.min(100, s.noise + n); };
 // Where people cannot walk: through the bunker, through a place out in town, or through what has been built
 // (a gate lets them pass). A person is a small box, so they cannot squeeze past a corner either.
-const solid = (s, tx, ty) => { if (tx < 0 || ty < 0 || tx >= N || ty >= N) return true; const i = tx + ty * N, b = s.grid[i]; return !!s.sol[i] || b === HQ || (blocks(b) && !BUILD[b.type].gate); };
-const hit = (s, x, y) => { const a = (x - 3) / T | 0, b = (x + 3) / T | 0, c = (y - 3) / T | 0, d = (y + 3) / T | 0; return solid(s, a, c) || solid(s, b, c) || solid(s, a, d) || solid(s, b, d); };
-function clearWay(s, x0, y0, x1, y1) {
+// `s.sol`: 1 a wall of a place, 2 a crate standing in it, 3 its door, which people fit through and the truck does not.
+const solid = (s, tx, ty, car) => { if (tx < 0 || ty < 0 || tx >= N || ty >= N) return true; const i = tx + ty * N, b = s.grid[i], v = s.sol[i]; return (v && (v !== 3 || !!car)) || b === HQ || (blocks(b) && !BUILD[b.type].gate); };
+const hit = (s, x, y, car, r = 3) => { const a = (x - r) / T | 0, b = (x + r) / T | 0, c = (y - r) / T | 0, d = (y + r) / T | 0; return solid(s, a, c, car) || solid(s, b, c, car) || solid(s, a, d, car) || solid(s, b, d, car); };
+function clearWay(s, x0, y0, x1, y1, car, r) {
   const n = Math.ceil(hyp(x1 - x0, y1 - y0) / 4);
-  for (let i = 1; i <= n; i++) if (hit(s, x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n)) return false;
+  for (let i = 1; i <= n; i++) if (hit(s, x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n, car, r)) return false;
   return true;
 }
 // One step for a person: stopped by what is solid, sliding along it. Whoever is somehow inside a wall walks out.
-function shove(s, a, dx, dy) {
+function shove(s, a, dx, dy, car) {
   const x0 = a.x, y0 = a.y, nx = clamp(a.x + dx, 6, W - 6), ny = clamp(a.y + dy, 6, W - 6);
-  if (hit(s, a.x, a.y) || !hit(s, nx, ny)) { a.x = nx; a.y = ny; }
-  else if (!hit(s, nx, a.y)) a.x = nx;
-  else if (!hit(s, a.x, ny)) a.y = ny;
+  if (hit(s, a.x, a.y, car) || !hit(s, nx, ny, car)) { a.x = nx; a.y = ny; }
+  else if (!hit(s, nx, a.y, car)) a.x = nx;
+  else if (!hit(s, a.x, ny, car)) a.y = ny;
   return hyp(a.x - x0, a.y - y0);
 }
 const ROUTE = new WeakMap(), mid = i => [(i % N) * T + 8, (i / N | 0) * T + 8];      // the way the truck is taking, kept out of what is sent to the other phones
 const D8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]];
 // The way round: tile by tile to where a person was sent, or as near to it as they can get.
-function route(s, a) {
+function route(s, a, car) {
   a.px = a.gx; a.py = a.gy; a.pt = s.t; a.path = [];
-  if (clearWay(s, a.x, a.y, a.gx, a.gy)) return;
+  if (clearWay(s, a.x, a.y, a.gx, a.gy, car)) return;
   const st = (a.x / T | 0) + (a.y / T | 0) * N, gx = a.gx / T | 0, gy = a.gy / T | 0, gt = gx + gy * N, from = new Int16Array(N * N).fill(-1), q = [st];
   let best = st, bd = 1e9; from[st] = st;
   for (let h = 0; h < q.length; h++) {
@@ -41,7 +42,7 @@ function route(s, a) {
     if (i === gt) break;
     for (const [ex, ey] of D8) {
       const nx = x + ex, ny = y + ey, j = nx + ny * N;
-      if (solid(s, nx, ny) || from[j] >= 0 || (ex && ey && (solid(s, nx, y) || solid(s, x, ny)))) continue;
+      if (solid(s, nx, ny, car) || from[j] >= 0 || (ex && ey && (solid(s, nx, y, car) || solid(s, x, ny, car)))) continue;
       from[j] = i; q.push(j);
     }
   }
@@ -76,14 +77,14 @@ export function create(seed, players = 1) {
     seed, np, me: 0, r: seed | 0, t: 0, id: 1, round: 0, phase: 'build', kind: '', timer: DAY.secs, roundT: 0, endless: false,
     res: { ...START, scrap: START.scrap + 25 * (np - 1), food: START.food + 2 * (np - 1), ammo: START.ammo + 30 * (np - 1) }, band: BAND.start + np - 1, surv: 2, hq: { hp: 300, max: 300 }, hqcd: 0, fed: 0, feast: false, kills: 0,
     grid: new Array(N * N).fill(null), blds: [], zs: [], q: [], car: null, pois: [], map: new Uint8Array(N * N),
-    ps: [], in: null, sol: new Uint8Array(N * N),
+    ps: [], sol: new Uint8Array(N * N), roof: new Uint8Array(N * N),
     noise: 0, own: { pistol: 1 }, thr: { ...START_THROW }, coins: [], fld: [], parts: 0, radio: 0, breach: [0, 0, 0, 0], scav: [0, 0, 0, 0], mem: -1,
     wx: 'clear', night: 0, edges: [], next: null, ev: [], dirty: true, flow: new Float32Array(N * N), nxt: new Int16Array(N * N),
   };
   for (const [x, y] of [[C - 1, C - 1], [C, C - 1], [C - 1, C], [C, C]]) s.grid[x + y * N] = HQ;
   s.grid[C - 1 + (C + 1) * N] = PAD; s.grid[C + (C + 1) * N] = PAD;
   genMap(s);
-  for (let i = 0; i < np; i++) s.ps.push({ id: i, x: GX + (i - (np - 1) / 2) * 12, y: GY + 16, gx: null, gy: null, hp: PLAYER.hp, max: PLAYER.hp, cd: 0, dir: 1, st: 'foot', t: 0, want: null, bag: [], goin: null, pp: -1, moving: false, w: 'pistol', ammo: PLAYER.ammo, rage: 0, fury: 0, rt: 0, rv: 0, tcd: 0, ping: 0 });
+  for (let i = 0; i < np; i++) s.ps.push({ id: i, x: GX + (i - (np - 1) / 2) * 12, y: GY + 16, gx: null, gy: null, hp: PLAYER.hp, max: PLAYER.hp, cd: 0, dir: 1, st: 'foot', t: 0, want: null, bag: [], pp: -1, inp: -1, search: 0, moving: false, w: 'pistol', ammo: PLAYER.ammo, rage: 0, fury: 0, rt: 0, rv: 0, tcd: 0, ping: 0 });
   restock(s, 0);
   s.next = forecast(s, 1);
   return s;
@@ -95,29 +96,42 @@ function genMap(s) {
   for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(rnd(s) * (i + 1));[list[i], list[j]] = [list[j], list[i]]; }
   const off = rnd(s) * 6.283;
   list.forEach((type, i) => {
-    const a = off + (i + (rnd(s) - .5) * .5) * 6.283 / list.length, d = 20 + rnd(s) * 12;      // well out of sight of the camp
-    const tx = clamp(Math.round(C + Math.cos(a) * d), 3, N - 4), ty = clamp(Math.round(C + Math.sin(a) * d), 3, N - 4);
-    const p = { type, tx, ty, x: tx * T + 8, y: ty * T + 8, crates: [], surv: 0, part: 0, zin: [], seen: new Uint8Array(IW * IH) };
+    // Each place is a whole house standing in the world, door at the bottom: well out of sight of the camp, and clear of the others.
+    let tx = 0, ty = 0;
+    for (let k = 0; k < 40; k++) {
+      const a = off + (i + (rnd(s) - .5) * .5) * 6.283 / list.length, d = 22 + rnd(s) * 14 + k * .4;
+      tx = clamp(Math.round(C + Math.cos(a) * d), 8, N - 9); ty = clamp(Math.round(C + Math.sin(a) * d) + 6, IH + 2, N - 4);
+      if (!s.pois.some(q => Math.abs(q.tx - tx) < IW + 3 && Math.abs(q.ty - ty) < IH + 3)) break;
+    }
+    const p = { type, tx, ty, ox: tx - 5, oy: ty - IH + 1, x: tx * T + 8, y: ty * T + 8, crates: [], surv: 0, part: 0, zin: [] };
     makeRoom(p, (s.seed ^ Math.imul(i + 1, 0x9e3779b1)) | 0);
     s.pois.push(p);
-    for (let y = ty - 1; y <= ty; y++) for (let x = tx - 1; x <= tx + 1; x++) s.sol[x + y * N] = 1;      // its walls; the door is just below
+    for (let y = 0; y < IH; y++) for (let x = 0; x < IW; x++) s.roof[p.ox + x + (p.oy + y) * N] = i + 1;
+    paint(s, p);
   });
   const idx = s.pois.map((p, i) => i);                   // three of the places hold a part of the radio
   for (let k = 0; k < RADIO.parts; k++) s.pois[idx.splice(Math.floor(rnd(s) * idx.length), 1)[0]].part = 1;
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (hyp(x + .5 - C, y + .5 - C) < 5.6) m[x + y * N] = 1;
   for (const p of s.pois) {
     let x = C, y = C; const hFirst = rnd(s) < .5;
-    const run = horiz => { while (horiz ? x !== p.tx : y !== p.ty) { if (horiz) x += Math.sign(p.tx - x); else y += Math.sign(p.ty - y); m[x + y * N] = 2; } };
+    const ey = p.ty + 1, run = horiz => { while (horiz ? x !== p.tx : y !== ey) { if (horiz) x += Math.sign(p.tx - x); else y += Math.sign(ey - y); m[x + y * N] = 2; } };      // the road ends at the door
     run(hFirst); run(!hFirst);
   }
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     if (m[x + y * N] || hyp(x + .5 - C, y + .5 - C) < BUILD_R + 1.5 || rnd(s) > .1) continue;
-    if (!s.pois.some(p => Math.abs(p.tx - x) < 3 && Math.abs(p.ty - y) < 3)) m[x + y * N] = 3;
+    if (!s.pois.some(p => x >= p.ox - 1 && x <= p.ox + IW && y >= p.oy - 1 && y <= p.ty + 2)) m[x + y * N] = 3;
   }
 }
 
 // ---- inside a place: a few rooms behind one door. Tiles: 0 floor, 1 wall, 2 furniture. ----
-const itile = (x, y) => (x / T | 0) + (y / T | 0) * IW;
+// The rooms stand in the world itself, at (ox, oy): these turn a room tile into a spot on the map and back.
+const wx = (p, i) => (p.ox + i % IW) * T + 8, wy = (p, i) => (p.oy + (i / IW | 0)) * T + 8;
+export const room = (p, x, y) => { const tx = Math.floor(x / T) - p.ox, ty = Math.floor(y / T) - p.oy; return tx >= 0 && ty >= 0 && tx < IW && ty < IH ? tx + ty * IW : -1; };
+export const within = (s, x, y) => s.roof[clamp(x / T | 0, 0, N - 1) + clamp(y / T | 0, 0, N - 1) * N] - 1;      // which place a spot is inside, or -1
+export function paint(s, p) {                                 // its walls, its door and the crates standing in it, as the world sees them
+  for (let i = 0; i < IW * IH; i++) s.sol[p.ox + i % IW + (p.oy + (i / IW | 0)) * N] = i === DOOR ? 3 : p.tiles[i] ? 1 : 0;
+  for (const c of p.crates) s.sol[p.ox + c.x + (p.oy + c.y) * N] = 2;
+}
 const crateAt = (p, i) => p.crates.find(c => c.x + c.y * IW === i);
 function reach(p, from, goal, t = p.tiles) {          // steps from one tile to the first that `goal` accepts
   const prev = new Int16Array(IW * IH).fill(-1), q = [from];
@@ -166,14 +180,15 @@ function restock(s, tier) {
     for (let k = 0; k < Math.min(spots.length, d.n + Math.min(3, tier)); k++) p.crates.push({ k: weighted(s, d.loot), x: spots[k] % IW, y: spots[k] / IW | 0 });
     if (p.crates.length > n0 && rnd(s) < (p.type === 'gunshop' ? 1 : p.type === 'military' ? .6 : .15)) p.crates[n0].k = 'w';          // a weapon somebody left behind
     if (p.crates.length > n0 + 1 && rnd(s) < .35) p.crates[n0 + 1].k = 'thr';
+    paint(s, p);
     const floor = []; for (let j = 0; j < IW * IH; j++) if (!p.tiles[j] && !crateAt(p, j) && (j / IW | 0) < IH - 5) floor.push(j);
     for (let k = p.zin.length; k < Math.min(7, 2 + tier + (d.guards ? 2 : 0)) && floor.length; k++) {
       const j = floor[Math.floor(rnd(s) * floor.length)], type = tier >= 2 && rnd(s) < .3 ? 'dog' : tier >= 1 && rnd(s) < .3 ? 'runner' : tier >= 3 && rnd(s) < .2 ? 'brute' : 'walker', hp = ZOM[type].hp * mul;
-      p.zin.push({ id: s.id++, type, x: (j % IW) * T + 8, y: (j / IW | 0) * T + 8, hp, max: hp, cd: 0, rp: 0, path: [], awake: false, dir: 1 });
+      p.zin.push({ id: s.id++, type, in: true, x: wx(p, j), y: wy(p, j), hp, max: hp, cd: 0, rp: 0, path: [], awake: false, dir: 1 });
     }
     if (n0 && floor.length && !p.zin.some(z => z.type === 'warden')) {                     // and something big stands over the radio part
       const far = j => hyp(j % IW - p.ps % IW, (j / IW | 0) - (p.ps / IW | 0)), j = floor.reduce((a, b) => far(b) < far(a) ? b : a), hp = ZOM.warden.hp * mul;
-      p.zin.push({ id: s.id++, type: 'warden', x: (j % IW) * T + 8, y: (j / IW | 0) * T + 8, hp, max: hp, cd: 0, rp: 0, path: [], awake: false, dir: 1 });
+      p.zin.push({ id: s.id++, type: 'warden', in: true, x: wx(p, j), y: wy(p, j), hp, max: hp, cd: 0, rp: 0, path: [], awake: false, dir: 1 });
     }
     const have = s.zs.filter(z => z.lurk === i).length, want = Math.min(4, (1 + (tier >= 2 ? 1 : 0)) * (d.guards || 1));
     for (let k = have; k < want; k++) spawn(s, tier >= 2 && rnd(s) < .35 ? 'dog' : rnd(s) < .25 ? 'runner' : 'walker', p.x + (rnd(s) - .5) * 56, p.y + 16 + rnd(s) * 20, mul, i);
@@ -184,7 +199,7 @@ function restock(s, tier) {
 // A radio part that was being carried is back where it was found.
 function dropPart(s, i) {
   const p = s.pois[i];
-  if (p.part === 2) { p.part = 1; p.crates.unshift({ k: 'part', x: p.ps % IW, y: p.ps / IW | 0 }); }
+  if (p.part === 2) { p.part = 1; p.crates.unshift({ k: 'part', x: p.ps % IW, y: p.ps / IW | 0 }); paint(s, p); }
 }
 // Kills in a row fill a player's rage bar; when it is full they go wild for a few seconds.
 function credit(s, by, boss) {
@@ -194,101 +209,60 @@ function credit(s, by, boss) {
   a.rage += boss ? 1 : RAGE.kill;
   if (a.rage >= 1) { a.rage = 0; a.fury = RAGE.secs; s.ev.push({ k: 'rage', by, x: a.x, y: a.y }); }
 }
-// Somebody from the truck goes in on foot: walks where they are sent, searches what they stand next to, shoots
-// what they can see. Meanwhile the world outside carries on.
-function inside(s) {
-  const I = s.in; if (!I) return;
-  const p = s.pois[I.poi], me = I.me, c = s.car, out = (k, extra) => { s.in = null; const a = s.ps[I.by]; if (a && a.st === 'in' && I.foot) { a.st = 'foot'; a.x = p.x; a.y = p.y + 18; a.gx = null; } else if (a && a.st === 'in') { a.st = c && c.state !== 'wreck' ? 'car' : 'foot'; if (a.st === 'foot') { a.gx = null; if (c) { a.x = c.x; a.y = c.y; } } } if (k === 'ko' && I.bag.includes('part')) dropPart(s, I.poi); s.ev.push({ k, in: true, by: I.by, poi: I.poi, ...extra }); };
-  if (!I.foot && (!c || c.state !== 'out' || c.at !== I.poi)) return out('ko', { why: 'truck' });
-  if (!I.foot) I.cap = c.cap - c.cargo.length;
-  const mt = itile(me.x, me.y);
-  for (let i = 0; i < IW * IH; i++) if (!p.seen[i] && hyp(i % IW - mt % IW, (i / IW | 0) - (mt / IW | 0)) < 4.6 && los(p, mt, i)) p.seen[i] = 1;
-  me.cd -= DT;
-  const pl = s.ps[I.by], push = pl ? Math.min(1, hyp(pl.jx || 0, pl.jy || 0)) : 0;
-  me.mv = 0;
-  if (push > .2) {                                       // the stick works in here as it does outside: walls and crates are in the way
-    me.path = []; me.goal = null; me.search = 0; me.auto = true; me.mv = 1;
-    const wall = (x, y) => { const tx = x / T | 0, ty = y / T | 0, i = tx + ty * IW; return x < 0 || y < 0 || tx >= IW || ty >= IH || !!p.tiles[i] || !!crateAt(p, i); };
-    const hit = (x, y) => wall(x - 3, y - 3) || wall(x + 3, y - 3) || wall(x - 3, y + 3) || wall(x + 3, y + 3);
-    const k = 46 * (I.bag.includes('part') ? .72 : 1) * DT, nx = me.x + pl.jx * k, ny = me.y + pl.jy * k;
-    if (hit(me.x, me.y) || !hit(nx, ny)) { me.x = nx; me.y = ny; } else if (!hit(nx, me.y)) me.x = nx; else if (!hit(me.x, ny)) me.y = ny;
-    if (Math.abs(pl.jx) > .2) me.dir = pl.jx > 0 ? 1 : -1;
-    if (itile(me.x, me.y) === DOOR && pl.jy > .3) me.goal = { exit: true };      // down onto the mat: out
-  } else if (me.auto && !me.path.length && !me.goal) {   // stopped beside a crate or somebody waiting: see to it
-    me.auto = false;
-    const cr = p.crates.find(c => hyp(c.x * T + 8 - me.x, c.y * T + 8 - me.y) < 23);
-    if (cr) me.goal = { crate: cr, x: cr.x * T + 8, y: cr.y * T + 8 };
-    else if (p.surv > 0 && hyp((p.sv % IW) * T + 8 - me.x, (p.sv / IW | 0) * T + 8 - me.y) < 23) me.goal = { surv: true, x: (p.sv % IW) * T + 8, y: (p.sv / IW | 0) * T + 8 };
-  }
-  if (me.path.length) {
-    me.mv = 1;
-    const n = me.path[0], tx = (n % IW) * T + 8, ty = (n / IW | 0) * T + 8, dx = tx - me.x, dy = ty - me.y, l = hyp(dx, dy), mv = 46 * (I.bag.includes('part') ? .72 : 1) * DT;      // a radio part is heavy
-    if (l <= mv) { me.x = tx; me.y = ty; me.path.shift(); } else { me.x += dx / l * mv; me.y += dy / l * mv; if (Math.abs(dx) > 1) me.dir = dx > 0 ? 1 : -1; }
-  } else if (me.goal) {
-    const g = me.goal;
-    if (g.exit && I.foot) { const a = s.ps[I.by]; if (a) { a.bag.push(...I.bag); if (I.bag.includes('part')) a.pp = I.poi; } return out('out', { n: I.bag.length, foot: true }); }
-    if (g.exit) { c.cargo.push(...I.bag); c.at = -1; if (!c.wp.length) c.wp.push({ x: GX, y: GY, poi: -1, home: true }); return out('out', { n: I.bag.length }); }
-    me.search += DT;
-    if (me.search >= .7) {
-      me.goal = null; me.search = 0;
-      const cr = g.surv ? null : p.crates.indexOf(g.crate), k = g.surv ? (p.surv > 0 ? 'surv' : '') : cr >= 0 ? g.crate.k : '';
-      const now = k === 'w' || k === 'thr' || k === 'band', wt = k === 'part' ? RADIO.weight : 1;      // weapons and things to throw are taken in hand, not in the bag
-      if (k && !now && I.bag.length + wt > I.cap) s.ev.push({ k: 'full', in: true, part: k === 'part' });
-      else if (k) {
-        let kind = k, name = '';
-        if (g.surv) p.surv--; else p.crates.splice(cr, 1);
-        s.scav[sideOf(p)]++;
-        if (k === 'w') {
-          const list = Object.keys(WEAPON).filter(w => !s.own[w]), w = list[Math.floor(rnd(s) * list.length)], a = s.ps[I.by];
-          if (!w) { kind = 'ammo'; if (a) a.ammo += CRATE.ammo; } else { s.own[w] = 1; name = WEAPON[w].name; if (a && a.w === 'pistol') a.w = w; }
-        } else if (k === 'band') { s.band += 2; name = '2 BANDAGES'; }
-        else if (k === 'thr') { const t = Object.keys(THROW)[Math.floor(rnd(s) * 3)]; s.thr[t] += 2; name = '2 ' + THROW[t].name + 'S'; }
-        else if (k === 'part') { p.part = 2; I.bag.push('part', '+', '+', '+'); for (const z of p.zin) z.awake = true; s.ev.push({ k: 'alarm', in: true, guard: p.zin.some(z => z.type === 'warden') }); }
-        else I.bag.push(k);
-        s.ev.push({ k: 'loot', in: true, x: g.x, y: g.y, kind, name });
-      }
-    }
-  }
-  const av = s.ps[I.by], wp = av ? gun(s, av, I.bag) : WEAPON.pistol;
-  const ang = av && (av.ax || av.ay) ? Math.atan2(av.ay, av.ax) : null, wide = wp.melee ? 1.1 : wp.flame || wp.cone ? .6 : .42;      // nobody shoots for you in here either
-  let near = null, nd = wp.melee ? 26 : 76;
-  for (const z of p.zin) {
-    const d = ZOM[z.type], l = hyp(z.x - me.x, z.y - me.y), zt = itile(z.x, z.y), sees = l < 84 && los(p, zt, mt);
-    z.cd -= DT; z.rp -= DT;
-    if (!z.awake && sees) { z.awake = true; s.ev.push({ k: 'growl', in: true, x: z.x, y: z.y }); }
-    if (!z.awake) continue;
-    if (sees && l < nd && ang != null) { const da = Math.atan2(z.y - me.y, z.x - me.x) - ang; if (l < 10 || Math.abs(Math.atan2(Math.sin(da), Math.cos(da))) < wide) { nd = l; near = z; } }
-    if (l < 13) { if (z.cd <= 0) { z.cd = 1 / d.rate; me.hp -= d.dmg * .7; s.ev.push({ k: 'ihit', in: true, x: me.x, y: me.y }); } continue; }
-    if (z.rp <= 0) { z.rp = .35; z.path = zt === mt ? [] : reach(p, zt, i => i === mt) || []; }
-    const n = z.path[0], tx = n == null ? me.x : (n % IW) * T + 8, ty = n == null ? me.y : (n / IW | 0) * T + 8, dx = tx - z.x, dy = ty - z.y, dl = hyp(dx, dy), mv = Math.min(40, d.spd * 1.3) * DT;
-    if (dl <= mv) { z.x = tx; z.y = ty; z.path.shift(); } else { z.x += dx / dl * mv; z.y += dy / dl * mv; if (Math.abs(dx) > 1) z.dir = dx > 0 ? 1 : -1; }
-  }
-  if (!near && ang != null && me.cd <= 0) {            // a shot at nothing: heard all the same
-    me.cd = 1 / wp.rate; spend(av, wp); loud(s, wp.noise * .5); if (Math.abs(av.ax) > .2) me.dir = av.ax > 0 ? 1 : -1;
-    const r = wp.melee ? 14 : 40; s.ev.push({ k: wp.melee ? 'swing' : wp.cone ? 'blast' : wp.flame ? 'flame' : 'shot', in: true, w: wp === KNIFE ? 'bat' : av.w, x: me.x, y: me.y - 6, tx: me.x + av.ax * r, ty: me.y - 6 + av.ay * r });
-  }
-  if (near && me.cd <= 0) {
-    me.cd = 1 / (wp.rate * (av && av.fury > 0 ? RAGE.rate : 1)); me.dir = near.x > me.x ? 1 : -1; if (av) spend(av, wp); loud(s, wp.noise * .5);
-    s.ev.push({ k: wp.melee ? 'swing' : wp.cone ? 'blast' : wp.flame ? 'flame' : 'shot', in: true, w: wp === KNIFE ? 'bat' : av ? av.w : 'pistol', x: me.x, y: me.y - 6, tx: near.x, ty: near.y - 5 });
-    for (const z of wp.melee || wp.cone || wp.flame ? p.zin.filter(z => z.awake && hyp(z.x - near.x, z.y - near.y) < 20).slice(0, 3) : [near]) {
-      z.hp -= wp.dmg * 1.3;
-      if (z.hp <= 0) { p.zin.splice(p.zin.indexOf(z), 1); s.res.scrap += ZOM[z.type].drop; s.kills++; credit(s, I.by); s.ev.push({ k: 'die', in: true, x: z.x, y: z.y, type: z.type, c: ZOM[z.type].drop }); }
-    }
-  }
-  if (me.hp <= 0) out('ko', { why: 'hurt', n: I.bag.length });
+// What a player standing beside it gets out of a crate, or the survivor who comes along. False when the bag is full.
+function take(s, pi, a, cr) {
+  const p = s.pois[pi], k = cr ? cr.k : 'surv', now = k === 'w' || k === 'thr' || k === 'band', wt = k === 'part' ? RADIO.weight : 1;      // weapons and things to throw are taken in hand, not in the bag
+  if (!now && a.bag.length + wt > PLAYER.bag) { s.ev.push({ k: 'full', by: a.id, part: k === 'part' }); return false; }
+  const x = cr ? (p.ox + cr.x) * T + 8 : wx(p, p.sv), y = cr ? (p.oy + cr.y) * T + 8 : wy(p, p.sv);
+  let kind = k, name = '';
+  if (cr) { p.crates.splice(p.crates.indexOf(cr), 1); s.sol[p.ox + cr.x + (p.oy + cr.y) * N] = 0; } else p.surv--;
+  s.scav[sideOf(p)]++;
+  if (k === 'w') {
+    const list = Object.keys(WEAPON).filter(w => !s.own[w]), w = list[Math.floor(rnd(s) * list.length)];
+    if (!w) { kind = 'ammo'; a.ammo += CRATE.ammo; } else { s.own[w] = 1; name = WEAPON[w].name; if (a.w === 'pistol') a.w = w; }
+  } else if (k === 'band') { s.band += 2; name = '2 BANDAGES'; }
+  else if (k === 'thr') { const t = Object.keys(THROW)[Math.floor(rnd(s) * 3)]; s.thr[t] += 2; name = '2 ' + THROW[t].name + 'S'; }
+  else if (k === 'part') { p.part = 2; a.pp = pi; a.bag.push('part', '+', '+', '+'); for (const z of p.zin) z.awake = true; s.ev.push({ k: 'alarm', by: a.id, guard: p.zin.some(z => z.type === 'warden') }); }
+  else a.bag.push(k);
+  s.ev.push({ k: 'loot', x, y, kind, name, by: a.id });
+  return true;
 }
-function walk(s, tx, ty) {
-  const I = s.in, p = s.pois[I.poi], me = I.me, to = tx + ty * IW, from = itile(me.x, me.y);
-  if (!(tx >= 0 && ty >= 0 && tx < IW && ty < IH)) return 'NOT THERE';
-  const cr = crateAt(p, to), sv = p.surv > 0 && to === p.sv, next = i => Math.abs(i % IW - tx) + Math.abs((i / IW | 0) - ty) === 1;
-  if (!cr && p.tiles[to]) return 'NOT THERE';
-  const path = reach(p, from, cr ? next : sv ? i => i === to || next(i) : i => i === to);
-  if (!path) return 'NO WAY THERE';
-  me.path = path; me.search = 0;
-  me.goal = cr ? { crate: cr, x: cr.x * T + 8, y: cr.y * T + 8 } : sv ? { surv: true, x: tx * T + 8, y: ty * T + 8 } : to === DOOR ? { exit: true } : null;
-  return '';
+// Whoever walks through a door is inside: no other screen, the same sticks. What lurks there wakes when it sees
+// them and comes round the walls; a crate is searched by standing still beside it.
+function indoors(s) {
+  for (const a of s.ps) a.inp = a.st === 'foot' || a.st === 'down' ? within(s, a.x, a.y) : -1;
+  s.pois.forEach((p, pi) => {
+    const who = s.ps.filter(a => a.inp === pi && a.st === 'foot' && !a.gone);
+    if (p.zin.some(z => z.hp <= 0)) p.zin = p.zin.filter(z => z.hp > 0);
+    for (const a of who) {
+      const cr = a.moving ? null : p.crates.find(c => hyp((p.ox + c.x) * T + 8 - a.x, (p.oy + c.y) * T + 8 - a.y) < 23);
+      const sv = !cr && !a.moving && p.surv > 0 && hyp(wx(p, p.sv) - a.x, wy(p, p.sv) - a.y) < 23;
+      if (a.search < 0) a.search = Math.min(0, a.search + DT);
+      else if (cr || sv) { a.search += DT; if (a.search >= .7) a.search = take(s, pi, a, cr) ? 0 : -2.5; }
+      else a.search = 0;
+    }
+    if (!who.length) return;
+    for (const z of p.zin) {
+      z.cd -= DT; z.rp -= DT;
+      const zt = room(p, z.x, z.y); if (zt < 0) continue;
+      let me = null, l = 1e9;
+      for (const a of who) { const d = hyp(z.x - a.x, z.y - a.y); if (d < l && (z.awake || (d < 84 && los(p, zt, room(p, a.x, a.y))))) { l = d; me = a; } }
+      if (!me) continue;
+      if (!z.awake) { z.awake = true; s.ev.push({ k: 'growl', x: z.x, y: z.y }); }
+      const d = ZOM[z.type], mt = room(p, me.x, me.y);
+      if (l < 13) { if (z.cd <= 0) { z.cd = 1 / d.rate; me.hp -= d.dmg * .7; s.ev.push({ k: 'phit', x: me.x, y: me.y, by: me.id }); } continue; }
+      if (z.rp <= 0) { z.rp = .35; z.path = zt === mt ? [] : reach(p, zt, i => i === mt) || []; }
+      const n = z.path[0], tx = n == null ? me.x : wx(p, n), ty = n == null ? me.y : wy(p, n), dx = tx - z.x, dy = ty - z.y, dl = hyp(dx, dy), mv = Math.min(40, d.spd * 1.3) * DT;
+      if (dl <= mv) { z.x = tx; z.y = ty; z.path.shift(); } else { z.x += dx / dl * mv; z.y += dy / dl * mv; if (Math.abs(dx) > 1) z.dir = dx > 0 ? 1 : -1; }
+    }
+  });
 }
-
+// A bag carried up to the truck goes in the back, as far as there is room.
+function stow(s, a, c) {
+  let n = 0;
+  while (a.bag.length) { const wt = a.bag[0] === 'part' ? RADIO.weight : 1; if (c.cargo.length + wt > c.cap) break; c.cargo.push(...a.bag.splice(0, wt)); n++; }
+  if (n) s.ev.push({ k: 'stow', by: a.id, n, left: a.bag.length });
+}
 function put(s, type, tx, ty) {
   const d = BUILD[type], b = { type, lv: 0, hp: d.hp[0], max: d.hp[0], tx, ty, x: tx * T + 8, y: ty * T + 8, cd: 0, a: -1.57, fire: 0 };
   s.grid[tx + ty * N] = b; s.blds.push(b); s.dirty = true;
@@ -408,7 +382,8 @@ function flow(s) {
       const nx = x + dx, ny = y + dy;
       if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
       if (dx && dy && (blocks(g[nx + y * N]) || blocks(g[x + ny * N]))) continue;
-      const j = nx + ny * N, b = g[j], c = (dx && dy ? 1.41 : 1) + (blocks(b) ? 4 + b.hp / 8 : b && b.type === 'wire' ? 1.5 : 0);
+      const j = nx + ny * N; if (s.roof[j]) continue;      // the horde goes round a house, not through it
+      const b = g[j], c = (dx && dy ? 1.41 : 1) + (blocks(b) ? 4 + b.hp / 8 : b && b.type === 'wire' ? 1.5 : 0);
       const nd = Math.fround(d + c);                   // dist holds 32-bit numbers: compare like with like, or a tile is queued again and again
       if (nd < dist[j]) { dist[j] = nd; nxt[j] = i; push(nd, j); }
     }
@@ -466,8 +441,11 @@ function zombies(s) {
     } else {
       if (Math.abs(z.x - HQX) < 18 + d.r && Math.abs(z.y - HQY) < 18 + d.r) atk = HQ;
       else {
-        const n = s.nxt[i];
-        if (n >= 0) {
+        const n = s.nxt[i], pi = n < 0 ? s.roof[i] - 1 : -1;
+        if (pi >= 0) {                                   // it followed somebody into a house: back out of the door
+          const p = s.pois[pi], zt = room(p, z.x, z.y), path = zt === DOOR ? [] : reach(p, zt, k => k === DOOR) || [];
+          tx = path.length ? wx(p, path[0]) : p.x; ty = path.length ? wy(p, path[0]) : p.y + 24;
+        } else if (n >= 0) {
           const nb = g[n], nx = (n % N) * T + 8, ny = (n / N | 0) * T + 8;
           if (blocks(nb)) { tx = nx; ty = ny; if (hyp(z.x - nx, z.y - ny) < 13 + d.r) atk = nb; }
           else if (nb === HQ) { tx = HQX; ty = HQY; }
@@ -490,7 +468,11 @@ function zombies(s) {
       }
     } else {
       const dx = tx - z.x, dy = ty - z.y, l = hyp(dx, dy);
-      if (l > 1) { const mv = Math.min(l, spd * DT); z.x += dx / l * mv; z.y += dy / l * mv; if (Math.abs(dx) > 1) z.dir = dx > 0 ? 1 : -1; }
+      if (l > 1) {
+        const mv = Math.min(l, spd * DT), nx = z.x + dx / l * mv, ny = z.y + dy / l * mv, wall = (x, y) => { const v = s.sol[clamp(x / T | 0, 0, N - 1) + clamp(y / T | 0, 0, N - 1) * N]; return v === 1 || v === 2; };
+        if (!wall(nx, ny) || wall(z.x, z.y)) { z.x = nx; z.y = ny; } else if (!wall(nx, z.y)) z.x = nx; else if (!wall(z.x, ny)) z.y = ny;      // the walls of a house stop them too
+        if (Math.abs(dx) > 1) z.dir = dx > 0 ? 1 : -1;
+      }
     }
   }
   if (s.hq.hp <= 0) { s.hq.hp = 0; s.phase = 'over'; s.ev.push({ k: 'over' }); }
@@ -590,7 +572,7 @@ function truck(s) {
   }
   if (c.at >= 0) {                       // parked at a place until whoever went in comes out, or it is sent on
     const p = s.pois[c.at];
-    if ((s.in && !s.in.foot) || (c.idle && !c.wp.length) || (!c.wp.length && c.cargo.length < c.cap && (p.surv || p.crates.length))) { guard(s, c); return; }
+    if ((c.idle && !c.wp.length) || (!c.wp.length && c.cargo.length < c.cap && (p.surv || p.crates.length))) { guard(s, c); return; }
     c.at = -1;
   }
   if (!c.wp.length && (c.idle || c.by >= 0)) { guard(s, c); return; }      // it stays where its driver stopped or left it
@@ -599,11 +581,11 @@ function truck(s) {
   let tx = w.x, ty = w.y, free = false;                  // walls stop the truck as they stop people; left to itself it finds the way round
   if (!w.stick) {
     let r = ROUTE.get(c);
-    if (!r || r.w !== w || s.t - r.t > 1) { const o = { x: c.x, y: c.y, gx: w.x, gy: w.y }; route(s, o); r = { w, t: s.t, path: o.path, ok: o.gx === w.x && o.gy === w.y }; ROUTE.set(c, r); }
+    if (!r || r.w !== w || s.t - r.t > 1) { const o = { x: c.x, y: c.y, gx: w.x, gy: w.y }; route(s, o, true); r = { w, t: s.t, path: o.path, ok: o.gx === w.x && o.gy === w.y }; ROUTE.set(c, r); }
     free = !r.ok;                                        // walled out altogether: it is let through rather than left stranded
     if (!free) {
       const P = r.path;
-      while (P.length && clearWay(s, c.x, c.y, ...(P.length > 1 ? mid(P[1]) : [w.x, w.y]))) P.shift();
+      while (P.length && clearWay(s, c.x, c.y, ...(P.length > 1 ? mid(P[1]) : [w.x, w.y]), true, 4.6)) P.shift();
       if (P.length) { [tx, ty] = mid(P[0]); if (hyp(tx - c.x, ty - c.y) < 2) { P.shift(); return; } }
     }
   }
@@ -612,7 +594,7 @@ function truck(s) {
   const sp = (w.stick ? w.gas : 1) * CAR.spd * (tile === 2 ? 1.25 : tile === 3 ? .6 : 1) * (dark(s) ? .7 : 1) * (s.wx === 'rain' || s.wx === 'storm' ? .88 : 1) * (c.fuel <= 0 ? .3 : 1) * (c.slow > 0 ? .45 : 1);
   if (far) {
     const mv = Math.min(l, sp * DT);
-    if (free) { c.x += dx / l * mv; c.y += dy / l * mv; } else shove(s, c, dx / l * mv, dy / l * mv); c.a = w.rev ? Math.atan2(-dy, -dx) : Math.atan2(dy, dx); c.fuel = Math.max(0, c.fuel - mv * CAR.burn); loud(s, mv * NOISE.truck);
+    if (free) { c.x += dx / l * mv; c.y += dy / l * mv; } else shove(s, c, dx / l * mv, dy / l * mv, true); c.a = w.rev ? Math.atan2(-dy, -dx) : Math.atan2(dy, dx); c.fuel = Math.max(0, c.fuel - mv * CAR.burn); loud(s, mv * NOISE.truck);
     for (const z of s.zs) {
       const d = ZOM[z.type];
       if (z.hp <= 0 || z.hitcd > 0 || hyp(z.x - c.x, z.y - c.y) > d.r + 8) continue;
@@ -642,29 +624,29 @@ function alight(s, c, hurtBy = 0) {
 function board(s, a) {
   const c = s.car;
   if (!c || c.state === 'wreck' || (c.by >= 0 && c.by !== a.id)) { a.want = null; return false; }
-  c.by = a.id; a.st = 'car'; a.gx = null; a.moving = false; a.goin = null;
-  if (a.bag.length && c.cargo.length + a.bag.length <= c.cap) c.cargo.push(...a.bag.splice(0));      // what they carry goes in the back
+  c.by = a.id; a.st = 'car'; a.gx = null; a.moving = false;
+  if (a.bag.length) stow(s, a, c);                       // what they carry goes in the back
   const w = a.want; a.want = null;
   if (w && w.k !== 'board') act(s, w, a.id);
   return true;
 }
 // One pull of the trigger (or swing of the bat) at the zombie `z`.
 // With the aiming stick pushed there may be nothing there: `z` is null and the shot goes where `ang` points.
-function fire(s, a, w, z, ang = Math.atan2(z.y - a.y, z.x - a.x)) {
+function fire(s, a, w, z, ang = Math.atan2(z.y - a.y, z.x - a.x), foes = s.zs) {
   const px = z ? z.x : a.x + Math.cos(ang) * w.range, py = z ? z.y : a.y + Math.sin(ang) * w.range;
   const wet = s.wx === 'rain' || s.wx === 'storm', e = { w: w === KNIFE ? 'bat' : a.w, by: a.id, x: a.x, y: a.y - 7, tx: px, ty: py - 4 };
   const hit = (o, dmg) => {
-    if (w.kb && !ZOM[o.type].boss) { const l = hyp(o.x - a.x, o.y - a.y) || 1; o.x = clamp(o.x + (o.x - a.x) / l * w.kb, 4, W - 4); o.y = clamp(o.y + (o.y - a.y) / l * w.kb, 4, W - 4); }
+    if (w.kb && !ZOM[o.type].boss && !o.in) { const l = hyp(o.x - a.x, o.y - a.y) || 1; o.x = clamp(o.x + (o.x - a.x) / l * w.kb, 4, W - 4); o.y = clamp(o.y + (o.y - a.y) / l * w.kb, 4, W - 4); }
     hurt(s, o, dmg * (o.lit > 0 ? 1.25 : 1), a.id);
   };
   if (Math.abs(px - a.x) > 1) a.dir = px > a.x ? 1 : -1;
   loud(s, w.noise);
   if (w.melee) {
     let n = 0;
-    for (const o of s.zs) if (o.hp > 0 && n < 3 && hyp(o.x - a.x, o.y - a.y) < w.range + ZOM[o.type].r + 3) { hit(o, w.dmg); n++; }
+    for (const o of foes) if (o.hp > 0 && n < 3 && hyp(o.x - a.x, o.y - a.y) < w.range + ZOM[o.type].r + 3) { hit(o, w.dmg); n++; }
     s.ev.push({ k: 'swing', ...e });
   } else if (w.cone) {
-    for (const o of s.zs) {
+    for (const o of foes) {
       const l = hyp(o.x - a.x, o.y - a.y);
       if (o.hp <= 0 || l > w.range + ZOM[o.type].r) continue;
       const da = Math.atan2(o.y - a.y, o.x - a.x) - ang;
@@ -672,7 +654,7 @@ function fire(s, a, w, z, ang = Math.atan2(z.y - a.y, z.x - a.x)) {
     }
     s.ev.push({ k: 'blast', ...e });
   } else if (w.flame) {
-    for (const o of s.zs) if (o.hp > 0 && hyp(o.x - px, o.y - py) < 15) hit(o, w.dmg * (wet ? .7 : 1));
+    for (const o of foes) if (o.hp > 0 && hyp(o.x - px, o.y - py) < 15) hit(o, w.dmg * (wet ? .7 : 1));
     s.ev.push({ k: 'flame', ...e });
   } else { if (z) hit(z, w.dmg); s.ev.push({ k: 'shot', ...e }); }
 }
@@ -730,7 +712,7 @@ function players(s) {
       else if (a.t <= 0) { a.st = 'foot'; a.hp = a.max; a.rv = 0; a.x = GX + (a.id - (s.np - 1) / 2) * 12; a.y = GY + 16; s.ev.push({ k: 'pup', by: a.id, x: a.x, y: a.y }); }
       continue;
     }
-    if (a.st === 'car' && c && c.by === a.id && c.state !== 'wreck' && !(s.in && !s.in.foot)) {
+    if (a.st === 'car' && c && c.by === a.id && c.state !== 'wreck') {
       const gas = -(a.jy || 0), turn = a.jx || 0;         // the wheel: up is the pedal, down is reverse, sideways steers
       if (Math.abs(gas) > .15) {
         const rev = gas < 0, g = Math.min(1, Math.abs(gas) * 1.25) * (rev ? .5 : 1);
@@ -752,17 +734,9 @@ function players(s) {
         if (!z) a.cd = .1; else { a.cd = 1 / (w.rate * fireMul(s)); spend(a, w); fire(s, a, w, z); }
       }
     }
-    if (a.st !== 'foot') { if (c && !(a.st === 'in' && s.in && s.in.foot)) { a.x = c.x; a.y = c.y; } continue; }
-    if (push) { a.gx = clamp(a.x + a.jx / push * 24, 6, W - 6); a.gy = clamp(a.y + a.jy / push * 24, 6, W - 6); a.want = null; a.goin = null; a.stick = true; }
+    if (a.st !== 'foot') { if (c) { a.x = c.x; a.y = c.y; } continue; }
+    if (push) { a.gx = clamp(a.x + a.jx / push * 24, 6, W - 6); a.gy = clamp(a.y + a.jy / push * 24, 6, W - 6); a.want = null; a.stick = true; }
     else if (a.stick) { a.stick = false; a.gx = null; }
-    if (push && a.jy < -.3 && (a.ecd = (a.ecd || 0) - DT) <= 0) {      // pushing up at a door: in you go
-      const i = s.pois.findIndex(p => (p.crates.length || p.surv) && hyp(a.x - p.x, a.y - p.y - 18) < 11);
-      if (i >= 0) { a.ecd = 1.5; a.x = s.pois[i].x; a.y = s.pois[i].y + 18; const e = act(s, { k: 'enter', poi: i }, a.id); if (e) s.ev.push({ k: 'cant', by: a.id, why: e }); if (a.st !== 'foot') continue; }
-    }
-    if (a.goin != null) {                                // on the way to a place, to go in on foot
-      const p = s.pois[a.goin]; a.gx = p.x; a.gy = p.y + 18;
-      if (hyp(a.x - p.x, a.y - p.y - 18) < 12) { const i = a.goin, e = act(s, { k: 'enter', poi: i }, a.id); a.goin = null; a.gx = null; if (e) s.ev.push({ k: 'cant', by: a.id, why: e }); if (a.st !== 'foot') continue; }
-    }
     if (a.want && c) { a.gx = c.x; a.gy = c.y; if (hyp(c.x - a.x, c.y - a.y) < PLAYER.reach) { board(s, a); if (a.st !== 'foot') continue; } }
     else if (a.want) a.want = null;
     a.moving = false;
@@ -770,7 +744,7 @@ function players(s) {
       if (a.stick) a.path = [];
       else if (!a.path || hyp(a.gx - a.px, a.gy - a.py) > 6 || s.t - a.pt > 1) route(s, a);
       const mid = i => [(i % N) * T + 8, (i / N | 0) * T + 8];
-      while (a.path.length && clearWay(s, a.x, a.y, ...(a.path.length > 1 ? mid(a.path[1]) : [a.gx, a.gy]))) a.path.shift();
+      while (a.path.length && clearWay(s, a.x, a.y, ...(a.path.length > 1 ? mid(a.path[1]) : [a.gx, a.gy]), false, 4.6)) a.path.shift();      // a corner is cut only with room to spare
       const [tx, ty] = a.path.length ? mid(a.path[0]) : [a.gx, a.gy], dx = tx - a.x, dy = ty - a.y, l = hyp(dx, dy);
       if (l < 1.5) { if (a.path.length) a.path.shift(); else a.gx = null; }
       else {
@@ -782,6 +756,7 @@ function players(s) {
       }
     }
     if (a.gx == null) a.path = null;
+    if (a.bag.length && c && c.state === 'out' && hyp(a.x - c.x, a.y - c.y) < PLAYER.reach) stow(s, a, c);
     if (a.bag.length && hyp(a.x - HQX, a.y - HQY) < 52) { unload(s, a.bag.splice(0)); }      // home with the bag
     if (hyp(a.x - HQX, a.y - HQY) < 52) refill(s, a);
     a.cd -= DT;
@@ -789,19 +764,21 @@ function players(s) {
       const w = a.ax || a.ay ? gun(s, a) : WEAPON[a.w] || WEAPON.pistol, vis = w.melee ? 1 : visMul(s), cd = 1 / (w.rate * fireMul(s) * (a.fury > 0 ? RAGE.rate : 1));
       if (a.ax || a.ay) {                                // the aiming stick: shoot that way, at the nearest thing in the line of fire
         const ang = Math.atan2(a.ay, a.ax), wide = w.melee ? 1.1 : w.flame ? .5 : .32;
+        const here = s.pois[a.inp], at = here ? room(here, a.x, a.y) : -1, foes = here && here.zin.length ? s.zs.concat(here.zin.filter(o => { const zt = room(here, o.x, o.y); return zt >= 0 && los(here, zt, at); })) : s.zs;      // indoors, what is in the same rooms
+        if (here && w.noise > 0) for (const o of here.zin) o.awake = true;
         let z = null, zd = 1e9;
-        for (const o of s.zs) {
+        for (const o of foes) {
           const l = hyp(o.x - a.x, o.y - a.y);
           if (o.hp <= 0 || l >= zd || l > (o.lit > 0 ? w.range : w.range * vis) + ZOM[o.type].r) continue;
           const da = Math.atan2(o.y - a.y, o.x - a.x) - ang;
           if (l < 10 || Math.abs(Math.atan2(Math.sin(da), Math.cos(da))) < wide) { zd = l; z = o; }
         }
-        a.cd = cd; spend(a, w); fire(s, a, w, z, w.cone || !z ? ang : undefined);
+        a.cd = cd; spend(a, w); fire(s, a, w, z, w.cone || !z ? ang : undefined, foes);
       } else a.cd = 0;                                   // hands off it: nobody shoots for you
     }
     if (!a.moving) for (const b of s.blds) if (b.hp < b.max && b.type !== 'wire' && b.type !== 'mine' && hyp(b.x - a.x, b.y - a.y) < 22) { b.hp = Math.min(b.max, b.hp + PLAYER.fix * repairMul(s) * DT); a.fix = s.t; break; }
     if (a.hp > 0 && hyp(a.x - HQX, a.y - HQY) < 44) a.hp = Math.min(a.max, a.hp + 5 * DT);
-    if (a.hp <= 0) { a.st = 'down'; a.t = s.np > 1 ? PLAYER.downMp : PLAYER.down; a.rv = 0; a.rage = 0; a.fury = 0; a.gx = null; a.want = null; a.goin = null; spill(s, a); s.ev.push({ k: 'pdown', by: a.id, x: a.x, y: a.y }); }
+    if (a.hp <= 0) { a.st = 'down'; a.t = s.np > 1 ? PLAYER.downMp : PLAYER.down; a.rv = 0; a.rage = 0; a.fury = 0; a.gx = null; a.want = null; spill(s, a); s.ev.push({ k: 'pdown', by: a.id, x: a.x, y: a.y }); }
   }
 }
 
@@ -815,7 +792,9 @@ export function step(s) {
   }
   while (s.q.length && s.q[0].t <= s.t) {
     const o = s.q.shift(), [, ex, ey] = EDGES[o.e];
-    spawn(s, o.type, clamp(HQX + (ex * 17 - ey * o.lat) * T, 8, W - 8), clamp(HQY + (ey * 17 + ex * o.lat) * T, 8, W - 8), o.mul, -1, o.e);
+    let x = clamp(HQX + (ex * 17 - ey * o.lat) * T, 8, W - 8), y = clamp(HQY + (ey * 17 + ex * o.lat) * T, 8, W - 8); const pi = within(s, x, y);
+    if (pi >= 0) { x = s.pois[pi].x + o.lat * 2; y = s.pois[pi].y + 26; }      // not inside a house: out of its door
+    spawn(s, o.type, x, y, o.mul, -1, o.e);
     if (ZOM[o.type].boss) s.ev.push({ k: 'boss', name: ZOM[o.type].boss });
   }
   zombies(s);
@@ -825,7 +804,7 @@ export function step(s) {
   players(s);
   fields(s);
   coins(s);
-  inside(s);
+  indoors(s);
   if (s.zs.some(z => z.hp <= 0)) s.zs = s.zs.filter(z => z.hp > 0);
   if (s.phase === 'wave') {
     if (s.kind === 'final') { s.timer -= DT; if (s.timer <= 0) { s.timer = 0; s.phase = 'won'; s.ev.push({ k: 'won' }); } }   // the helicopter is here
@@ -853,7 +832,6 @@ export const left = s => s.q.length + s.zs.reduce((n, z) => n + (z.lurk < 0 ? 1 
 
 // Returns '' when it is done, or a few words on why not.
 // The player whose screen this is, if they are the one inside a place. Everybody else stays at the camp.
-export const mine = s => s.in && s.in.by === s.me ? s.in : null;
 
 export function act(s, c, who = 0) {
   if (!c || typeof c !== 'object') return 'WHAT?';
@@ -874,7 +852,7 @@ export function act(s, c, who = 0) {
     case 'move': {
       if (!a || !(isFinite(c.x) && isFinite(c.y))) return 'WHERE?';
       if (a.st === 'down') return 'YOU ARE DOWN'; if (a.st !== 'foot') return 'GET OUT OF THE TRUCK FIRST';
-      a.gx = clamp(c.x, 6, W - 6); a.gy = clamp(c.y, 6, W - 6); a.want = null; a.goin = null; return '';
+      a.gx = clamp(c.x, 6, W - 6); a.gy = clamp(c.y, 6, W - 6); a.want = null; return '';
     }
     case 'board': case 'exit': {
       if (!a || !car) return 'NO TRUCK'; if (a.st === 'down') return 'YOU ARE DOWN';
@@ -950,7 +928,7 @@ export function act(s, c, who = 0) {
     }
     case 'band': {                                     // a bandage on yourself, wherever you are
       if (!a) return 'WHAT?'; if (a.st === 'down') return 'YOU ARE DOWN';
-      const me = s.in && s.in.by === who ? s.in.me : a, max = me.max;
+      const me = a, max = a.max;
       if (me.hp >= max) return 'YOU ARE NOT HURT'; if (s.band < 1) return 'NO BANDAGES';
       s.band--; me.hp = Math.min(max, me.hp + BAND.heal); s.ev.push({ k: 'band', by: who }); return '';
     }
@@ -975,7 +953,7 @@ export function act(s, c, who = 0) {
       s.ev.push({ k: 'up', x: GX, y: GY }); return '';
     }
     case 'go': case 'home': {
-      if (!car) return 'BUY A TRUCK FIRST'; if (car.state === 'wreck') return 'THE TRUCK IS BEING TOWED HOME'; if (s.in && !s.in.foot) return 'SOMEBODY IS STILL INSIDE';
+      if (!car) return 'BUY A TRUCK FIRST'; if (car.state === 'wreck') return 'THE TRUCK IS BEING TOWED HOME';
       if (a && a.st === 'down') return 'YOU ARE DOWN';
       if (car.by >= 0 && car.by !== who) return 'SOMEBODY ELSE IS DRIVING';
       if (a && a.st === 'foot') {                        // walk to the truck first, then do it
@@ -989,30 +967,7 @@ export function act(s, c, who = 0) {
       car.wp.push(home ? { x: GX, y: GY, poi: -1, home: true } : poi >= 0 ? { x: s.pois[poi].x, y: s.pois[poi].y + 16, poi, home: false } : { x: clamp(c.x, 6, W - 6), y: clamp(c.y, 6, W - 6), poi: -1, home: false });
       return '';
     }
-    case 'enter': {
-      if (a && a.st === 'down') return 'YOU ARE DOWN';
-      if (a && a.st === 'foot') {                        // no truck needed: walk up to the door and go in with a bag
-        const p = s.pois[c.poi]; if (!p) return 'WHERE?';
-        if (a.bag.length >= PLAYER.bag) return 'YOUR BAG IS FULL. CARRY IT HOME FIRST';
-        if (hyp(a.x - p.x, a.y - p.y - 18) > 14) { a.goin = c.poi; a.want = null; a.gx = p.x; a.gy = p.y + 18; return ''; }
-        if (s.in) return s.in.by === who ? '' : 'SOMEBODY IS ALREADY INSIDE';
-        for (const z of p.zin) { z.awake = false; z.path = []; }
-        s.in = { by: who, poi: c.poi, foot: true, cap: PLAYER.bag - a.bag.length, bag: [], me: { x: (DOOR % IW) * T + 8, y: (IH - 1) * T + 8, hp: 70, max: 70, path: [DOOR - IW], goal: null, search: 0, cd: .5, dir: 1 } };
-        a.st = 'in'; a.gx = null; a.goin = null; a.moving = false; s.ev.push({ k: 'enter', in: true, by: who, poi: c.poi }); return '';
-      }
-      if (!car || car.state !== 'out' || car.at < 0 || car.at !== c.poi) return 'THE TRUCK IS NOT THERE';
-      if (s.in) return s.in.by === who ? '' : 'SOMEBODY IS ALREADY INSIDE';
-      if (car.by !== who) return car.by >= 0 ? 'ONLY THE DRIVER CAN GO IN' : 'GET IN THE TRUCK FIRST';
-      const p = s.pois[car.at];
-      if (car.cargo.length >= car.cap) return 'THE TRUCK IS FULL';
-      for (const z of p.zin) { z.awake = false; z.path = []; }
-      s.in = { by: who, poi: car.at, cap: car.cap - car.cargo.length, bag: [], me: { x: (DOOR % IW) * T + 8, y: (IH - 1) * T + 8, hp: 70, max: 70, path: [DOOR - IW], goal: null, search: 0, cd: .5, dir: 1 } };
-      if (a) a.st = 'in'; s.ev.push({ k: 'enter', in: true, by: who, poi: car.at }); return '';
-    }
-    case 'walk': return s.in && s.in.by === who ? walk(s, c.x | 0, c.y | 0) : 'NOT INSIDE';
-    case 'leave': return s.in && s.in.by === who ? walk(s, DOOR % IW, IH - 1) : 'NOT INSIDE';
     case 'bail':                                       // the player inside has left the game: nobody is in there any more
-      if (s.in && s.in.by === who) { const i = s.in.poi, had = s.in.bag.includes('part'); s.ev.push({ k: 'ko', in: true, by: who, poi: i, why: 'left', n: s.in.bag.length }); s.in = null; if (had) dropPart(s, i); }
       if (car && car.by === who) { car.by = -1; car.idle = false; if (car.state === 'out' && !car.wp.length) car.wp.push({ x: GX, y: GY, poi: -1, home: true }); }
       if (a) { spill(s, a); a.gone = true; a.st = 'down'; a.t = 1e9; }
       return '';

@@ -3,11 +3,12 @@
 // game (made from the same seed, so the map and the rooms already match) and `ease` slides what moves between
 // one picture and the next. No DOM in here, so the tests can run it.
 import { N, T, BUILD } from './data.js';
+import { paint, within } from './sim.js';
 
 const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100;
 
 export function snap(s) {
-  const I = s.in, c = s.car;
+  const c = s.car;
   return {
     t: r2(s.t), round: s.round, phase: s.phase, kind: s.kind, timer: r1(s.timer), roundT: r2(s.roundT), endless: s.endless,
     res: { ...s.res }, surv: s.surv, hq: { hp: r1(s.hq.hp), max: s.hq.max }, fed: s.fed, feast: s.feast, kills: s.kills,
@@ -18,13 +19,8 @@ export function snap(s) {
     b: s.blds.map(b => [b.type, b.lv, r1(b.hp), b.max, b.tx, b.ty, r2(b.a), b.fire > 0 ? r2(b.fire) : 0]),
     z: s.zs.map(z => [z.id, z.type, r1(z.x), r1(z.y), r1(z.hp), r1(z.max), z.dir, z.lit > 0 ? 1 : 0, z.lurk < 0 ? -1 : 0]),
     car: c && { ...c, x: r1(c.x), y: r1(c.y), a: r2(c.a), hp: r1(c.hp), fuel: r1(c.fuel), up: { ...c.up } },
-    p: s.pois.map(p => [p.surv, p.crates, p.part]),
-    a: s.ps.map(a => [r1(a.x), r1(a.y), r1(a.hp), a.st, a.dir, a.moving ? 1 : 0, a.gone ? 1 : 0, a.gx == null ? null : Math.round(a.gx), a.gx == null ? null : Math.round(a.gy), r1(a.t), a.fix ? r1(a.fix) : 0, a.stick ? 1 : 0, a.w, r2(a.rage), r1(Math.max(0, a.fury)), r1(a.rv), a.bag, Math.floor(a.ammo)]),
-    in: I && {
-      by: I.by, poi: I.poi, cap: I.cap, foot: !!I.foot, bag: I.bag, seen: Array.from(s.pois[I.poi].seen),
-      me: { x: r1(I.me.x), y: r1(I.me.y), hp: r1(I.me.hp), max: I.me.max, dir: I.me.dir, search: r2(I.me.search), mv: I.me.mv ? 1 : 0, path: I.me.path, goal: I.me.goal && { exit: !!I.me.goal.exit } },
-      z: s.pois[I.poi].zin.map(z => [z.id, z.type, r1(z.x), r1(z.y), r1(z.hp), r1(z.max), z.dir, z.awake ? 1 : 0]),
-    },
+    p: s.pois.map(p => [p.surv, p.crates, p.part, p.zin.filter(z => z.hp > 0).map(z => [z.id, z.type, r1(z.x), r1(z.y), r1(z.hp), r1(z.max), z.dir, z.awake ? 1 : 0])]),
+    a: s.ps.map(a => [r1(a.x), r1(a.y), r1(a.hp), a.st, a.dir, a.moving ? 1 : 0, a.gone ? 1 : 0, a.gx == null ? null : Math.round(a.gx), a.gx == null ? null : Math.round(a.gy), r1(a.t), a.fix ? r1(a.fix) : 0, a.stick ? 1 : 0, a.w, r2(a.rage), r1(Math.max(0, a.fury)), r1(a.rv), a.bag, Math.floor(a.ammo), r2(Math.max(0, a.search || 0))]),
   };
 }
 
@@ -64,15 +60,8 @@ export function apply(s, m) {
     const c = s.car || (s.car = {}), { x, y, ...rest } = m.car;
     Object.assign(c, rest); aim(c, x, y, 60);
   }
-  m.a.forEach(([x, y, hp, st, dir, moving, gone, gx, gy, t, fix, stick, w, rage, fury, rv, bag, ammo], i) => { const a = s.ps[i]; if (!a) return; if (a.st !== st) a.x = null; aim(a, x, y, 50); Object.assign(a, { hp, st, dir, moving: !!moving, gone: !!gone, gx, gy, t, fix, stick: !!stick, want: null, w, rage, fury, rv, bag: bag || [], ammo: ammo || 0 }); });
-  m.p.forEach(([surv, crates, part], i) => { s.pois[i].surv = surv; s.pois[i].crates = crates; s.pois[i].part = part; });
-  if (!m.in) s.in = null;
-  else {
-    const p = s.pois[m.in.poi], I = s.in && s.in.by === m.in.by && s.in.poi === m.in.poi ? s.in : (s.in = { by: m.in.by, poi: m.in.poi, me: {} });
-    const { x, y, ...me } = m.in.me;
-    I.bag = m.in.bag; I.cap = m.in.cap; I.foot = m.in.foot; Object.assign(I.me, me); aim(I.me, x, y, 30);
-    p.seen.set(m.in.seen); p.zin = zombiesInto(p.zin, m.in.z, true);
-  }
+  m.a.forEach(([x, y, hp, st, dir, moving, gone, gx, gy, t, fix, stick, w, rage, fury, rv, bag, ammo, search], i) => { const a = s.ps[i]; if (!a) return; if (a.st !== st) a.x = null; aim(a, x, y, 50); Object.assign(a, { hp, st, dir, moving: !!moving, gone: !!gone, gx, gy, t, fix, stick: !!stick, want: null, w, rage, fury, rv, bag: bag || [], ammo: ammo || 0, search: search || 0 }); a.inp = within(s, a.x, a.y); });
+  m.p.forEach(([surv, crates, part, z], i) => { const p = s.pois[i], n = p.crates.length; p.surv = surv; p.crates = crates; p.part = part; p.zin = zombiesInto(p.zin, z || [], true); if (n !== crates.length) paint(s, p); });
 }
 
 export function ease(s, dt) {
@@ -84,5 +73,5 @@ export function ease(s, dt) {
   for (const o of s.fld) o.t = Math.max(.01, o.t - dt);
   if (s.car) go(s.car);
   for (const a of s.ps) go(a);
-  if (s.in) { go(s.in.me); for (const z of s.pois[s.in.poi].zin) go(z); }
+  for (const p of s.pois) for (const z of p.zin) go(z);
 }

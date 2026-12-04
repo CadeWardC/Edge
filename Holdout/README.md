@@ -53,11 +53,10 @@ or with up to three friends holding the same camp, each on their own phone.
   reverse switch (bottom right). Off the gas it rolls on a little; stopped beside a place, it is parked there. The
   driver's gun fires by itself. Walls stop it. It burns fuel, zombies claw at it, and it takes a ram plow, armor
   plating, headlights, cargo racks and a bigger tank.
-- **Going inside**: walk up to a door and push up to go in; no truck needed. On foot the bag holds four crates
-  and you carry it home yourself (slower, and lost if you go down). With the truck parked there, it holds what the
-  truck has room for. Each place has
-  its own rooms, dark until you have looked into them. The sticks work as they do outside; stop beside a crate to search it, push down onto
-  the green mat to walk out. Zombies wait in the rooms; you shoot them with the aiming stick. Get hurt too badly and you are driven out without it. The waves outside do not wait.
+- **Houses**: every place is a building on the map itself. Walk in through the door and the roof fades; there is
+  no separate screen. Stand still beside a crate to search it. The bag holds four crates and slows you down; walk
+  up to the truck and it goes into the back, or carry it home. Zombies wait in the rooms and wake when they see
+  you or hear a shot. Go down and the bag drops where you fell.
 - **Places**: clinic (bandages), gun shop (ammo and a weapon), hardware store (scrap), military checkpoint
   (ammo, well guarded), gas station (scrap and food), market (food). **SOS** over a place is a survivor to bring home.
 - **Survivors and food**: each survivor fires from the bunker if the camp has a weapon for them, repairs what is

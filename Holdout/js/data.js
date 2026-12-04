@@ -1,6 +1,6 @@
 // Every number that sets the balance: the map, what can be built, the zombies, the places to loot and the truck.
 // No DOM and no state, so the simulation, the drawing and the tests all read the same table.
-export const T = 16, N = 72, C = N / 2, W = N * T;          // tile size in pixels, tiles across, centre tile, world size
+export const T = 16, N = 96, C = N / 2, W = N * T;          // tile size in pixels, tiles across, centre tile, world size
 export const HQX = C * T, HQY = C * T;                      // the bunker sits on the four centre tiles
 export const GX = HQX, GY = (C + 1) * T + 8;                // where the truck parks
 export const BUILD_R = 9;                                   // how far from the bunker you can build, in tiles

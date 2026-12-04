@@ -2,7 +2,7 @@
 // so they read when zoomed out. What nobody on the team has seen yet is black, and what nobody is looking at now
 // is dimmed and shows no zombies.
 import { T, N, W, HQX, HQY, GX, GY, BUILD_R, BUILD, ZOM, POI, THROW, THROW_R, COIN, RADIO, PLAYER } from './data.js';
-import { EDGES, IW, IH, DOOR, los, mine } from './sim.js';
+import { EDGES, IW, IH, DOOR, within } from './sim.js';
 import * as A from './sprites.js';
 import { S, PAL, INK, PCOL, rr } from './sprites.js';
 
@@ -98,7 +98,6 @@ export function fx(s, e) {
   if (e.k === 'hqhit') { kick(1.6, .12); hurtT = .25; return; }
   if (e.k === 'radio') { burst(HQX - 9, HQY - 30, PAL.c, 30, 80, .9); pop(HQX, HQY - 50, 'On the air!', PAL.c); return; }
   if (e.k === 'enter' || e.k === 'out' || e.k === 'ko') { if ((e.by || 0) !== s.me) return; parts.length = shots.length = pops.length = 0; return; }   // another place, another set of sparks
-  if (!!mine(s) !== !!e.in) return;                                // what happens outside is not seen from inside
   if (e.k === 'ihit') { burst(e.x, e.y - 5, PAL.r, 5, 40); hurtT = .2; return; }
   if (e.k === 'growl') { pop(e.x, e.y - 14, '!', PAL.o); return; }
   if (!e.in && e.x != null && !sees(e.x, e.y) && !(e.tx != null && sees(e.tx, e.ty))) return;      // nothing shows through the fog
@@ -184,60 +183,31 @@ function hurtEdge(g, uw, uh) { if (hurtT <= 0) return; const a = hurtT * .9, e =
 // Inside a place: the rooms fill the screen, dark where nobody has looked and dim where nobody is looking now.
 const room = { sc: 4, x: 0, y: 0 };
 export function inTile(cx, cy) { return [Math.floor((cx * cam.dpr - room.x) / room.sc / T), Math.floor((cy * cam.dpr - room.y) / room.sc / T)]; }
-function drawInside(g, s, ui) {
-  const I = mine(s), p = s.pois[I.poi], me = I.me, dt = ui.dt, dpr = cam.dpr, top = ui.top * dpr, free = cam.h - (ui.top + ui.bottom) * dpr;
-  const sc = room.sc = Math.max(1, Math.min(cam.w / (IW * T + 6), free / (IH * T + 26)));
-  room.x = (cam.w - IW * T * sc) / 2; room.y = top + (free - IH * T * sc) / 2;
-  g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingEnabled = true; g.fillStyle = DARK; g.fillRect(0, 0, cam.w, cam.h);
-  g.setTransform(sc, 0, 0, sc, room.x, room.y);
-  const mt = (me.x / T | 0) + (me.y / T | 0) * IW, lit = i => Math.hypot(i % IW - mt % IW, (i / IW | 0) - (mt / IW | 0)) < 4.6 && los(p, mt, i);
+// A place with its roof off: the floor and walls of its rooms, where they stand in the world.
+function rooms(g, p) {
+  const x0 = p.ox * T, y0 = p.oy * T;
   for (let i = 0; i < IW * IH; i++) {
-    if (!p.seen[i]) continue;
-    const x = (i % IW) * T, y = (i / IW | 0) * T, t = p.tiles[i];
+    const x = x0 + (i % IW) * T, y = y0 + (i / IW | 0) * T, t = p.tiles[i];
     if (t === 1) A.iwall(g, x, y); else if (i === DOOR) A.exitMat(g, x, y); else A.ifloor(g, p.type, x, y);
   }
-  for (let i = splats.length - 1; i >= 0; i--) { const q = splats[i]; if (!q.in) continue; q.life -= dt; if (q.life <= 0) { splats.splice(i, 1); continue; } g.globalAlpha = Math.min(1, q.life / 3) * .7; g.fillStyle = PAL.R; g.beginPath(); g.ellipse(q.x, q.y, q.r * 1.3, q.r * .8, 0, 0, 7); g.fill(); }
+}
+// And the roof over it, which fades away for whoever is standing underneath.
+function roof(g, p, a) {
+  const d = POI[p.type], x = p.ox * T, y = p.oy * T, w = IW * T, h = (IH - 1) * T, cx = x + w / 2, cy = y + h / 2;
+  g.globalAlpha = a;
+  g.fillStyle = INK; rr(g, x - 2.5, y - 5, w + 5, h + 5.5, 6); g.fill();
+  g.fillStyle = d.roof; rr(g, x - 1, y - 3.5, w + 2, h + 2.5, 5); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.16)'; rr(g, x + 3, y, w - 6, 5, 2.5); g.fill();
+  g.fillStyle = 'rgba(0,0,0,.14)'; for (let k = 1; k < 5; k++) g.fillRect(x + 1, y - 3.5 + k * (h + 2.5) / 5, w - 2, 1.2);
+  g.fillStyle = INK; rr(g, cx - 13, cy - 13, 26, 26, 7); g.fill(); g.fillStyle = PAL.w; rr(g, cx - 11.5, cy - 11.5, 23, 23, 5.5); g.fill();
+  g.drawImage(S.icon[d.icon], cx - 9, cy - 9, 18, 18);
   g.globalAlpha = 1;
-  const list = [];
-  for (let i = 0; i < IW * IH; i++) if (p.seen[i] && p.tiles[i] === 2) list.push([(i / IW | 0) * T + 11, () => A.furn(g, (i * 7 + p.tx) % 3, (i % IW) * T, (i / IW | 0) * T)]);
-  for (const c of p.crates) if (p.seen[c.x + c.y * IW]) list.push([c.y * T + 12, () => A.box(g, c.x * T, c.y * T, ((ui.time * 2 + c.x) | 0) % 3 === 0, c.k)]);
-  if (p.surv && p.seen[p.sv]) list.push([(p.sv / IW | 0) * T + 13, () => A.person(g, (p.sv % IW) * T + 8, (p.sv / IW | 0) * T + 14, 1, 0, PAL.u, { wave: ui.time * 7 })]);
-  for (const z of p.zin) if (lit((z.x / T | 0) + (z.y / T | 0) * IW)) list.push([z.y, () => {
-    A.zombie(g, z.type, z.x, z.y + 3, z.dir, ui.time * 9 + z.id, !z.awake);
-    if (z.hp < z.max) bar(g, z.x - 5, z.y - A.zTall(z.type) - 1, 10, z.hp / z.max, PAL.r);
-  }]);
-  list.push([me.y, () => {
-    A.person(g, me.x, me.y + 3, me.dir, me.path.length || me.mv ? ui.time * 12 : 0, PCOL[I.by % 4], { w: (s.ps[I.by] || {}).w, carry: I.bag.includes('part') });
-    if (ui.shoot && I.by === s.me) { g.strokeStyle = 'rgba(239,125,87,.75)'; g.lineWidth = 1; g.setLineDash([2, 4]); seg(g, me.x + ui.shoot.x * 10, me.y - 4 + ui.shoot.y * 10, me.x + ui.shoot.x * 60, me.y - 4 + ui.shoot.y * 60); g.setLineDash([]); }
-    if (me.goal && !me.path.length && !me.goal.exit) bar(g, me.x - 6, me.y - 17, 12, Math.min(1, me.search / .7), PAL.y);
-  }]);
-  list.sort((a, b) => a[0] - b[0]);
-  for (const e of list) e[1]();
-  if (me.path.length) { g.strokeStyle = 'rgba(244,244,244,.75)'; g.lineWidth = 1; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(me.x, me.y); for (const n of me.path) g.lineTo((n % IW) * T + 8, (n / IW | 0) * T + 8); g.stroke(); g.setLineDash([]); }
-  tumble(g, dt, true);
-  sparks(g, dt, true);
-  // the torch: full light near whoever is inside, a memory of the rest
-  for (let i = 0; i < IW * IH; i++) {
-    const x = (i % IW) * T, y = (i / IW | 0) * T;
-    if (!p.seen[i]) { g.fillStyle = DARK; g.fillRect(x - .2, y - .2, T + .4, T + .4); continue; }
-    const d = Math.hypot(i % IW - mt % IW, (i / IW | 0) - (mt / IW | 0)), a = lit(i) ? Math.max(0, (d - 2) * .11) : .66;
-    if (a > 0) { g.fillStyle = `rgba(11,14,24,${a})`; g.fillRect(x - .2, y - .2, T + .4, T + .4); }
-  }
-  g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  const U = (x, y) => [(x * sc + room.x) / dpr, (y * sc + room.y) / dpr], word = words(g);
-  if (p.seen[DOOR]) { const [x, y] = U((DOOR % IW) * T + 8, IH * T + 2); word('EXIT', PAL.g, x, y); }
-  for (const c of p.crates) if (c.k === 'part' && p.seen[c.x + c.y * IW]) { const [x, y] = U(c.x * T + 8, c.y * T - 8); word('RADIO', PAL.c, x, y - 8); }
-  if (p.surv && p.seen[p.sv] && (ui.time * 2 | 0) % 2) { const [x, y] = U((p.sv % IW) * T + 8, (p.sv / IW | 0) * T - 6); word('Help!', PAL.o, x, y - 8); }
-  for (let i = pops.length - 1; i >= 0; i--) { const q = pops[i]; q.life -= dt; if (q.life <= 0) { pops.splice(i, 1); continue; } q.y -= 10 * dt; const [x, y] = U(q.x, q.y); g.globalAlpha = Math.min(1, q.life * 3); word(q.text, q.color, x, y); }
-  g.globalAlpha = 1;
-  hurtEdge(g, cam.w / dpr, cam.h / dpr);
 }
 
 // ui: { dt, time, build (type being placed or ''), hover ([tx,ty] or null), sel (building), drive, flash, names }
 export function draw(g, s, ui) {
   const dt = ui.dt, dpr = cam.dpr;
   shake = Math.max(0, shake - (dt || .016)); hurtT = Math.max(0, hurtT - dt);
-  if (mine(s)) return drawInside(g, s, ui);
   if ((fog.t -= dt) <= 0 || !dt) { fog.t = .15; updateFog(s); }
   place();
   const sc = cam.sc, ox = cam.ox + (shake > 0 ? (Math.random() - .5) * 2 * amp * sc : 0), oy = cam.oy + (shake > 0 ? (Math.random() - .5) * 2 * amp * sc : 0);
@@ -249,6 +219,8 @@ export function draw(g, s, ui) {
 
   for (let i = splats.length - 1; i >= 0; i--) { const p = splats[i]; p.life -= dt; if (p.life <= 0) { splats.splice(i, 1); continue; } if (p.in) continue; g.globalAlpha = Math.min(1, p.life / 4) * .6; g.fillStyle = p.c || PAL.R; g.beginPath(); g.ellipse(p.x, p.y, p.r * 1.3, p.r * .8, 0, 0, 7); g.fill(); }
   g.globalAlpha = 1;
+  const meIn = s.ps[s.me] ? within(s, s.ps[s.me].x, s.ps[s.me].y) : -1;
+  s.pois.forEach((p, i) => { p.ra = Math.max(0, Math.min(1, (p.ra ?? 1) + (i === meIn ? -1 : 1) * (dt || 0) * 4)); if (on(p.x, p.y - IH * T / 2, IH * T)) rooms(g, p); });
   A.pad(g, GX, GY);
   for (const b of s.blds) if (b.type === 'wire' || b.type === 'mine') A.bld(g, b, ui.time);
   const meA = s.ps[s.me];
@@ -277,7 +249,14 @@ export function draw(g, s, ui) {
 
   // everything that stands up, back to front
   const list = [];
-  s.pois.forEach((p, i) => { if (known(p.tx, p.ty)) list.push([p.y + 10, () => { A.place(g, p.type, p.x, p.y, !p.crates.length && !p.surv ? .6 : 1); if (p.part === 1) g.drawImage(S.icon.radio, p.x + 9, p.y - 31, 12, 12); if (p.surv) A.person(g, p.x + 24, p.y + 10, -1, 0, PAL.u, { wave: ui.time * 7 + i }); }]); });
+  s.pois.forEach((p, i) => {                             // what is in the rooms shows once the roof is off
+    if (!on(p.x, p.y - IH * T / 2, IH * T) || p.ra > .95) return;
+    const x0 = p.ox * T, y0 = p.oy * T;
+    for (let k = 0; k < IW * IH; k++) if (p.tiles[k] === 2) list.push([y0 + (k / IW | 0) * T + 11, () => A.furn(g, (k * 7 + p.tx) % 3, x0 + (k % IW) * T, y0 + (k / IW | 0) * T)]);
+    for (const c of p.crates) list.push([y0 + c.y * T + 12, () => A.box(g, x0 + c.x * T, y0 + c.y * T, ((ui.time * 2 + c.x) | 0) % 3 === 0, c.k)]);
+    if (p.surv) list.push([y0 + (p.sv / IW | 0) * T + 13, () => A.person(g, x0 + (p.sv % IW) * T + 8, y0 + (p.sv / IW | 0) * T + 14, 1, 0, PAL.u, { wave: ui.time * 7 })]);
+    for (const z of p.zin) if (z.hp > 0) list.push([z.y, () => { A.zombie(g, z.type, z.x, z.y + 3, z.dir, ui.time * 9 + z.id, !z.awake); if (z.hp < z.max) bar(g, z.x - 5, z.y - A.zTall(z.type) - 1, 10, z.hp / z.max, PAL.r); }]);
+  });
   for (const b of s.blds) if (b.type !== 'wire' && b.type !== 'mine') list.push([b.y + 8, () => A.bld(g, b, ui.time)]);
   list.push([HQY + 16, () => A.hq(g, HQX, HQY, hurtT > 0, s.radio, ui.time)]);
   if (s.hq.hp < s.hq.max) list.push([HQY + 17, () => bar(g, HQX - 12, HQY - 30, 24, s.hq.hp / s.hq.max, s.hq.hp < s.hq.max * .35 ? '#ff6b6b' : '#8ce99a')]);
@@ -296,6 +275,7 @@ export function draw(g, s, ui) {
       if (a.fury > 0 && a.st === 'foot') { const k = .5 + Math.sin(ui.time * 18) * .2; g.fillStyle = `rgba(239,125,87,${k * .5})`; g.beginPath(); g.ellipse(a.x, a.y, 10, 4.6, 0, 0, 7); g.fill(); if (dt && Math.random() < .6) parts.push({ x: a.x + (Math.random() - .5) * 8, y: a.y - 4, vx: 0, vy: -30, life: .3, color: PAL.o, r: 1.2 }); }
       A.person(g, a.x, a.y, a.dir, a.moving ? ui.time * 13 + a.id : 0, PCOL[a.id % 4], { down: a.st === 'down', w: a.w, carry: a.bag && a.bag.includes('part') });
       if (a.bag && a.bag.length && a.st === 'foot') { g.fillStyle = '#c28a52'; g.strokeStyle = '#241f2e'; g.lineWidth = .8; g.beginPath(); g.arc(a.x - a.dir * 3.6, a.y - 6.5, 2.2 + a.bag.length * .25, 0, 6.3); g.fill(); g.stroke(); }      // the bag on their back
+      if (a.st === 'foot' && a.search > 0) bar(g, a.x - 6, a.y - 19, 12, Math.min(1, a.search / .7), PAL.y);      // going through a crate
       if (a.st === 'foot' && a.fix && s.t - a.fix < .3 && (ui.time * 6 | 0) % 2) { g.fillStyle = PAL.y; disc(g, a.x + a.dir * 6, a.y - 5, 1.2); }
     }]);
   }
@@ -306,6 +286,7 @@ export function draw(g, s, ui) {
   }]);
   list.sort((a, b) => a[0] - b[0]);
   for (const e of list) e[1]();
+  for (const p of s.pois) if (p.ra > 0 && on(p.x, p.y - IH * T / 2, IH * T)) roof(g, p, p.ra);
   tumble(g, dt, false);
   for (const o of s.fld) if (o.k === 'fly') {            // in the air: an arc from the hand to where it lands
     const k = 1 - Math.max(0, o.t) / .45, x = o.x0 + (o.x - o.x0) * k, y = o.y0 + (o.y - o.y0) * k - Math.sin(k * 3.14) * 26 - 8;
@@ -390,16 +371,16 @@ export function draw(g, s, ui) {
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   const word = words(g), names = ui.names || [];
   s.pois.forEach((p, i) => {
-    if (!known(p.tx, p.ty) || !on(p.x, p.y, 60)) return;
-    const [x, y] = U(p.x, p.y), d = POI[p.type], n = p.crates.length, here = (car && car.at === i) || s.ps.some(a => a.id === s.me && a.st === 'foot' && Math.hypot(a.x - p.x, a.y - p.y - 18) < 26), up = 20 * sc / dpr, dn = 14 * sc / dpr;
+    const cy = (p.oy + (IH - 1) / 2) * T;
+    if (!known(p.tx, p.ty) || !on(p.x, cy, IH * T)) return;
+    for (const c of p.crates) if (c.k === 'part' && p.ra < .5) { const [x, y] = U((p.ox + c.x) * T + 8, (p.oy + c.y) * T - 8); word('RADIO', PAL.c, x, y - 8); }
+    if (p.surv && p.ra < .5 && blink) { const [x, y] = U((p.ox + p.sv % IW) * T + 8, (p.oy + (p.sv / IW | 0)) * T - 6); word('Help!', PAL.o, x, y - 8); }
+    if (p.ra < .5) return;
+    const [x, y] = U(p.x, cy), d = POI[p.type], n = p.crates.length, dn = 15 * sc / dpr;
     word(d.name, n || p.surv ? PAL.w : PAL.l, x, y + dn + 2);
     if (p.part === 1) word('RADIO PART', PAL.c, x, y + dn + 15);
-    if (!n && !p.surv) return;
-    const yy = y - up - 16 + Math.sin(ui.time * 4 + i) * 2;
-    badge(g, x, yy, d.icon, here ? PAL.y : PAL.w);
-    if (n) word('×' + n, PAL.y, x + 22, yy - 6);
-    if (p.surv && blink) word('SOS', PAL.o, x - 26, yy - 6);
-    if (here && blink) word('Go in!', PAL.y, x, yy - 26);
+    if (n) word('×' + n, PAL.y, x + 20 * sc / dpr, y - 6);
+    if (p.surv && blink) word('SOS', PAL.o, x - 22 * sc / dpr, y - 6);
   });
   for (const a of s.ps) {
     if (a.gone) continue;

@@ -1,9 +1,9 @@
 // node Holdout/test/sim.test.mjs
 // Plays whole runs without a browser: a boss every fifth round and a scavenging round after it, the same seed
 // gives the same run, a camp nobody tends falls, a tended one holds, and nonsense commands are refused.
-import { create, step, act, left, bldAt, mine, forecast, DT, IW, IH, DOOR } from '../js/sim.js';
+import { create, step, act, left, bldAt, forecast, room, within, DT, IW, IH, DOOR } from '../js/sim.js';
 import { snap, apply, ease } from '../js/sync.js';
-import { C, N, W, GX, GY, HQX, HQY, PLAYER, BUILD, CARUP, ZOM, WEAPON, THROW, RADIO, COIN } from '../js/data.js';
+import { C, N, W, GX, GY, HQX, HQY, PLAYER, BUILD, CARUP, ZOM, WEAPON, THROW, RADIO, COIN, CRATE } from '../js/data.js';
 
 let failed = 0;
 const ok = (cond, msg) => { if (!cond) { failed++; console.error('FAIL', msg); } else console.log('ok  ', msg); };
@@ -13,11 +13,51 @@ const ok = (cond, msg) => { if (!cond) { failed++; console.error('FAIL', msg); }
 // searches the nearest crate until the bag is full or the place is empty, and walks out.
 const TOWERS = [[2, -3], [-3, -3], [2, 2], [-3, 2], [0, -3], [-1, 2], [2, 0], [-3, -1], [4, -1], [-5, 0], [0, 4], [-1, -5]];
 const ORDER = ['gun', 'gun', 'sniper', 'gun', 'flame', 'gun', 'sniper', 'light', 'gun', 'flame', 'sniper', 'gun'];
+const WXY = (p, x, y) => [(p.ox + x) * 16 + 8, (p.oy + y) * 16 + 8], wait = (s, secs) => { for (let i = 0; i < secs / DT; i++) step(s); };
+// The floor next to a crate, where somebody has to stand to search it.
+function nextTo(p, cr) {
+  const d = [[0, 1], [0, -1], [1, 0], [-1, 0]].find(([dx, dy]) => { const x = cr.x + dx, y = cr.y + dy; return x > 0 && y > 0 && x < IW - 1 && y < IH && !p.tiles[x + y * IW] && !p.crates.some(c => c.x === x && c.y === y); });
+  return d ? WXY(p, cr.x + d[0], cr.y + d[1]) : null;
+}
+function beside(a, p, cr) { [a.x, a.y] = nextTo(p, cr); a.gx = null; a.st = 'foot'; a.search = 0; }
+// The plain player's trip out: drive to a place, get out, walk in, search what is there a bag at a time, carry
+// each bag back to the truck, and drive home before dark or when hurt.
+const TRIP = new WeakMap();
+function scavenge(s) {
+  const c = s.car, me = s.ps[0]; let st = TRIP.get(s); if (!st) TRIP.set(s, st = { k: '' });
+  if (!c || c.state === 'wreck' || me.st === 'down') { st.k = ''; return; }
+  if (!st.k) {
+    if (me.st === 'car' && c.state === 'home') { act(s, { k: 'exit' }); return; }
+    if (c.state === 'out' && me.st === 'foot') { act(s, { k: 'home' }); st.k = 'back'; return; }      // the truck was left out there: fetch it
+    if (c.state === 'home' && !c.wp.length && c.hp > c.max * .7 && me.hp > 60 && (s.kind === 'scav' && s.timer > 35 || s.phase === 'build' && s.timer > 30)) {
+      let best = -1, bd = 1e9;
+      s.pois.forEach((p, i) => { const d = Math.hypot(p.x - c.x, p.y - c.y) - (p.part === 1 ? 150 : 0); if ((p.crates.length || p.surv) && d < bd) { bd = d; best = i; } });
+      if (best >= 0 && c.fuel > 30) { act(s, { k: 'go', poi: best, clear: true }); st.k = 'out'; st.poi = best; st.t = s.t; }
+    }
+    return;
+  }
+  const p = s.pois[st.poi];
+  if (st.k === 'out') { if (c.at === st.poi && me.st === 'car') { act(s, { k: 'exit' }); st.k = 'loot'; } else if (s.t - st.t > 60) st.k = 'back'; return; }
+  if (st.k === 'loot') {
+    if (me.st !== 'foot') { st.k = 'back'; return; }
+    const space = c.cap - c.cargo.length - me.bag.length, late = s.phase === 'build' ? s.timer < 14 : s.kind !== 'scav' || s.timer < 20;
+    const list = p.crates.filter(q => nextTo(p, q) && (q.k !== 'part' || (!me.bag.length && space >= RADIO.weight)));
+    if (me.hp < 40 || late || space <= 0 || (!list.length && !p.surv)) st.k = 'back';
+    else if (me.bag.length >= PLAYER.bag) act(s, { k: 'move', x: c.x, y: c.y });      // to the truck, to empty the bag
+    else if (me.gx == null && !(me.search > 0)) {
+      const cr = list.sort((a, b) => (b.k === 'part') - (a.k === 'part') || Math.hypot(...nextTo(p, a).map((v, i) => v - (i ? me.y : me.x))) - Math.hypot(...nextTo(p, b).map((v, i) => v - (i ? me.y : me.x))))[0];
+      const [x, y] = cr ? nextTo(p, cr) : WXY(p, p.sv % IW, p.sv / IW | 0);
+      if (Math.hypot(x - me.x, y - me.y) > 3) act(s, { k: 'move', x, y });
+    }
+    return;
+  }
+  if (st.k === 'back') { if (c.state === 'home') st.k = ''; else if (me.st === 'car' ? !c.wp.length : !me.want) act(s, { k: 'home' }); }
+}
 function bot(s, o) {
   if (s.hq.hp < s.hq.max - 90) act(s, { k: 'mend' });
   const keep = s.car && !s.radio && !s.endless ? RADIO.cost.scrap : 0, save = s.res.scrap < keep + 30;     // once there is a truck, some materials are put by for the radio
   if (s.parts >= RADIO.parts && s.phase === 'build' && s.round >= (o.call || 9)) act(s, { k: 'radio' });
-  { const I = s.in, a = I ? I.me : s.ps[0], z = I ? s.pois[I.poi].zin.filter(z => z.awake) .sort((p, q) => Math.hypot(p.x - a.x, p.y - a.y) - Math.hypot(q.x - a.x, q.y - a.y))[0] : a.st === 'foot' && s.zs.filter(z => z.lurk < 0 && z.hp > 0).sort((p, q) => Math.hypot(p.x - a.x, p.y - a.y) - Math.hypot(q.x - a.x, q.y - a.y))[0];      // nobody shoots for you: aim at the nearest one
+  { const a = s.ps[0], pi = a.st === 'foot' ? within(s, a.x, a.y) : -1, z = a.st === 'foot' && (pi >= 0 ? s.pois[pi].zin.filter(z => z.awake && z.hp > 0) : s.zs.filter(z => z.lurk < 0 && z.hp > 0)).sort((p, q) => Math.hypot(p.x - a.x, p.y - a.y) - Math.hypot(q.x - a.x, q.y - a.y))[0];
     if (Math.round(s.t / DT) % 6 === 0) act(s, { k: 'aim', x: z && Math.hypot(z.x - a.x, z.y - a.y) < 110 ? z.x - a.x : 0, y: z && Math.hypot(z.x - a.x, z.y - a.y) < 110 ? z.y - a.y : 0 }); }
   if (Math.round(s.t / DT) % 30) return;
   if (o.truck && s.round >= (o.car || 3) && (s.phase === 'build' || s.kind === 'scav') && !s.car) { if (act(s, { k: 'buycar' })) return; }
@@ -26,24 +66,14 @@ function bot(s, o) {
   if (s.res.scrap > 40 + keep) for (let i = -6; i <= 5; i++) for (const [x, y] of [[i, -6], [i, 5], [-6, i], [5, i]]) if (!bldAt(s, C + x, C + y) && s.res.scrap > 40 + keep) act(s, { k: 'build', type: (i + 6) % 4 === 3 ? 'wire' : i === 0 || i === -1 ? 'gate' : 'wall', x: C + x, y: C + y });
   for (const b of s.blds) if ((b.type === 'wall' || b.type === 'gate') && s.res.scrap > 90 + keep) act(s, { k: 'up', x: b.tx, y: b.ty });
   const me = s.ps[0];                                    // on foot, go and pick up what the dead dropped, never far from the bunker
-  if (me.st === 'foot') {
+  if (me.st === 'foot' && !(TRIP.get(s) || {}).k) {
     const near = s.coins.filter(q => Math.hypot(q.x - HQX, q.y - HQY) < 130).sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y))[0];
     act(s, { k: 'move', x: near ? near.x : HQX, y: near ? near.y : GY + 24 });
   }
   const c = s.car;
-  if (c && c.at >= 0 && !s.in) act(s, { k: 'enter', poi: c.at });
-  if (s.in && !s.in.me.path.length && !s.in.me.goal) {
-    const I = s.in, p = s.pois[I.poi], mx = I.me.x / 16 | 0, my = I.me.y / 16 | 0, room = c.cap - c.cargo.length - I.bag.length;
-    const next = room > 0 && I.me.hp > 25 && (p.surv ? { x: p.sv % IW, y: p.sv / IW | 0 } : p.crates.filter(c => c.k !== 'part' || room >= RADIO.weight).sort((a, b) => (b.k === 'part') - (a.k === 'part') || Math.abs(a.x - mx) + Math.abs(a.y - my) - Math.abs(b.x - mx) - Math.abs(b.y - my))[0]);
-    if (!next || act(s, { k: 'walk', x: next.x, y: next.y })) act(s, { k: 'leave' });
-  }
+  scavenge(s);
   if (c && c.state === 'home') {
     for (const u of ['ram', 'cargo', 'armor', 'lights']) if (s.res.scrap > 110 + keep) act(s, { k: 'carup', u });
-    if (!c.wp.length && c.hp > c.max * .7 && (s.kind === 'scav' && s.timer > 35 || s.phase === 'build' && s.timer > 18)) {
-      let best = -1, bd = 1e9;
-      s.pois.forEach((p, i) => { const d = Math.hypot(p.x - c.x, p.y - c.y) - (p.part === 1 ? 150 : 0); if ((p.crates.length || p.surv) && d < bd) { bd = d; best = i; } });
-      if (best >= 0 && c.fuel > 30) act(s, { k: 'go', poi: best, clear: true });
-    }
   }
 }
 function run(seed, o = {}) {
@@ -54,7 +84,7 @@ function run(seed, o = {}) {
     step(s);
     for (const e of s.ev) {
       if (e.k === 'round') { kinds[e.round] = e.kind; log.loud.push(e.loud); if (e.kind === 'final') log.final = e.round; log.wx.add(s.wx); log.night = Math.max(log.night, s.night); if (e.boss) log.bosses.push(e.boss); }
-      if (e.k === 'ko') log.ko++; if (e.k === 'enter') log.visits++;
+      if (e.k === 'pdown') log.ko++; if (e.k === 'parked') log.visits++;
       if (e.k === 'unload') { log.loot++; log.joined += e.got.surv || 0; log.parts += e.got.part || 0; }
     }
     s.ev.length = 0;
@@ -107,30 +137,26 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   ok(act(s, { k: 'build', type: 'wall', x: C + 3, y: C }) === '' && act(s, { k: 'up', x: C + 3, y: C }) === '' && act(s, { k: 'up', x: C + 3, y: C }) === '' && act(s, { k: 'up', x: C + 3, y: C }) !== '' && bldAt(s, C + 3, C).max === BUILD.wall.hp[2], 'a wall is reinforced twice');
   ok(act(s, { k: 'buycar' }) === '' && Object.keys(CARUP).every(u => act(s, { k: 'carup', u }) === '') && s.car.up.ram === 1 && s.car.cap === 10, 'the truck takes every upgrade');
   act(s, { k: 'go', poi: 0, clear: true });
-  for (let i = 0; i < 20 / DT && s.car.at < 0; i++) step(s);
-  const p = s.pois[0], n = p.crates.length;
-  ok(s.car.at === 0 && !s.car.cargo.length && act(s, { k: 'enter', poi: 0 }) === '' && s.in, 'the truck drives to a place and waits; nothing is loaded until somebody goes in');
-  ok(act(s, { k: 'walk', x: 0, y: 0 }) !== '' && act(s, { k: 'walk', x: 99, y: 2 }) !== '' && act(s, { k: 'go', poi: 1 }) !== '', 'inside, walls cannot be walked into and the truck cannot be sent off');
-  p.zin.length = 0;
-  const cr = p.crates[0]; act(s, { k: 'walk', x: cr.x, y: cr.y });
-  for (let i = 0; i < 30 / DT && s.in.me.goal; i++) step(s);
-  ok(p.crates.length === n - 1 && s.in.bag.length === 1 && p.seen.some(v => v), 'walking up to a container searches it, and what has been seen stays on the map');
-  act(s, { k: 'leave' });
-  for (let i = 0; i < 30 / DT && s.in; i++) step(s);
-  ok(!s.in && s.car.cargo.length === 1, 'walking out of the door puts the bag in the truck');
-  for (let i = 0; i < 60 / DT && s.car.state !== 'home'; i++) step(s);
-  ok(s.car.state === 'home' && !s.car.cargo.length, 'and the truck comes home by itself and unloads');
+  for (let i = 0; i < 60 / DT && s.car.at < 0; i++) { s.zs = []; step(s); }
+  const p = s.pois[0], n = p.crates.length, a0 = s.ps[0];
+  ok(s.car.at === 0 && a0.st === 'car' && !s.car.cargo.length, 'sent to a place, you walk to the truck, drive there and park at the door');
+  act(s, { k: 'exit' }); p.zin.length = 0; s.zs = []; s.ev.length = 0;
+  beside(a0, p, p.crates.find(c => CRATE[c.k])); wait(s, 1);
+  ok(p.crates.length === n - 1 && a0.bag.length === 1 && s.ev.some(e => e.k === 'loot'), 'standing still beside a crate searches it, and what was in it goes in the bag');
+  a0.x = s.car.x + 10; a0.y = s.car.y; a0.gx = null; step(s);
+  ok(!a0.bag.length && s.car.cargo.length === 1, 'carried up to the truck, the bag goes in the back');
+  act(s, { k: 'home' }); for (let i = 0; i < 90 / DT && s.car.state !== 'home'; i++) { s.zs = []; step(s); }
+  ok(s.car.state === 'home' && !s.car.cargo.length, 'and driven home, it is unloaded');
   for (const q of create(31).pois) {
     const seen = new Set([DOOR]), list = [DOOR];
     for (let h = 0; h < list.length; h++) for (const d of [-IW, IW, -1, 1]) { const j = list[h] + d; if (j >= 0 && j < IW * IH && !seen.has(j) && !q.tiles[j]) { seen.add(j); if (!q.crates.some(c => c.x + c.y * IW === j)) list.push(j); } }
     if (q.crates.some(c => !seen.has(c.x + c.y * IW)) || !seen.has(q.sv)) failed++, console.error('FAIL a crate or survivor cannot be reached in the', q.type);
   }
   ok(true, 'every crate and survivor in every place can be walked to');
-  { const t = create(9); t.res = { scrap: 9999, food: 9, ammo: 999 }; act(t, { k: 'buycar' }); act(t, { k: 'go', poi: 2, clear: true });
-    for (let i = 0; i < 20 / DT && t.car.at < 0; i++) step(t);
-    act(t, { k: 'enter', poi: 2 }); t.in.bag.push('gun'); t.in.me.hp = 1; t.pois[2].zin.push({ id: 0, type: 'brute', x: t.in.me.x, y: t.in.me.y - 20, hp: 999, max: 999, cd: 0, rp: 0, path: [], awake: true, dir: 1 });
-    for (let i = 0; i < 20 / DT && t.in; i++) step(t);
-    ok(!t.in && !t.car.cargo.length && t.car.at === 2, 'whoever is hurt too badly inside is driven out and loses the bag'); }
+  { const t = create(9), b = t.ps[0], q = t.pois[2]; t.zs = []; q.zin.length = 0; [b.x, b.y] = WXY(q, 5, IH - 2); b.bag = ['scrap']; b.hp = 1;
+    q.zin.push({ id: 0, type: 'brute', in: true, x: b.x, y: b.y - 10, hp: 999, max: 999, cd: 0, rp: 0, path: [], awake: true, dir: 1 });
+    wait(t, 3);
+    ok(b.st === 'down' && !b.bag.length && t.coins.some(o => o.bag), 'whoever is hurt too badly inside goes down there, and the bag lies where they fell'); }
   s.res.food = 0; s.hq.hp = s.hq.max = 1e6;
   for (let i = 0; i < 300 / DT && s.round < 2; i++) { if (s.phase === 'build') act(s, { k: 'start' }); step(s); }
   ok(s.fed === -1, 'a camp with no food goes hungry');
@@ -264,21 +290,16 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   const t = create(9), pi = t.pois.findIndex(p => p.part === 1), p = t.pois[pi];
   ok(t.pois.filter(o => o.part === 1).length === RADIO.parts && t.pois.every(o => !o.part || (o.crates[0].k === 'part' && o.zin.some(z => z.type === 'warden'))), 'three places hold a radio part, each with a warden standing over it');
   ok(/MORE RADIO PART/.test(act(t, { k: 'radio' })), 'no radio without the parts');
-  t.res = { scrap: 9999, food: 99, ammo: 999 }; act(t, { k: 'buycar' }); act(t, { k: 'go', poi: pi, clear: true });
-  for (let i = 0; i < 40 / DT && t.car.at < 0; i++) step(t);
-  act(t, { k: 'enter', poi: pi }); p.zin.length = 0;
-  t.car.cargo = ['food', 'food', 'food']; act(t, { k: 'walk', x: p.crates[0].x, y: p.crates[0].y });
-  for (let i = 0; i < 30 / DT && (t.in.me.goal || t.in.me.path.length); i++) step(t);
-  ok(p.part === 1 && t.ev.some(e => e.k === 'full' && e.part), 'a part is heavy: it needs most of the truck to itself');
-  t.car.cargo = []; t.ev.length = 0; act(t, { k: 'walk', x: p.crates[0].x, y: p.crates[0].y });
-  for (let i = 0; i < 30 / DT && (t.in.me.goal || t.in.me.path.length); i++) step(t);
-  ok(p.part === 2 && t.in.bag.length === RADIO.weight && p.crates.every(c => c.k !== 'part'), 'with room for it, it is picked up');
-  t.in.me.hp = 0; step(t);
-  ok(!t.in && p.part === 1 && p.crates[0].k === 'part', 'dropped on the way out, it is back where it was');
-  act(t, { k: 'enter', poi: pi }); p.zin.length = 0; act(t, { k: 'walk', x: p.crates[0].x, y: p.crates[0].y });
-  for (let i = 0; i < 30 / DT && (t.in.me.goal || t.in.me.path.length); i++) step(t);
-  act(t, { k: 'leave' }); for (let i = 0; i < 90 / DT && t.car.state !== 'home'; i++) step(t);
-  ok(t.parts === 1 && p.part === 3, 'and carried out and driven home, it counts');
+  t.res = { scrap: 9999, food: 99, ammo: 999 }; t.timer = 1e9; t.zs = []; p.zin.length = 0; const b = t.ps[0];
+  b.bag = ['food']; beside(b, p, p.crates[0]); wait(t, 1);
+  ok(p.part === 1 && t.ev.some(e => e.k === 'full' && e.part), 'a part is heavy: it needs the whole bag to itself');
+  b.bag = []; b.search = 0; t.ev.length = 0; wait(t, 1);
+  ok(p.part === 2 && b.bag.length === RADIO.weight && p.crates.every(c => c.k !== 'part'), 'with the bag empty, it is picked up');
+  b.hp = 0; step(t);
+  ok(b.st === 'down' && p.part === 1 && p.crates[0].k === 'part', 'dropped, it is back where it was');
+  b.st = 'foot'; b.hp = 100; b.search = 0; beside(b, p, p.crates[0]); wait(t, 1);
+  act(t, { k: 'move', x: GX, y: GY + 10 }); for (let i = 0; i < 300 / DT && b.bag.length; i++) { t.zs = []; step(t); }
+  ok(t.parts === 1 && p.part === 3, 'and carried home, it counts');
   t.parts = RADIO.parts; t.zs = [];
   ok(!act(t, { k: 'radio' }) && t.radio === 1 && t.next.kind === 'final' && t.next.edges.length === 4 && act(t, { k: 'radio' }) !== '', 'with all three the radio goes up, and the last night comes from every side');
   for (let x = C - 4; x <= C + 3; x++) for (let y = C - 4; y <= C + 3; y++) act(t, { k: 'build', type: 'sniper', x, y });
@@ -312,7 +333,7 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   ok(s.car.y === cy && !s.car.wp.length, 'which stops where the stick is let go');
   const p = s.pois[0]; s.car.x = p.x - 30; s.car.y = p.y + 16; s.car.a = 0; act(s, { k: 'stick', x: 0, y: -1 }); for (let i = 0; i < 12; i++) step(s);
   act(s, { k: 'stick', x: 0, y: 0 }); step(s);
-  ok(s.car.at === 0 && !act(s, { k: 'enter', poi: 0 }), 'let go beside a place and the truck is parked there, ready to go in');
+  ok(s.car.at === 0, 'let go beside a place and the truck is parked there');
 }
 
 // ---- playing together: the rules for several players, and a guest's copy kept in step by the host's pictures ----
@@ -333,19 +354,15 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   ok(bldAt(g, C - 4, C - 2) && bldAt(g, C - 4, C - 2).type === 'gun' && left(g) === left(h) && g.res.scrap === h.res.scrap, 'and can read the camp as if it were its own');
   const kept = bldAt(g, C - 4, C - 2); sync();
   ok(bldAt(g, C - 4, C - 2) === kept, 'a building stays the same object from one picture to the next');
-  ok(!act(h, { k: 'enter', poi: 3 }, 1) && h.in.by === 1, 'a guest can go inside');
-  h.ps[0].x = h.pois[3].x; h.ps[0].y = h.pois[3].y + 18;
-  ok(act(h, { k: 'enter', poi: 3 }, 0) === 'SOMEBODY IS ALREADY INSIDE' && act(h, { k: 'walk', x: 5, y: 10 }, 0) === 'NOT INSIDE', 'nobody else can go in or walk for them');
-  ok(!act(h, { k: 'walk', x: DOOR % IW, y: IH - 2 }, 1), 'the one inside walks');
+  act(h, { k: 'exit' }, 1); [h.ps[1].x, h.ps[1].y] = WXY(h.pois[3], 5, IH - 2); h.pois[3].zin.forEach(z => { z.awake = false; });
   for (let i = 0; i < 30; i++) step(h);
   sync();
-  ok(mine(g) && !mine(h) && g.in.me.hp === h.in.me.hp && g.pois[3].zin.length === h.pois[3].zin.length && g.pois[3].seen.some(v => v), 'the guest sees the rooms; the host stays at the camp');
+  ok(within(g, g.ps[1].x, g.ps[1].y) === 3 && g.ps[1].st === 'foot' && g.pois[3].zin.length === h.pois[3].zin.length && g.pois[3].crates.length === h.pois[3].crates.length, 'the guest is seen inside the place, with what lurks there');
   ease(g, .1);
-  ok(Math.abs(g.in.me.x - h.in.me.x) < 2 && Math.abs(g.in.me.y - h.in.me.y) < 2, 'and stands where the host says');
+  ok(Math.abs(g.ps[1].x - h.ps[1].x) < 2 && Math.abs(g.ps[1].y - h.ps[1].y) < 2, 'and stands where the host says');
   ok(JSON.stringify(snap(h)).length < 20000, 'a picture of the camp is small enough to send ten times a second');
-  ok(g.ps[1].st === 'in' && g.ps[0].st === 'foot', 'and knows who is where');
-  ok(!act(h, { k: 'bail' }, 1) && !h.in && h.ev.some(e => e.k === 'ko' && e.by === 1) && h.car.by < 0 && h.ps[1].gone, 'a player who drops out while inside leaves the place and the truck empty');
-  sync(); ok(!g.in, 'and the guest is told');
+  ok(!act(h, { k: 'bail' }, 1) && h.car.by < 0 && h.ps[1].gone, 'a player who drops out leaves the truck empty');
+  sync(); ok(g.ps[1].gone, 'and the guest is told');
 }
 {
   // walls are solid, a gate is not, and the bunker is in the way
@@ -364,28 +381,25 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   step(s); ok(s.nxt[C + (C + 10) * N] !== C + (C + 9) * N || s.flow[C + (C + 9) * N] > s.flow[C + 1 + (C + 9) * N] - 1, 'zombies still take a gate for a wall');
   a.x = HQX; a.y = HQY - 30; go(HQX, HQY + 30, 6);
   ok(Math.hypot(a.x - HQX, a.y - HQY) > 16 && a.y > HQY, 'nobody walks through the bunker; they go round');
-  const p = s.pois[0]; a.x = p.x; a.y = p.y + 40; go(p.x, p.y - 40, 8);
-  ok(a.y < p.y - 30, 'nor through a building in town');
+  const p = s.pois[0], my = (p.oy + 6) * T + 8; a.x = p.ox * T - 20; a.y = my; go((p.ox + IW) * T + 20, my, 20);
+  ok(a.x > (p.ox + IW) * T, 'nor through the walls of a house in town: they go round');
 }
 {
-  // scavenging on foot: no truck, a bag of four, carried home by hand
-  const s = create(9); s.timer = 1e9; const a = s.ps[0], pi = s.pois.findIndex(p => p.part !== 1 && p.crates.length >= 2), p = s.pois[pi];
-  ok(!s.car && !act(s, { k: 'enter', poi: pi }) && a.goin === pi, 'without a truck, tapping a place sends you there on foot');
-  for (let i = 0; i < 90 / DT && !s.in; i++) step(s);
-  ok(s.in && s.in.foot && s.in.by === 0 && a.st === 'in' && s.in.cap === PLAYER.bag, 'and at the door you go in, with a bag of four');
-  p.zin.length = 0; const k = p.crates[0].k;
-  act(s, { k: 'walk', x: p.crates[0].x, y: p.crates[0].y });
-  for (let i = 0; i < 30 / DT && (s.in.me.goal || s.in.me.path.length); i++) step(s);
-  const n = s.in.bag.length; act(s, { k: 'leave' });
-  for (let i = 0; i < 30 / DT && s.in; i++) step(s);
-  ok(!s.in && a.st === 'foot' && a.bag.length === n && Math.hypot(a.x - p.x, a.y - p.y - 18) < 4, `back out of the door with the bag (${k})`);
+  // scavenging on foot: the door is open, a bag of four, carried home by hand
+  const s = create(9); s.timer = 1e9; s.zs = []; const a = s.ps[0], pi = s.pois.findIndex(p => p.part !== 1 && p.crates.filter(c => CRATE[c.k]).length >= 2), p = s.pois[pi];
+  a.x = p.x; a.y = p.y + 40; act(s, { k: 'stick', x: 0, y: -1 }); wait(s, 1.5); act(s, { k: 'stick', x: 0, y: 0 }); step(s);
+  ok(within(s, a.x, a.y) === pi && a.st === 'foot' && a.inp === pi && !s.car, 'no truck needed: walk in at the door and you are inside, with no other screen');
+  p.zin.length = 0; s.zs = [];
+  beside(a, p, p.crates.find(c => CRATE[c.k])); wait(s, 1); beside(a, p, p.crates.find(c => CRATE[c.k])); wait(s, 1);
+  const n = a.bag.length;
+  ok(n === 2 && s.ev.filter(e => e.k === 'loot').length === 2, 'standing still beside a crate searches it: two crates, two in the bag');
   const m = snap(s), g = create(9); apply(g, JSON.parse(JSON.stringify(m)));
-  ok(g.ps[0].bag.length === n, 'the others see the bag');
+  ok(g.ps[0].bag.length === n && g.pois[pi].crates.length === p.crates.length, 'the others see the bag, and the crates that are gone');
   const before = JSON.stringify(s.res), sv = s.surv; s.ev.length = 0;
   act(s, { k: 'move', x: GX, y: GY + 10 });
   for (let i = 0; i < 120 / DT && a.bag.length; i++) step(s);
   ok(!a.bag.length && (JSON.stringify(s.res) !== before || s.surv > sv || !n) && (!n || s.ev.some(e => e.k === 'unload')), 'carried to the bunker, it goes into the stores');
-  a.bag = ['scrap', 'scrap']; a.hp = -1; step(s);
+  a.x = HQX + 200; a.y = HQY; a.gx = null; a.bag = ['scrap', 'scrap']; a.hp = -1; step(s);
   ok(a.st === 'down' && !a.bag.length && s.coins.some(o => o.bag && o.bag.length === 2), 'whoever goes down drops what they carry, and it lies where they fell');
   { const o = s.coins.find(o => o.bag); a.st = 'foot'; a.hp = 100; a.x = o.x + 60; a.y = o.y; a.gx = null; const sc = s.res.scrap; act(s, { k: 'move', x: o.x, y: o.y }); for (let i = 0; i < 5 / DT && !a.bag.length; i++) step(s);
     ok(a.bag.length === 2 && !s.coins.some(o => o.bag), 'walking back over the bag picks it up again'); }
@@ -413,34 +427,34 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   s.hq.hp = 100; ok(act(s, { k: 'mend' }) === '' && s.hq.hp === 180, 'scrap patches the bunker');
 }
 {
-  // inside a place the sticks work as they do outside, and nothing is fired for you
-  const s = create(9); s.timer = 1e9; const a = s.ps[0], pi = s.pois.findIndex(p => p.part !== 1 && p.crates.length >= 2), p = s.pois[pi];
-  a.x = p.x; a.y = p.y + 18; act(s, { k: 'enter', poi: pi }); p.zin.length = 0; p.surv = 0;
-  for (let i = 0; i < 2 / DT; i++) step(s);
-  const me = s.in.me, y0 = me.y; act(s, { k: 'stick', x: 0, y: -1 });
-  for (let i = 0; i < 10; i++) step(s);
-  ok(me.y < y0 - 10 && me.mv, 'the stick walks you about inside');
-  for (let i = 0; i < 20 / DT; i++) step(s);
-  const tile = (me.x / 16 | 0) + (me.y / 16 | 0) * IW;
-  ok(!p.tiles[tile] && me.y > 3 && !p.crates.some(c => c.x + c.y * IW === tile), 'walls and crates stop you there too');
-  const cr = p.crates[0], side = [[0, 1], [0, -1], [1, 0], [-1, 0]].map(([dx, dy]) => [cr.x + dx, cr.y + dy]).find(([x, y]) => x >= 0 && y >= 0 && x < IW && y < IH && !p.tiles[x + y * IW] && !p.crates.some(c => c.x === x && c.y === y));
-  me.x = side[0] * 16 + 8; me.y = side[1] * 16 + 8; act(s, { k: 'stick', x: cr.x - side[0], y: cr.y - side[1] }); step(s); step(s); act(s, { k: 'stick', x: 0, y: 0 });
-  const n = p.crates.length; for (let i = 0; i < 2 / DT; i++) step(s);
-  ok(p.crates.length === n - 1, 'stopping beside a crate searches it');
-  const z = { id: 999, type: 'walker', x: me.x + 20, y: me.y, hp: 500, max: 500, cd: 9, rp: 9, awake: true, path: [], dir: 1 }; p.zin.push(z); p.tiles.fill(0);
-  for (let i = 0; i < 1 / DT; i++) { z.x = me.x + 20; z.y = me.y; step(s); }
-  ok(z.hp === 500, 'a zombie in the room is not shot at until you aim');
-  act(s, { k: 'aim', x: 1, y: 0 }); for (let i = 0; i < 1 / DT; i++) { z.x = me.x + 20; z.y = me.y; step(s); }
-  ok(z.hp < 500, 'push the aiming stick its way and it is');
-  act(s, { k: 'aim', x: 0, y: 0 }); p.zin.length = 0; me.x = (DOOR % IW) * 16 + 8; me.y = (IH - 1) * 16 + 4; act(s, { k: 'stick', x: 0, y: 1 }); step(s); step(s);
-  ok(!s.in && a.st === 'foot', 'pushing down onto the mat walks you out');
+  // indoors the sticks work as they do outside, and nothing is fired for you
+  const s = create(9); s.timer = 1e9; s.zs = []; const a = s.ps[0], pi = s.pois.findIndex(p => p.part !== 1 && p.crates.length >= 2), p = s.pois[pi];
+  p.zin.length = 0; p.surv = 0; [a.x, a.y] = WXY(p, 5, IH - 2);
+  act(s, { k: 'stick', x: -1, y: 0 }); wait(s, 6); act(s, { k: 'stick', x: 0, y: 0 }); step(s);
+  const tile = room(p, a.x, a.y);
+  ok(tile >= 0 && !p.tiles[tile] && !p.crates.some(c => c.x + c.y * IW === tile), 'walls and crates stop you indoors as they do outside');
+  [a.x, a.y] = WXY(p, 5, IH - 2); const z = { id: 999, type: 'walker', in: true, x: a.x + 20, y: a.y, hp: 500, max: 500, cd: 9, rp: 9, awake: true, path: [], dir: 1 }; p.zin.push(z);
+  wait(s, 1.5);
+  ok(z.hp === 500, 'nobody shoots for you in there');
+  act(s, { k: 'aim', x: 1, y: 0 }); wait(s, 1.5);
+  ok(z.hp < 500, 'push the aim stick and the zombie in the room is hit');
+  act(s, { k: 'aim', x: 0, y: 0 }); p.zin.length = 0; act(s, { k: 'stick', x: 0, y: 1 }); wait(s, 2);
+  ok(within(s, a.x, a.y) < 0 && a.st === 'foot', 'and you walk out of the door the way you came in');
 }
 {
-  // no taps to walk: you go in by walking up to the door
-  const s = create(9); s.timer = 1e9; const a = s.ps[0], p = s.pois.find(p => p.crates.length);
-  a.x = p.x + 4; a.y = p.y + 40; act(s, { k: 'stick', x: 0, y: -1 });
-  for (let i = 0; i < 4 / DT && !s.in; i++) step(s);
-  ok(s.in && s.in.foot && a.st === 'in', 'walking up to a door with the stick takes you in');
+  // what lurks indoors wakes when it sees you, and comes round the walls
+  const s = create(9); s.timer = 1e9; s.zs = []; const a = s.ps[0], p = s.pois.find(p => p.zin.length), z = p.zin[0], hp = a.hp;
+  [a.x, a.y] = [z.x, z.y + 4]; step(s); wait(s, 3);
+  ok(z.awake && a.hp < hp && s.ev.some(e => e.k === 'growl'), 'a zombie in a room wakes when it sees you, and bites');
+  const q = s.pois.find(q => q !== p && q.zin.length), n = q.zin.length; wait(s, 2);
+  ok(q.zin.length === n && q.zin.every(o => !o.awake), 'the ones in a house nobody is in sleep on');
+}
+{
+  // the truck does not fit through a door
+  const s = create(9); s.timer = 1e9; s.zs = []; s.res.scrap = 9999; act(s, { k: 'buycar' }); const c = s.car, a = s.ps[0], p = s.pois[0];
+  a.x = c.x + 6; a.y = c.y; act(s, { k: 'board' }); step(s);
+  c.state = 'out'; c.x = p.x; c.y = p.y + 34; c.a = -Math.PI / 2; act(s, { k: 'stick', x: 0, y: -1 }); wait(s, 3);
+  ok(a.st === 'car' && within(s, c.x, c.y) < 0 && c.y > p.y, 'the truck is stopped at the door of a house');
 }
 {
   // the truck is stopped by walls too

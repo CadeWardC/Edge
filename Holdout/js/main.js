@@ -1,7 +1,7 @@
 // The page: menus, the HUD, touch controls and the game loop. The game itself is in sim.js; this file only
 // turns taps into commands (act) and what happened (s.ev) into pictures, sounds and words.
 import { T, C, HQX, HQY, GX, GY, RES, BUILD, POI, CAR, CARUP, BAND, AMMO, MEND, PLAYER, ZOM, WEAPON, THROW, THROW_R, RADIO, DAY } from './data.js';
-import { create, step, act, missing, tileFree, bldAt, repairCost, sellValue, left, upkeep, feastCost, rifles, fireMul, todName, bossOf, mine, atBench, waveMul, EDGES, DT } from './sim.js';
+import { create, step, act, missing, tileFree, bldAt, repairCost, sellValue, left, upkeep, feastCost, rifles, fireMul, todName, bossOf, within, atBench, waveMul, EDGES, DT } from './sim.js';
 import { snap, apply, ease } from './sync.js';
 import { hostRoom, joinRoom, makeCode } from './net.js';
 import { makeChat, clean, tooSoon } from './chat.js';
@@ -43,6 +43,7 @@ function cmd(c, quiet) {
 }
 
 // ---- panels above the bottom bar. Each is built once when opened; `ups` keeps its numbers fresh. ----
+const mine = () => null;                               // there is no other screen inside a place any more
 let ups = [], tab = 'arms', thrSel = 'molotov', duskFor = -1;
 const TABS = { arms: 'ITEMS', bench: 'BENCH', build: 'BUILD', car: 'TRUCK', camp: 'CAMP' };
 const P = $('panel');
@@ -118,7 +119,7 @@ function open(name, keep) {
     const g2 = el('div', 'grid'); g2.style.marginTop = '3px';
     for (const k in THROW) { const d = THROW[k]; btn(g2, '', () => { thrSel = k; }, x => { x.innerHTML = `${ic(k)}${d.name} ×${s.thr[k]}<small>${thrSel === k ? 'IN HAND' : 'TAKE'}</small>`; x.classList.toggle('on', thrSel === k); x.classList.toggle('no', !s.thr[k]); }); }
     btn(g2, '', () => { if (cmd({ k: 'band' })) sfx('up'); }, x => { const I = mine(s), hurt = I ? I.me.hp < I.me.max : a.hp < a.max; x.innerHTML = `${ic('band')}BANDAGE ×${s.band}<small>USE: +${BAND.heal} HEALTH</small>`; x.classList.toggle('no', !s.band || !hurt); });
-    el('p', '', 'Guns eat <b>ammo</b>; with none left you are down to the knife. At the bunker your pockets fill from the stores, and a box of ammo in your bag is broken open when you run dry. What is in the bag only counts once you carry it home.');
+    el('p', '', 'Stand still beside a crate to search it. A full bag goes in the back of the truck when you walk up to it. Guns eat <b>ammo</b>; with none left you are down to the knife. At the bunker your pockets fill from the stores, and a box of ammo in your bag is broken open when you run dry. What is in the bag only counts once you carry it home.');
     ups.push(() => {
       const I = mine(s), bag = I ? [...(I.foot ? a.bag : []), ...I.bag] : a.bag || [], cap = I && !I.foot ? I.cap : PLAYER.bag;
       set(t, `YOUR PACK · ${WEAPON[a.w].name}`, 'textContent');
@@ -206,7 +207,7 @@ function events() {
       case 'ping': sfx('beep'); break;
       case 'bought': if (e.by === me) sfx('coin'); break;
       case 'rage': if (demo) break; sfx('rage'); if (e.by === me) { toast('RAGE! FASTER FEET, FASTER TRIGGER'); buzz(40); } break;
-      case 'alarm': sfx('roar'); banner('GOT IT. IT IS HEAVY', e.guard ? 'And the warden heard you. Get it to the door!' : 'Everything in here heard that. Get it to the door!', true, 3); break;
+      case 'alarm': sfx('roar'); if (e.by === me) banner('GOT IT. IT IS HEAVY', e.guard ? 'And the warden heard you. Get it out!' : 'Everything in here heard that. Get it out!', true, 3); break;
       case 'radio': if (demo) break; sfx('win'); banner('THE RADIO IS UP', 'A helicopter answers. One last night first: tap START when the camp is ready', false, 5); break;
       case 'flame': sfx('flame'); break;
       case 'die': sfx(e.boss ? 'boom' : 'die'); if (e.boss && !demo) { slow = .5; banner('BOSS DOWN', s.kind === 'final' ? 'Keep holding!' : 'Fresh crates and survivors are out there', false); } break;
@@ -219,13 +220,14 @@ function events() {
       case 'up': sfx('up'); break;
       case 'ram': case 'carhit': sfx('thud'); break;
       case 'loot': sfx('loot'); break;
-      case 'full': toast(e.part ? `A RADIO PART NEEDS ${RADIO.weight} FREE SPACES IN THE TRUCK` : 'THE BAG IS FULL: WALK OUT', !!e.part); sfx('err'); break;
+      case 'full': if (e.by === me) { toast(e.part ? 'A RADIO PART FILLS THE WHOLE BAG: EMPTY IT FIRST' : s.car && s.car.state === 'out' ? 'THE BAG IS FULL: PUT IT IN THE TRUCK' : 'THE BAG IS FULL: CARRY IT HOME', !!e.part); sfx('err'); } break;
+      case 'stow': if (e.by === me) { sfx('coin'); toast(e.left ? 'THE TRUCK IS FULL' : `${e.n} INTO THE BACK OF THE TRUCK`); } break;
       case 'ihit': sfx('hurt'); break;
       case 'phit': if (e.by === me) { sfx('hurt'); buzz(25); } break;
       case 'pdown': sfx('lose'); if (demo) break; if (e.by === me) { buzz(120); banner('YOU ARE DOWN', net ? 'Crawl to a friend to be picked up. You can still throw, and tap to call out a target' : 'You can still crawl and throw. Back on your feet at the camp in a moment', true, 3.4); } else toast(`${nameOf(e.by)} IS DOWN: STAND OVER THEM`, true); break;
       case 'pup': if (e.by === me && !demo) { sfx('up'); follow = true; if (e.friend != null) toast(`${nameOf(e.friend)} GOT YOU UP`); } break;
       case 'growl': sfx('die'); break;
-      case 'parked': if (!demo) { toast(`AT THE ${POI[s.pois[e.poi].type].name}: TAP IT TO GO INSIDE`); sfx('up'); } break;
+      case 'parked': if (!demo) { toast(`AT THE ${POI[s.pois[e.poi].type].name}: GET OUT AND WALK IN`); sfx('up'); } break;
       case 'enter': sfx('build'); break;
       case 'out': sfx('coin'); toast(e.n ? (e.foot ? `OUT WITH ${e.n} IN THE BAG. CARRY IT TO THE BUNKER` : `OUT WITH ${e.n} IN THE BAG. HEADING HOME`) : 'OUT EMPTY-HANDED'); break;
       case 'cant': if (e.by === me) toast(e.why); break;
@@ -455,14 +457,11 @@ function tap(cx, cy, kind) {
     return;
   }
   let pi = -1, pd = finger + 14;
-  s.pois.forEach((p, i) => { const d = Math.hypot(p.x - wx, p.y - 2 - wy); if (d < pd && R.known(p.tx, p.ty)) { pd = d; pi = i; } });
+  pi = within(s, wx, wy); if (pi >= 0 && (!R.known(s.pois[pi].tx, s.pois[pi].ty) || within(s, s.ps[me].x, s.ps[me].y) === pi)) pi = -1;
   if (pi >= 0) {
     const p = s.pois[pi], name = POI[p.type].name;
-    if (c && c.at === pi && c.by === me) { cmd({ k: 'enter', poi: pi }); return; }
     if (!p.crates.length && !p.surv) return toast(`${name}: EMPTY UNTIL THE NEXT BOSS FALLS`);
-    const a = s.ps[me];                                  // nobody is sent anywhere by a tap: walk or drive up to the door
-    if (!drive && a && a.st === 'foot' && Math.hypot(a.x - p.x, a.y - p.y - 18) < 16) cmd({ k: 'enter', poi: pi });
-    else toast(drive ? `${name}: PARK AT THE DOOR, THEN TAP IT` : `${name}: WALK UP TO THE DOOR TO GO IN`);
+    toast(drive ? `${name}: PARK BY THE DOOR, GET OUT AND WALK IN` : `${name}: THE DOOR IS AT THE BOTTOM. WALK IN`);
     return;
   }
   if (c && c.state !== 'wreck' && Math.hypot(c.x - wx, c.y - wy) < finger) { const a = s.ps[me]; if (!drive && c.by < 0 && a && a.st === 'foot') { if (Math.hypot(c.x - a.x, c.y - a.y) < 30) cmd({ k: 'board' }, true); else toast('WALK UP TO THE TRUCK TO GET IN'); } return open('car'); }
