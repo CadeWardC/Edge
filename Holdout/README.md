@@ -6,12 +6,25 @@ or with up to three friends holding the same camp, each on their own phone.
 
 ![Holdout on a phone](docs/screenshot.png) ![Inside a gun shop](docs/inside.png)
 
-- **A run is 15 rounds**, about 20 minutes. Every map is new: the places to loot, the weather and where the waves
-  come from all come from the run's seed. After round 15 you can keep going for as long as the walls stand.
+- **The way out is a radio.** Three of the places hold a radio part, each with a warden standing over it. A part
+  is heavy: it takes four spaces in the truck, slows whoever carries it and wakes the building when it is lifted.
+  With all three home you build the radio, and then hold one last night, from every side, until the helicopter
+  lands. A run is about 20 minutes, and every map is new. Wave the helicopter off and you can stay as long as the walls stand.
+- **Noise.** Loud guns, the truck's engine and explosions fill a meter that sizes the next wave: a quiet camp gets
+  a fifth fewer zombies, a loud one two fifths more.
+- **The horde remembers.** A wave comes back to the side where the last one got at the walls, and a boss comes
+  from the side the truck has looted most.
+- **Weapons** are bought at the camp or found in crates, and anyone can take what the camp owns: pistol, spiked
+  bat and crossbow (both silent), shotgun, assault rifle, flamethrower. **Things to throw**: a molotov, a noisemaker
+  that drags zombies to where it lands, and a flare that lights the dark. Drag from the button to aim.
+- **Coins.** A kill pays part of its cash at once and drops the rest on the ground, where it fades in a few
+  seconds: go out and get it. Kills in quick succession fill a **rage** bar that makes you faster for a while.
+- **Down is not out.** A downed player can crawl, throw and call out targets (which lights them up for the
+  towers), and a friend who stands over them gets them up on the spot.
 - **Every fifth round is a boss**, and each is tougher than the last: the Butcher, the Alpha Hound and its pack of
   dogs, the Colossus, then the same three again half as tough again each time.
 - **You are a survivor on the map**, not a hand in the sky: push the stick (or tap the ground) to walk. On foot you shoot what comes
-  close, mend what you stand next to, and can be knocked down for a few seconds. Get in the truck and the same stick drives it.
+  close and mend what you stand next to. Get in the truck and the same stick drives it.
 - **What nobody has seen is black.** The camp sees a ring around itself; the rest of the map, and the places to
   loot, have to be found on foot or by truck. Ground nobody is looking at now is dim and shows no zombies.
 - **Together**: one player hosts and gives the others a four-letter code. Everybody has a player of their own and shares one camp, one purse and
@@ -22,12 +35,15 @@ or with up to three friends holding the same camp, each on their own phone.
   flamers, searchlights, barbed wire (dogs all but stop on it) and landmines. Tap anything you built to upgrade,
   repair or sell it. Zombies head for a gap in the walls if there is one and chew through the weakest stretch if
   there is not.
+- **Solid walls**: nobody walks through walls, towers, the bunker or the buildings in town; taps find the way
+  round. A **gate** is a wall your own people pass through and zombies have to break.
 - **The truck**: tap a marked place to send it there; tap bare ground to lay waypoints. It burns fuel, zombies
   claw at it, and it takes a ram plow, armor plating, headlights, cargo racks and a bigger tank.
-- **Going inside**: when the truck is parked at a place, tap the place and somebody goes in on foot. Each place has
+- **Going inside**: tap a place and you walk there and go in; no truck needed. On foot the bag holds four crates
+  and you carry it home yourself (slower, and lost if you go down). With the truck parked there, it holds what the
+  truck has room for. Each place has
   its own rooms, dark until you have looked into them. Tap the floor to walk, a crate to search it, the green mat
-  to walk out. Zombies wait in the rooms and are shot at when they are in sight. The bag holds what the truck has
-  room for; get hurt too badly and you are driven out without it. The waves outside do not wait.
+  to walk out. Zombies wait in the rooms and are shot at when they are in sight. Get hurt too badly and you are driven out without it. The waves outside do not wait.
 - **Places**: clinic (medkits), gun shop (guns), hardware store (materials), military checkpoint (a bit of
   everything, well guarded), gas station (fuel), market (food). **SOS** over a place is a survivor to bring home.
 - **Survivors and food**: each survivor fires a rifle from the bunker if there is a gun for them, repairs what is
@@ -86,7 +102,7 @@ node Holdout/test/sim.test.mjs
 node Holdout/test/assets.test.mjs
 ```
 
-The first plays whole runs without a browser with a plain computer player: a boss on rounds 5, 10 and 15 and a
-scavenging round after each, three different bosses, a run inside 25 minutes, the truck bringing supplies and
+The first plays whole runs without a browser with a plain computer player: the three radio parts brought home, the
+radio built and the last night held, a run inside 25 minutes, noise sizing the waves, the horde coming back to where it broke in, every weapon and thrown thing doing what it says, coins, rage, reviving, the truck bringing supplies and
 survivors home after trips on foot through the places (every crate in every place can be walked to), the same seed giving the same run, a camp nobody tends falling and one that is tended holding, and
 nonsense commands being refused. The second checks that every file the page and the offline cache ask for exists.

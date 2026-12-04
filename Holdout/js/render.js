@@ -1,14 +1,16 @@
 // Drawing. The world is drawn as smooth shapes at any zoom; markers and words are drawn at their own fixed size
 // so they read when zoomed out. What nobody on the team has seen yet is black, and what nobody is looking at now
 // is dimmed and shows no zombies.
-import { T, N, W, HQX, HQY, GX, GY, BUILD_R, BUILD, ZOM, POI } from './data.js';
+import { T, N, W, HQX, HQY, GX, GY, BUILD_R, BUILD, ZOM, POI, THROW, THROW_R, COIN, RADIO, PLAYER } from './data.js';
 import { EDGES, IW, IH, DOOR, los, mine } from './sim.js';
 import * as A from './sprites.js';
 import { S, PAL, INK, PCOL, rr } from './sprites.js';
 
 export const cam = { x: HQX, y: HQY, sc: 4, def: 4, min: 1, max: 8, w: 0, h: 0, dpr: 1, ox: 0, oy: 0, top: 0, bot: 0 };
-let terrain = null, lc = null, lx = null, darkNow = 0, fogNow = 0, rainNow = 0, shake = 0, hurtT = 0;
-const parts = [], splats = [], shots = [], pops = [];
+let terrain = null, lc = null, lx = null, darkNow = 0, fogNow = 0, rainNow = 0, shake = 0, amp = 0, hurtT = 0;
+const parts = [], splats = [], shots = [], pops = [], bodies = [], rings = [];
+// Shake the view: `n` is how hard, in world pixels.
+export function kick(n, secs = .2) { amp = Math.max(shake > 0 ? amp : 0, n); shake = Math.max(shake, secs); }
 const DARK = '#0b0e18', FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
 export function fit(cv) {
@@ -46,6 +48,8 @@ function updateFog(s) {
   for (const a of s.ps) if (!a.gone && a.st === 'foot') look(a.x, a.y, 6.5 * dim);
   if (s.car && s.car.state !== 'wreck') look(s.car.x, s.car.y, (s.car.up.lights ? 9 : 7) * (s.car.up.lights ? 1 : dim));
   for (const b of s.blds) { const r = BUILD[b.type].range; if (r) look(b.x, b.y, Math.min(9, r[b.lv] / T + 1)); }
+  for (const a of s.ps) if (!a.gone && a.st === 'down') look(a.x, a.y, 3.5);
+  for (const o of s.fld) if (o.k === 'flare') look(o.x, o.y, THROW.flare.rad / T + .5);
   const d = fog.img.data;
   for (let i = 0; i < N * N; i++) d[i * 4 + 3] = !exp[i] ? 255 : vis[i] ? 0 : 120;
   fog.g.putImageData(fog.img, 0, 0);
@@ -72,7 +76,7 @@ export function setWorld(s, all) {
     if (t === 0 && hash(tx + 77, ty + 3) < .06) { g.fillStyle = hash(tx, ty + 5) < .5 ? '#ffcd75' : '#f4f4f4'; disc(g, tx * T + 3 + hash(ty, tx + 8) * 10, ty * T + 3 + hash(ty + 8, tx) * 10, .9); }
   });
   each((t, tx, ty, x, y) => { if (t === 3) A.tree(g, x + (hash(tx, ty + 77) - .5) * 5, y + (hash(tx + 77, ty) - .5) * 3, hash(tx, ty) < .5); });
-  parts.length = splats.length = shots.length = pops.length = 0;
+  parts.length = splats.length = shots.length = pops.length = bodies.length = rings.length = 0;
   darkNow = s.night; cam.x = HQX; cam.y = HQY;
   fog.all = !!all; fog.vis.fill(0); fog.exp.fill(0); fog.t = 0;
   if (!fog.cv) { fog.cv = document.createElement('canvas'); fog.cv.width = fog.cv.height = N; fog.g = fog.cv.getContext('2d'); fog.img = fog.g.createImageData(N, N); }
@@ -85,22 +89,45 @@ function burst(x, y, color, n, speed, life = .5) {
   if (parts.length > 500) parts.splice(0, parts.length - 500);
 }
 export function pop(x, y, text, color = PAL.w) { pops.push({ x, y, text, color, life: 1.1 }); }
-const LOOT_COL = { cash: PAL.y, mat: PAL.d, food: PAL.o, gun: PAL.l, med: PAL.r, fuel: PAL.o, surv: PAL.c };
-const LOOT_TXT = { cash: 'cash', mat: 'materials', food: 'food', gun: 'gun', med: 'medkit', fuel: 'fuel', surv: 'survivor' };
+const LOOT_COL = { cash: PAL.y, mat: PAL.d, food: PAL.o, gun: PAL.l, med: PAL.r, fuel: PAL.o, surv: PAL.c, part: PAL.c, w: PAL.g, thr: PAL.o };
+const LOOT_TXT = { cash: 'cash', mat: 'materials', food: 'food', gun: 'gun', med: 'medkit', fuel: 'fuel', surv: 'survivor', part: 'RADIO PART' };
+const SHOT = { sniper: [.12, '#ffffff', 1], crossbow: [.16, '#dfe5ea', 1.2], rifle: [.06, '#fff3c4', 1.2], pistol: [.07, '#ffe9a8', 1] };
 
 // What happened in the simulation, turned into sparks, smoke and floating words.
 export function fx(s, e) {
-  if (e.k === 'hqhit') { shake = Math.max(shake, .12); hurtT = .25; return; }
+  if (e.k === 'hqhit') { kick(1.6, .12); hurtT = .25; return; }
+  if (e.k === 'radio') { burst(HQX - 9, HQY - 30, PAL.c, 30, 80, .9); pop(HQX, HQY - 50, 'On the air!', PAL.c); return; }
   if (e.k === 'enter' || e.k === 'out' || e.k === 'ko') { if ((e.by || 0) !== s.me) return; parts.length = shots.length = pops.length = 0; return; }   // another place, another set of sparks
   if (!!mine(s) !== !!e.in) return;                                // what happens outside is not seen from inside
   if (e.k === 'ihit') { burst(e.x, e.y - 5, PAL.r, 5, 40); hurtT = .2; return; }
   if (e.k === 'growl') { pop(e.x, e.y - 14, '!', PAL.o); return; }
   if (!e.in && e.x != null && !sees(e.x, e.y) && !(e.tx != null && sees(e.tx, e.ty))) return;      // nothing shows through the fog
   switch (e.k) {
-    case 'shot': shots.push({ x: e.x, y: e.y, tx: e.tx, ty: e.ty, life: e.w === 'sniper' ? .12 : .07, color: e.w === 'sniper' ? '#ffffff' : '#ffe9a8' }); break;
+    case 'shot': { const [life, color, wide] = SHOT[e.w] || SHOT.pistol; shots.push({ x: e.x, y: e.y, tx: e.tx, ty: e.ty, life, color, wide }); if (e.by != null) parts.push({ x: e.x + (e.tx > e.x ? 6 : -6), y: e.y, vx: 0, vy: 0, life: .05, color: '#fff3c4', r: e.w === 'rifle' ? 2.6 : 1.8 }); break; }
+    case 'swing': rings.push({ x: e.x, y: e.y, a: Math.atan2(e.ty - e.y, e.tx - e.x), arc: 1.1, r: 24, life: .14, max: .14, color: '#f4f4f4' }); burst(e.tx, e.ty, PAL.w, 3, 50, .2); break;
+    case 'blast': { const a = Math.atan2(e.ty - e.y, e.tx - e.x); rings.push({ x: e.x, y: e.y, a, arc: .6, r: 54, life: .1, max: .1, color: '#fff3c4', fill: true }); for (let i = 0; i < 7; i++) { const d = a + (Math.random() - .5) * 1.2, v = 180 + Math.random() * 120; parts.push({ x: e.x, y: e.y, vx: Math.cos(d) * v, vy: Math.sin(d) * v, life: .16, color: '#ffe9a8', r: 1 }); } if (e.by === s.me) kick(1.6, .1); break; }
+    case 'coin': pop(e.x, e.y - 8, '+' + e.v, PAL.y); burst(e.x, e.y, PAL.y, 4, 34, .3); break;
+    case 'throw': burst(e.x, e.y - 8, PAL.w, 3, 30, .2); break;
+    case 'land':
+      if (e.w === 'molotov') { burst(e.x, e.y, PAL.o, 26, 90); burst(e.x, e.y, PAL.y, 12, 50); splats.push({ x: e.x, y: e.y, r: 12, life: 16, c: 'rgba(26,28,44,.45)' }); kick(1.2, .12); }
+      else if (e.w === 'decoy') { burst(e.x, e.y, PAL.y, 8, 40, .3); pop(e.x, e.y - 12, 'Beep! Beep!', PAL.y); }
+      else { burst(e.x, e.y, '#fff3c4', 24, 110, .5); rings.push({ x: e.x, y: e.y, r: THROW.flare.rad, life: .5, max: .5, color: '#fff3c4', grow: true }); }
+      break;
+    case 'ping': rings.push({ x: e.x, y: e.y, r: 36, life: 1.4, max: 1.4, color: PCOL[e.by % 4], grow: true, ping: true }); pop(e.x, e.y - 22, 'Here!', PCOL[e.by % 4]); break;
+    case 'rage': burst(e.x, e.y - 8, PAL.o, 26, 100, .6); rings.push({ x: e.x, y: e.y, r: 30, life: .4, max: .4, color: PAL.o, grow: true }); pop(e.x, e.y - 26, 'RAGE!', PAL.o); if (e.by === s.me) kick(2, .2); break;
+    case 'alarm': hurtT = .2; break;
     case 'flame': for (let i = 0; i < 3; i++) { const t = Math.random(); parts.push({ x: e.x + (e.tx - e.x) * t, y: e.y + (e.ty - e.y) * t, vx: (Math.random() - .5) * 20, vy: -10 - Math.random() * 20, life: .25 + Math.random() * .2, color: Math.random() < .5 ? PAL.o : PAL.y, r: 1.8 }); } break;
-    case 'die': burst(e.x, e.y - 4, PAL.r, e.boss ? 40 : 6, e.boss ? 90 : 40); splats.push({ x: e.x, y: e.y, r: e.boss ? 7 : 2.4 + Math.random() * 1.6, life: e.in ? 6 : 14, in: !!e.in }); if (splats.length > 90) splats.shift(); pop(e.x, e.y - 10, '+' + ZOM[e.type].cash, PAL.y); break;
-    case 'boom': burst(e.x, e.y, PAL.o, 22, 110); burst(e.x, e.y, PAL.y, 12, 60); burst(e.x, e.y, PAL.M, 10, 40, 1); splats.push({ x: e.x, y: e.y, r: 8, life: 20, c: 'rgba(26,28,44,.5)' }); shake = .25; break;
+    case 'die': {
+      burst(e.x, e.y - 4, PAL.r, e.boss ? 40 : 6, e.boss ? 90 : 40); splats.push({ x: e.x, y: e.y, r: e.boss ? 7 : 2.4 + Math.random() * 1.6, life: e.in ? 6 : 14, in: !!e.in }); if (splats.length > 90) splats.shift();
+      pop(e.x, e.y - 10, '+' + (e.c ?? ZOM[e.type].cash), PAL.y);
+      // the body is thrown back from whoever did it, and tumbles
+      const k = e.by != null && s.ps[e.by] && !e.in ? s.ps[e.by] : null, a = k ? Math.atan2(e.y - k.y, e.x - k.x) : Math.random() * 6.283, v = e.boss ? 20 : 70;
+      bodies.push({ type: e.type, x: e.x, y: e.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, rot: 0, sp: (Math.random() < .5 ? -1 : 1) * (e.boss ? 2 : 9), life: e.boss ? .9 : .4, max: e.boss ? .9 : .4, in: !!e.in });
+      if (bodies.length > 40) bodies.shift();
+      if (e.boss) kick(4, .5);
+      break;
+    }
+    case 'boom': burst(e.x, e.y, PAL.o, 22, 110); burst(e.x, e.y, PAL.y, 12, 60); burst(e.x, e.y, PAL.M, 10, 40, 1); splats.push({ x: e.x, y: e.y, r: 8, life: 20, c: 'rgba(26,28,44,.5)' }); kick(3, .25); break;
     case 'bhit': burst(e.x, e.y, PAL.d, 2, 30, .3); break;
     case 'broke': burst(e.x, e.y, PAL.D, 12, 60); burst(e.x, e.y, PAL.l, 6, 40); break;
     case 'built': burst(e.x, e.y, PAL.w, 8, 45, .3); break;
@@ -108,11 +135,11 @@ export function fx(s, e) {
     case 'sold': burst(e.x, e.y, PAL.y, 8, 45, .3); break;
     case 'ram': burst(e.x, e.y - 3, PAL.r, 5, 60); break;
     case 'carhit': burst(e.x, e.y, PAL.l, 2, 30, .3); break;
-    case 'phit': burst(e.x, e.y - 6, PAL.r, 4, 40, .3); if (e.by === s.me) hurtT = .2; break;
+    case 'phit': burst(e.x, e.y - 6, PAL.r, 4, 40, .3); if (e.by === s.me) { hurtT = .2; kick(1.4, .1); } break;
     case 'pdown': burst(e.x, e.y - 6, PAL.r, 14, 60); break;
-    case 'pup': burst(e.x, e.y - 6, PAL.g, 12, 50); break;
-    case 'loot': pop(e.x, e.y - 14, '+' + LOOT_TXT[e.kind], LOOT_COL[e.kind]); burst(e.x, e.y, LOOT_COL[e.kind], 6, 40, .4); break;
-    case 'wreck': burst(e.x, e.y, PAL.o, 26, 100); burst(e.x, e.y, PAL.M, 16, 40, 1.2); shake = .3; break;
+    case 'pup': burst(e.x, e.y - 6, PAL.g, 12, 50); if (e.friend != null) pop(e.x, e.y - 24, 'Up you get!', PAL.g); break;
+    case 'loot': pop(e.x, e.y - 14, '+' + (e.name || LOOT_TXT[e.kind]), LOOT_COL[e.kind]); burst(e.x, e.y, LOOT_COL[e.kind], 6, 40, .4); break;
+    case 'wreck': burst(e.x, e.y, PAL.o, 26, 100); burst(e.x, e.y, PAL.M, 16, 40, 1.2); kick(3.5, .3); break;
     case 'heal': burst(HQX, HQY - 8, PAL.g, 16, 50, .7); pop(HQX, HQY - 26, '+health', PAL.g); break;
     case 'feast': burst(HQX, HQY - 8, PAL.o, 16, 50, .7); pop(HQX, HQY - 26, 'Feast!', PAL.o); break;
   }
@@ -124,9 +151,27 @@ function bar(g, x, y, w, f, col) { g.fillStyle = 'rgba(11,14,24,.85)'; rr(g, x -
 // sparks, tracers and smoke, shared by the map and the rooms
 function sparks(g, dt, inside) {
   g.lineCap = 'round';
-  for (let i = shots.length - 1; i >= 0; i--) { const p = shots[i]; p.life -= dt; if (p.life <= 0) { shots.splice(i, 1); continue; } g.strokeStyle = p.color; g.lineWidth = 1; g.globalAlpha = .9; seg(g, p.x, p.y, p.tx, p.ty); g.fillStyle = '#fff'; disc(g, p.tx, p.ty, 1.4); }
+  for (let i = shots.length - 1; i >= 0; i--) { const p = shots[i]; p.life -= dt; if (p.life <= 0) { shots.splice(i, 1); continue; } g.strokeStyle = p.color; g.lineWidth = p.wide || 1; g.globalAlpha = .9; seg(g, p.x, p.y, p.tx, p.ty); g.fillStyle = '#fff'; disc(g, p.tx, p.ty, 1.4); }
   g.globalAlpha = 1;
   for (let i = parts.length - 1; i >= 0; i--) { const p = parts[i]; p.life -= dt; if (p.life <= 0) { parts.splice(i, 1); continue; } p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .92; p.vy *= .92; g.globalAlpha = Math.min(1, p.life * 4); g.fillStyle = p.color; disc(g, p.x, p.y, (p.r || 1.1) * (inside ? .8 : 1)); }
+  g.globalAlpha = 1;
+  for (let i = rings.length - 1; i >= 0; i--) {         // swings, blasts and rings that spread
+    const p = rings[i]; p.life -= dt; if (p.life <= 0) { rings.splice(i, 1); continue; }
+    const k = p.life / p.max, r = p.grow ? p.r * (1 - k * .8) : p.r;
+    g.globalAlpha = Math.min(1, k * 1.6) * (p.fill ? .35 : .9); g.strokeStyle = g.fillStyle = p.color; g.lineWidth = p.ping ? 1.6 : 2;
+    g.beginPath();
+    if (p.arc) { if (p.fill) g.moveTo(p.x, p.y); g.arc(p.x, p.y, r, p.a - p.arc, p.a + p.arc); if (p.fill) { g.closePath(); g.fill(); } else g.stroke(); }
+    else { g.arc(p.x, p.y, r, 0, 7); g.stroke(); }
+  }
+  g.globalAlpha = 1;
+}
+function tumble(g, dt, inside) {
+  for (let i = bodies.length - 1; i >= 0; i--) {
+    const p = bodies[i]; p.life -= dt; if (p.life <= 0) { bodies.splice(i, 1); continue; }
+    if (p.in !== !!inside) continue;
+    p.x += p.vx * dt; p.y += p.vy * dt; p.vx *= .9; p.vy *= .9; p.rot += p.sp * dt;
+    g.save(); g.translate(p.x, p.y); g.rotate(p.rot); g.globalAlpha = Math.min(1, p.life / p.max * 1.5); A.zombie(g, p.type, 0, 3, 1, 0, true); g.restore();
+  }
   g.globalAlpha = 1;
 }
 function words(g) {
@@ -155,19 +200,20 @@ function drawInside(g, s, ui) {
   g.globalAlpha = 1;
   const list = [];
   for (let i = 0; i < IW * IH; i++) if (p.seen[i] && p.tiles[i] === 2) list.push([(i / IW | 0) * T + 11, () => A.furn(g, (i * 7 + p.tx) % 3, (i % IW) * T, (i / IW | 0) * T)]);
-  for (const c of p.crates) if (p.seen[c.x + c.y * IW]) list.push([c.y * T + 12, () => A.box(g, c.x * T, c.y * T, ((ui.time * 2 + c.x) | 0) % 3 === 0)]);
+  for (const c of p.crates) if (p.seen[c.x + c.y * IW]) list.push([c.y * T + 12, () => A.box(g, c.x * T, c.y * T, ((ui.time * 2 + c.x) | 0) % 3 === 0, c.k)]);
   if (p.surv && p.seen[p.sv]) list.push([(p.sv / IW | 0) * T + 13, () => A.person(g, (p.sv % IW) * T + 8, (p.sv / IW | 0) * T + 14, 1, 0, PAL.u, { wave: ui.time * 7 })]);
   for (const z of p.zin) if (lit((z.x / T | 0) + (z.y / T | 0) * IW)) list.push([z.y, () => {
     A.zombie(g, z.type, z.x, z.y + 3, z.dir, ui.time * 9 + z.id, !z.awake);
     if (z.hp < z.max) bar(g, z.x - 5, z.y - A.zTall(z.type) - 1, 10, z.hp / z.max, PAL.r);
   }]);
   list.push([me.y, () => {
-    A.person(g, me.x, me.y + 3, me.dir, me.path.length ? ui.time * 12 : 0, PCOL[I.by % 4]);
+    A.person(g, me.x, me.y + 3, me.dir, me.path.length ? ui.time * 12 : 0, PCOL[I.by % 4], { w: (s.ps[I.by] || {}).w, carry: I.bag.includes('part') });
     if (me.goal && !me.path.length && !me.goal.exit) bar(g, me.x - 6, me.y - 17, 12, Math.min(1, me.search / .7), PAL.y);
   }]);
   list.sort((a, b) => a[0] - b[0]);
   for (const e of list) e[1]();
   if (me.path.length) { g.strokeStyle = 'rgba(244,244,244,.75)'; g.lineWidth = 1; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(me.x, me.y); for (const n of me.path) g.lineTo((n % IW) * T + 8, (n / IW | 0) * T + 8); g.stroke(); g.setLineDash([]); }
+  tumble(g, dt, true);
   sparks(g, dt, true);
   // the torch: full light near whoever is inside, a memory of the rest
   for (let i = 0; i < IW * IH; i++) {
@@ -179,6 +225,7 @@ function drawInside(g, s, ui) {
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   const U = (x, y) => [(x * sc + room.x) / dpr, (y * sc + room.y) / dpr], word = words(g);
   if (p.seen[DOOR]) { const [x, y] = U((DOOR % IW) * T + 8, IH * T + 2); word('EXIT', PAL.g, x, y); }
+  for (const c of p.crates) if (c.k === 'part' && p.seen[c.x + c.y * IW]) { const [x, y] = U(c.x * T + 8, c.y * T - 8); word('RADIO', PAL.c, x, y - 8); }
   if (p.surv && p.seen[p.sv] && (ui.time * 2 | 0) % 2) { const [x, y] = U((p.sv % IW) * T + 8, (p.sv / IW | 0) * T - 6); word('Help!', PAL.o, x, y - 8); }
   for (let i = pops.length - 1; i >= 0; i--) { const q = pops[i]; q.life -= dt; if (q.life <= 0) { pops.splice(i, 1); continue; } q.y -= 10 * dt; const [x, y] = U(q.x, q.y); g.globalAlpha = Math.min(1, q.life * 3); word(q.text, q.color, x, y); }
   g.globalAlpha = 1;
@@ -188,11 +235,11 @@ function drawInside(g, s, ui) {
 // ui: { dt, time, build (type being placed or ''), hover ([tx,ty] or null), sel (building), drive, flash, names }
 export function draw(g, s, ui) {
   const dt = ui.dt, dpr = cam.dpr;
-  shake = Math.max(0, shake - dt); hurtT = Math.max(0, hurtT - dt);
+  shake = Math.max(0, shake - (dt || .016)); hurtT = Math.max(0, hurtT - dt);
   if (mine(s)) return drawInside(g, s, ui);
   if ((fog.t -= dt) <= 0 || !dt) { fog.t = .15; updateFog(s); }
   place();
-  const sc = cam.sc, ox = cam.ox + (shake > 0 ? (Math.random() - .5) * 4 * sc : 0), oy = cam.oy;
+  const sc = cam.sc, ox = cam.ox + (shake > 0 ? (Math.random() - .5) * 2 * amp * sc : 0), oy = cam.oy + (shake > 0 ? (Math.random() - .5) * 2 * amp * sc : 0);
   g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingEnabled = true;
   g.fillStyle = DARK; g.fillRect(0, 0, cam.w, cam.h);
   g.setTransform(sc, 0, 0, sc, ox, oy);
@@ -204,13 +251,30 @@ export function draw(g, s, ui) {
   A.pad(g, GX, GY);
   for (const b of s.blds) if (b.type === 'wire' || b.type === 'mine') A.bld(g, b, ui.time);
   const meA = s.ps[s.me];
+  for (const o of s.fld) {                               // what has been thrown and is at work on the ground
+    if (o.k === 'fly' || !sees(o.x, o.y)) continue;
+    if (o.k === 'molotov') {
+      const r = THROW.molotov.rad, k = Math.min(1, o.t / 1.2);
+      g.globalAlpha = .5 * k; g.fillStyle = PAL.o; disc(g, o.x, o.y, r); g.globalAlpha = .55 * k; g.fillStyle = PAL.y; disc(g, o.x, o.y, r * (.55 + Math.sin(ui.time * 13 + o.x) * .08)); g.globalAlpha = 1;
+      if (dt && Math.random() < .7) { const a = Math.random() * 6.283, d = Math.random() * r; parts.push({ x: o.x + Math.cos(a) * d, y: o.y + Math.sin(a) * d * .8, vx: 0, vy: -24 - Math.random() * 20, life: .3 + Math.random() * .3, color: Math.random() < .5 ? PAL.o : PAL.y, r: 1.6 }); }
+    } else if (o.k === 'decoy') {
+      for (let i = 0; i < 2; i++) { const k = (ui.time * 1.4 + i * .5) % 1; g.globalAlpha = (1 - k) * .7; g.strokeStyle = PAL.y; g.lineWidth = 1.2; g.beginPath(); g.arc(o.x, o.y, 4 + k * 26, 0, 7); g.stroke(); }
+      g.globalAlpha = 1; g.drawImage(S.icon.decoy, o.x - 5, o.y - 6, 10, 10);
+    } else { g.fillStyle = '#fff3c4'; disc(g, o.x, o.y, 2 + Math.sin(ui.time * 30) * .6); g.fillStyle = PAL.r; disc(g, o.x, o.y, 1); if (dt && Math.random() < .5) parts.push({ x: o.x, y: o.y, vx: (Math.random() - .5) * 26, vy: -30 - Math.random() * 30, life: .4, color: Math.random() < .5 ? '#fff3c4' : PAL.r, r: 1 }); }
+  }
+  for (const o of s.coins) {                             // coins: they blink before they go
+    if (!sees(o.x, o.y) || (o.t < 3 && (ui.time * 8 | 0) % 2)) continue;
+    const by = Math.abs(Math.sin(ui.time * 5 + o.id)) * 1.6;
+    g.fillStyle = 'rgba(0,0,0,.25)'; g.beginPath(); g.ellipse(o.x, o.y + 1.6, 2.4, 1, 0, 0, 7); g.fill();
+    g.fillStyle = INK; disc(g, o.x, o.y - 1 - by, 2.7); g.fillStyle = PAL.y; disc(g, o.x, o.y - 1 - by, 2); g.fillStyle = '#fff3c4'; disc(g, o.x - .6, o.y - 1.7 - by, .7);
+  }
   if (meA && meA.st === 'foot' && meA.gx != null && !meA.stick) { g.strokeStyle = 'rgba(244,244,244,.7)'; g.lineWidth = 1; g.setLineDash([2, 3]); seg(g, meA.x, meA.y, meA.gx, meA.gy); g.setLineDash([]); g.beginPath(); g.arc(meA.gx, meA.gy, 3, 0, 7); g.stroke(); }
 
   // everything that stands up, back to front
   const list = [];
-  s.pois.forEach((p, i) => { if (known(p.tx, p.ty)) list.push([p.y + 10, () => { A.place(g, p.type, p.x, p.y, !p.crates.length && !p.surv ? .6 : 1); if (p.surv) A.person(g, p.x + 24, p.y + 10, -1, 0, PAL.u, { wave: ui.time * 7 + i }); }]); });
+  s.pois.forEach((p, i) => { if (known(p.tx, p.ty)) list.push([p.y + 10, () => { A.place(g, p.type, p.x, p.y, !p.crates.length && !p.surv ? .6 : 1); if (p.part === 1) g.drawImage(S.icon.radio, p.x + 9, p.y - 31, 12, 12); if (p.surv) A.person(g, p.x + 24, p.y + 10, -1, 0, PAL.u, { wave: ui.time * 7 + i }); }]); });
   for (const b of s.blds) if (b.type !== 'wire' && b.type !== 'mine') list.push([b.y + 8, () => A.bld(g, b, ui.time)]);
-  list.push([HQY + 16, () => A.hq(g, HQX, HQY, hurtT > 0)]);
+  list.push([HQY + 16, () => A.hq(g, HQX, HQY, hurtT > 0, s.radio, ui.time)]);
   for (const z of s.zs) {
     if (!on(z.x, z.y, 60) || !sees(z.x, z.y)) continue;
     list.push([z.y, () => {
@@ -223,7 +287,9 @@ export function draw(g, s, ui) {
     if (a.gone || (a.st !== 'foot' && a.st !== 'down')) continue;
     list.push([a.y, () => {
       if (a.id === s.me && a.st === 'foot') { g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 1; g.beginPath(); g.ellipse(a.x, a.y, 7, 3.2, 0, 0, 7); g.stroke(); }
-      A.person(g, a.x, a.y, a.dir, a.moving ? ui.time * 13 + a.id : 0, PCOL[a.id % 4], { down: a.st === 'down' });
+      if (a.fury > 0 && a.st === 'foot') { const k = .5 + Math.sin(ui.time * 18) * .2; g.fillStyle = `rgba(239,125,87,${k * .5})`; g.beginPath(); g.ellipse(a.x, a.y, 10, 4.6, 0, 0, 7); g.fill(); if (dt && Math.random() < .6) parts.push({ x: a.x + (Math.random() - .5) * 8, y: a.y - 4, vx: 0, vy: -30, life: .3, color: PAL.o, r: 1.2 }); }
+      A.person(g, a.x, a.y, a.dir, a.moving ? ui.time * 13 + a.id : 0, PCOL[a.id % 4], { down: a.st === 'down', w: a.w, carry: a.bag && a.bag.includes('part') });
+      if (a.bag && a.bag.length && a.st === 'foot') { g.fillStyle = '#c28a52'; g.strokeStyle = '#241f2e'; g.lineWidth = .8; g.beginPath(); g.arc(a.x - a.dir * 3.6, a.y - 6.5, 2.2 + a.bag.length * .25, 0, 6.3); g.fill(); g.stroke(); }      // the bag on their back
       if (a.st === 'foot' && a.fix && s.t - a.fix < .3 && (ui.time * 6 | 0) % 2) { g.fillStyle = PAL.y; disc(g, a.x + a.dir * 6, a.y - 5, 1.2); }
     }]);
   }
@@ -234,6 +300,11 @@ export function draw(g, s, ui) {
   }]);
   list.sort((a, b) => a[0] - b[0]);
   for (const e of list) e[1]();
+  tumble(g, dt, false);
+  for (const o of s.fld) if (o.k === 'fly') {            // in the air: an arc from the hand to where it lands
+    const k = 1 - Math.max(0, o.t) / .45, x = o.x0 + (o.x - o.x0) * k, y = o.y0 + (o.y - o.y0) * k - Math.sin(k * 3.14) * 26 - 8;
+    g.save(); g.translate(x, y); g.rotate(ui.time * 14); g.drawImage(S.icon[o.w], -5, -5, 10, 10); g.restore();
+  }
   sparks(g, dt);
 
   // night and fog: a coarse dark sheet with holes cut where there is light
@@ -253,7 +324,8 @@ export function draw(g, s, ui) {
     const k = 1 - .25 * fogNow, glow = (x, y, r) => { const [px, py] = L(x, y); r = r * k / 2; const gr = lx.createRadialGradient(px, py, r * .35, px, py, r); gr.addColorStop(0, 'rgba(0,0,0,.85)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); lx.fillStyle = gr; lx.beginPath(); lx.arc(px, py, r, 0, 6.3); lx.fill(); };
     glow(HQX, HQY, 86 + Math.sin(ui.time * 7) * 2);
     for (const b of s.blds) if (BUILD[b.type].range && b.type !== 'light') glow(b.x, b.y, b.fire > 0 ? 46 : 34);
-    for (const a of s.ps) if (!a.gone && a.st === 'foot') glow(a.x, a.y, 44);
+    for (const a of s.ps) if (!a.gone && a.st === 'foot') glow(a.x, a.y, a.fury > 0 ? 54 : 44);
+    for (const o of s.fld) if (o.k === 'flare') glow(o.x, o.y, THROW.flare.rad * 2.1 * Math.min(1, o.t / 2)); else if (o.k === 'molotov') glow(o.x, o.y, 70);
     lx.fillStyle = 'rgba(0,0,0,.85)';
     for (const b of lights) { wedge(b.x, b.y, b.a, BUILD.light.arc[b.lv], BUILD.light.range[b.lv] * k); glow(b.x, b.y, 22); }
     if (car && car.state !== 'wreck') { glow(car.x, car.y, 36); lx.fillStyle = 'rgba(0,0,0,.8)'; wedge(car.x, car.y, car.a, car.up.lights ? .55 : .35, (car.up.lights ? 130 : 60) * k); }
@@ -279,7 +351,26 @@ export function draw(g, s, ui) {
   const b = ui.sel;
   if (b) { g.strokeStyle = PAL.g; g.lineWidth = 1.4; rr(g, b.tx * T - .5, b.ty * T - .5, T + 1, T + 1, 3.5); g.stroke(); const r = BUILD[b.type].range; if (r) ring(g, b.x, b.y, r[b.lv], PAL.w); }
   for (const o of s.blds) if (o.hp < o.max && o.type !== 'mine') bar(g, o.tx * T + 2, o.ty * T - 3, 12, o.hp / o.max, o.hp / o.max > .5 ? PAL.g : PAL.o);
-  for (const a of s.ps) if (!a.gone && a.st === 'foot' && a.hp < a.max) bar(g, a.x - 6, a.y - 19, 12, a.hp / a.max, a.hp / a.max > .4 ? PAL.g : PAL.o);
+  for (const a of s.ps) {
+    if (a.gone) continue;
+    if (a.st === 'foot' && a.hp < a.max) bar(g, a.x - 6, a.y - 19, 12, a.hp / a.max, a.hp / a.max > .4 ? PAL.g : PAL.o);
+    if (a.st === 'foot' && (a.fury > 0 || a.rage > .01)) bar(g, a.x - 6, a.y - 22, 12, a.fury > 0 ? a.fury / 6 : a.rage, a.fury > 0 ? ((ui.time * 8 | 0) % 2 ? PAL.y : PAL.o) : PAL.o);
+    if (a.st === 'down' && a.rv > 0) bar(g, a.x - 8, a.y - 10, 16, a.rv / PLAYER.revive, PAL.g);
+  }
+  if (ui.shoot && meA && meA.st === 'foot') {            // which way the aiming stick points
+    const x = meA.x + ui.shoot.x * 12, y = meA.y - 7 + ui.shoot.y * 12;
+    g.strokeStyle = 'rgba(239,125,87,.75)'; g.lineWidth = 1; g.setLineDash([2, 4]); seg(g, x, y, meA.x + ui.shoot.x * 70, meA.y - 7 + ui.shoot.y * 70); g.setLineDash([]);
+  }
+  if (ui.aim && meA) {                                   // where the throw will land
+    const far = meA.st === 'down' ? THROW_R * .6 : THROW_R, dx = ui.aim.x - meA.x, dy = ui.aim.y - meA.y, l = Math.hypot(dx, dy) || 1, k = Math.min(1, far / l), x = meA.x + dx * k, y = meA.y + dy * k, r = THROW[ui.aim.t].rad;
+    ring(g, meA.x, meA.y, far, 'rgba(244,244,244,.35)');
+    g.strokeStyle = PAL.y; g.lineWidth = 1.2; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(meA.x, meA.y - 8); g.quadraticCurveTo((meA.x + x) / 2, (meA.y + y) / 2 - 30, x, y); g.stroke(); g.setLineDash([]);
+    g.fillStyle = 'rgba(255,205,117,.22)'; disc(g, x, y, r); g.beginPath(); g.arc(x, y, r, 0, 7); g.stroke();
+  }
+  if (s.kind === 'final' && s.phase !== 'build' && s.timer < 9) {      // the helicopter comes in over the trees
+    const k = Math.max(0, s.timer / 9), a = 2.2, hx = HQX - Math.cos(a) * k * 520, hy = HQY - 30 - Math.sin(a) * k * 520;
+    A.heli(g, hx, hy, a, ui.time * 40);
+  }
   if (car && car.state === 'out') {
     let px = car.x, py = car.y;
     g.strokeStyle = 'rgba(244,244,244,.8)'; g.lineWidth = 1; g.setLineDash([3, 4]); g.beginPath(); g.moveTo(px, py); for (const w of car.wp) if (!w.stick) g.lineTo(w.x, w.y); g.stroke(); g.setLineDash([]);
@@ -294,8 +385,9 @@ export function draw(g, s, ui) {
   const word = words(g), names = ui.names || [];
   s.pois.forEach((p, i) => {
     if (!known(p.tx, p.ty) || !on(p.x, p.y, 60)) return;
-    const [x, y] = U(p.x, p.y), d = POI[p.type], n = p.crates.length, here = car && car.at === i, up = 20 * sc / dpr, dn = 14 * sc / dpr;
+    const [x, y] = U(p.x, p.y), d = POI[p.type], n = p.crates.length, here = (car && car.at === i) || s.ps.some(a => a.id === s.me && a.st === 'foot' && Math.hypot(a.x - p.x, a.y - p.y - 18) < 26), up = 20 * sc / dpr, dn = 14 * sc / dpr;
     word(d.name, n || p.surv ? PAL.w : PAL.l, x, y + dn + 2);
+    if (p.part === 1) word('RADIO PART', PAL.c, x, y + dn + 15);
     if (!n && !p.surv) return;
     const yy = y - up - 16 + Math.sin(ui.time * 4 + i) * 2;
     badge(g, x, yy, d.icon, here ? PAL.y : PAL.w);
@@ -306,7 +398,7 @@ export function draw(g, s, ui) {
   for (const a of s.ps) {
     if (a.gone) continue;
     const name = names[a.id];
-    if (a.st === 'down') { const [x, y] = U(a.x, a.y); word(a.id === s.me ? `Down · ${Math.ceil(a.t)}` : `${name || 'Down'} · ${Math.ceil(a.t)}`, PAL.o, x, y - 30 * sc / dpr / 2 - 6); }
+    if (a.st === 'down') { const [x, y] = U(a.x, a.y); word(a.id === s.me ? `Down · ${Math.ceil(a.t)}` : `${name || 'Down'} · ${Math.ceil(a.t)}${(ui.time * 2 | 0) % 2 ? ' · Help!' : ''}`, PAL.o, x, y - 30 * sc / dpr / 2 - 6); }
     else if (name && a.id !== s.me && sees(a.x, a.y) && (a.st === 'foot' || (a.st === 'car' && car))) { const [x, y] = U(a.x, a.y); word(name, PCOL[a.id % 4], x, y - (a.st === 'car' ? 22 : 21) * sc / dpr - 12); }
   }
   if (car && car.state !== 'home' && car.cargo.length) { const [x, y] = U(car.x, car.y); word(car.cargo.length + '/' + car.cap, car.cargo.length >= car.cap ? PAL.o : PAL.w, x, y - 15 * sc / dpr - 13); }
@@ -322,7 +414,8 @@ export function draw(g, s, ui) {
   };
   if (s.phase === 'wave' && s.t - s.roundT < 9 && blink) for (const e of s.edges) edge(HQX + EDGES[e][1] * 17 * T, HQY + EDGES[e][2] * 17 * T, 'skull', '#e8788a');
   for (const z of s.zs) if (ZOM[z.type].boss) edge(z.x, z.y, 'skull', PAL.o);
-  if (ui.drive) s.pois.forEach(p => { if ((p.crates.length || p.surv) && known(p.tx, p.ty)) edge(p.x, p.y, POI[p.type].icon, PAL.w); });
+  if (ui.drive) s.pois.forEach(p => { if ((p.crates.length || p.surv) && known(p.tx, p.ty)) edge(p.x, p.y, p.part === 1 ? 'radio' : POI[p.type].icon, p.part === 1 ? PAL.c : PAL.w); });
+  for (const a of s.ps) if (!a.gone && a.st === 'down' && a.id !== s.me) edge(a.x, a.y, 'heart', PAL.o);
   if (car && car.state === 'out' && !ui.drive) edge(car.x, car.y, 'truck', PAL.y);
   if (meA && meA.st !== 'car' && !ui.nome) edge(HQX, HQY, 'heart', PAL.g);
 

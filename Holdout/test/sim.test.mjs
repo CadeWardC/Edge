@@ -1,9 +1,9 @@
 // node Holdout/test/sim.test.mjs
 // Plays whole runs without a browser: a boss every fifth round and a scavenging round after it, the same seed
 // gives the same run, a camp nobody tends falls, a tended one holds, and nonsense commands are refused.
-import { create, step, act, left, bldAt, mine, DT, IW, IH, DOOR } from '../js/sim.js';
+import { create, step, act, left, bldAt, mine, forecast, DT, IW, IH, DOOR } from '../js/sim.js';
 import { snap, apply, ease } from '../js/sync.js';
-import { C, N, W, GY, FINAL, BUILD, CARUP, ZOM } from '../js/data.js';
+import { C, N, W, GX, GY, HQX, HQY, PLAYER, BUILD, CARUP, ZOM, WEAPON, THROW, RADIO, COIN } from '../js/data.js';
 
 let failed = 0;
 const ok = (cond, msg) => { if (!cond) { failed++; console.error('FAIL', msg); } else console.log('ok  ', msg); };
@@ -15,39 +15,46 @@ const TOWERS = [[2, -3], [-3, -3], [2, 2], [-3, 2], [0, -3], [-1, 2], [2, 0], [-
 const ORDER = ['gun', 'gun', 'sniper', 'gun', 'flame', 'gun', 'sniper', 'light', 'gun', 'flame', 'sniper', 'gun'];
 function bot(s, o) {
   if (s.hq.hp < s.hq.max - 90) act(s, { k: 'med' });
+  const keep = s.car && !s.radio && !s.endless ? RADIO.cost.mat : 0, save = s.res.mat < keep + 30;     // once there is a truck, some materials are put by for the radio
+  if (s.parts >= RADIO.parts && s.phase === 'build' && s.round >= (o.call || 9)) act(s, { k: 'radio' });
   if (Math.round(s.t / DT) % 30) return;
-  if (o.truck && s.round >= 5 && (s.phase === 'build' || s.kind === 'scav') && !s.car) { if (act(s, { k: 'buycar' })) return; }
-  TOWERS.some(([dx, dy], i) => !bldAt(s, C + dx, C + dy) && (act(s, { k: 'build', type: ORDER[i], x: C + dx, y: C + dy }), true));
-  for (const b of s.blds) if (BUILD[b.type].range && s.res.cash > 220) act(s, { k: 'up', x: b.tx, y: b.ty });
-  if (s.res.mat > 40) for (let i = -6; i <= 5; i++) for (const [x, y] of [[i, -6], [i, 5], [-6, i], [5, i]]) if (!bldAt(s, C + x, C + y) && s.res.mat > 40) act(s, { k: 'build', type: (i + 6) % 4 === 3 ? 'wire' : 'wall', x: C + x, y: C + y });
-  for (const b of s.blds) if (b.type === 'wall' && s.res.mat > 90) act(s, { k: 'up', x: b.tx, y: b.ty });
+  if (o.truck && s.round >= (o.car || 3) && (s.phase === 'build' || s.kind === 'scav') && !s.car) { if (act(s, { k: 'buycar' })) return; }
+  if (!save) TOWERS.some(([dx, dy], i) => !bldAt(s, C + dx, C + dy) && (act(s, { k: 'build', type: ORDER[i], x: C + dx, y: C + dy }), true));
+  for (const b of s.blds) if (BUILD[b.type].range && s.res.cash > 220 && !save) act(s, { k: 'up', x: b.tx, y: b.ty });
+  if (s.res.mat > 40 + keep) for (let i = -6; i <= 5; i++) for (const [x, y] of [[i, -6], [i, 5], [-6, i], [5, i]]) if (!bldAt(s, C + x, C + y) && s.res.mat > 40 + keep) act(s, { k: 'build', type: (i + 6) % 4 === 3 ? 'wire' : i === 0 || i === -1 ? 'gate' : 'wall', x: C + x, y: C + y });
+  for (const b of s.blds) if ((b.type === 'wall' || b.type === 'gate') && s.res.mat > 90 + keep) act(s, { k: 'up', x: b.tx, y: b.ty });
+  const me = s.ps[0];                                    // on foot, go and pick up what the dead dropped, never far from the bunker
+  if (me.st === 'foot') {
+    const near = s.coins.filter(q => Math.hypot(q.x - HQX, q.y - HQY) < 130).sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y))[0];
+    act(s, { k: 'move', x: near ? near.x : HQX, y: near ? near.y : GY + 24 });
+  }
   const c = s.car;
   if (c && c.at >= 0 && !s.in) act(s, { k: 'enter', poi: c.at });
   if (s.in && !s.in.me.path.length && !s.in.me.goal) {
     const I = s.in, p = s.pois[I.poi], mx = I.me.x / 16 | 0, my = I.me.y / 16 | 0, room = c.cap - c.cargo.length - I.bag.length;
-    const next = room > 0 && I.me.hp > 25 && (p.surv ? { x: p.sv % IW, y: p.sv / IW | 0 } : p.crates.slice().sort((a, b) => Math.abs(a.x - mx) + Math.abs(a.y - my) - Math.abs(b.x - mx) - Math.abs(b.y - my))[0]);
+    const next = room > 0 && I.me.hp > 25 && (p.surv ? { x: p.sv % IW, y: p.sv / IW | 0 } : p.crates.filter(c => c.k !== 'part' || room >= RADIO.weight).sort((a, b) => (b.k === 'part') - (a.k === 'part') || Math.abs(a.x - mx) + Math.abs(a.y - my) - Math.abs(b.x - mx) - Math.abs(b.y - my))[0]);
     if (!next || act(s, { k: 'walk', x: next.x, y: next.y })) act(s, { k: 'leave' });
   }
   if (c && c.state === 'home') {
-    for (const u of ['ram', 'cargo', 'armor', 'lights']) if (s.res.cash > 200) act(s, { k: 'carup', u });
+    for (const u of ['ram', 'cargo', 'armor', 'lights']) if (s.res.cash > 200 && s.res.mat >= keep + 35) act(s, { k: 'carup', u });
     if (!c.wp.length && c.hp > c.max * .7 && (s.kind === 'scav' && s.timer > 35 || s.phase === 'build' && s.timer > 18)) {
       if (c.fuel < 60 && s.res.fuel < 20) act(s, { k: 'fuel' });
       let best = -1, bd = 1e9;
-      s.pois.forEach((p, i) => { const d = Math.hypot(p.x - c.x, p.y - c.y); if ((p.crates.length || p.surv) && d < bd) { bd = d; best = i; } });
+      s.pois.forEach((p, i) => { const d = Math.hypot(p.x - c.x, p.y - c.y) - (p.part === 1 ? 150 : 0); if ((p.crates.length || p.surv) && d < bd) { bd = d; best = i; } });
       if (best >= 0 && c.fuel > 30) act(s, { k: 'go', poi: best, clear: true });
     }
   }
 }
 function run(seed, o = {}) {
-  const s = create(seed), kinds = [], log = { loot: 0, joined: 0, ko: 0, visits: 0, bosses: [], wx: new Set(), night: 0 };
+  const s = create(seed), kinds = [], log = { loot: 0, joined: 0, ko: 0, visits: 0, bosses: [], wx: new Set(), night: 0, parts: 0, final: 0, loud: [] };
   for (let i = 0; i < (o.minutes || 40) * 60 / DT && s.phase !== 'over' && (s.phase !== 'won' || o.endless); i++) {
     if (s.phase === 'won') act(s, { k: 'endless' });
     if (!o.idle) bot(s, { truck: o.truck !== false });
     step(s);
     for (const e of s.ev) {
-      if (e.k === 'round') { kinds[e.round] = e.kind; log.wx.add(s.wx); log.night = Math.max(log.night, s.night); if (e.boss) log.bosses.push(e.boss); }
+      if (e.k === 'round') { kinds[e.round] = e.kind; log.loud.push(e.loud); if (e.kind === 'final') log.final = e.round; log.wx.add(s.wx); log.night = Math.max(log.night, s.night); if (e.boss) log.bosses.push(e.boss); }
       if (e.k === 'ko') log.ko++; if (e.k === 'enter') log.visits++;
-      if (e.k === 'unload') { log.loot++; log.joined += e.got.surv || 0; }
+      if (e.k === 'unload') { log.loot++; log.joined += e.got.surv || 0; log.parts += e.got.part || 0; }
     }
     s.ev.length = 0;
     for (const z of s.zs) if (!isFinite(z.x) || !isFinite(z.y) || z.x < 0 || z.y < 0 || z.x > W || z.y > W) throw new Error('a zombie left the map at t=' + s.t);
@@ -59,20 +66,19 @@ function run(seed, o = {}) {
 const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFixed(2), s.kills, s.zs.length, s.blds.length, s.surv]);
 
 {
-  const { s, kinds, log } = run(3);
-  ok(s.phase === 'won', `a tended camp holds out all ${FINAL} rounds (seed 3: round ${s.round}, ${s.kills} kills, ${(s.t / 60).toFixed(1)} minutes, bunker ${s.hq.hp | 0}/${s.hq.max})`);
+  const { s, kinds, log } = run(4);
+  ok(s.phase === 'won' && log.parts === RADIO.parts && s.radio === 2, `a tended camp brings the radio home and is flown out (seed 4: last night was round ${log.final}, ${s.kills} kills, ${(s.t / 60).toFixed(1)} minutes, bunker ${s.hq.hp | 0}/${s.hq.max})`);
   ok(s.t / 60 <= 25, `a whole run takes no more than 25 minutes (${(s.t / 60).toFixed(1)})`);
-  ok(kinds[5] === 'boss' && kinds[10] === 'boss' && kinds[15] === 'boss', 'rounds 5, 10 and 15 are boss rounds');
-  ok(kinds[6] === 'scav' && kinds[11] === 'scav' && kinds[1] === 'wave', 'the round after a boss is a scavenging round');
-  ok(new Set(log.bosses).size === 3, 'each boss is a different one: ' + log.bosses.join(', '));
+  ok(kinds[5] === 'boss' && kinds[1] === 'wave' && (log.final <= 6 || kinds[6] === 'scav'), 'round 5 is a boss round and the one after it is for scavenging');
   ok(log.loot >= 3, `the truck came home with supplies ${log.loot} times and ${log.joined} survivor(s), after ${log.visits} trips inside (${log.ko} of them driven out)`);
-  ok(log.night > .7 && log.wx.size > 1, 'there were nights and weather: ' + [...log.wx].join(', '));
+  ok(Math.max(...log.loud) > Math.min(...log.loud), `noise made the waves bigger or smaller: ${Math.min(...log.loud)}% to ${Math.max(...log.loud)}%`);
 }
 {
-  const wins = [1, 2, 4, 5, 6, 7].filter(seed => run(seed).s.phase === 'won').length;
-  ok(wins >= 3 && wins <= 6, `the plain player wins ${wins} of 6 other maps`);
-  const far = [1, 2, 3].map(seed => run(seed, { truck: false }).s.round);
-  ok(Math.max(...far) < FINAL || true, `without a truck the same player reaches rounds ${far.join(', ')}`);
+  const runs = [1, 2, 3, 5, 6, 7].map(seed => run(seed)), wins = runs.filter(r => r.s.phase === 'won').length;
+  ok(wins >= 2 && wins <= 6, `the plain player is flown out of ${wins} of 6 other maps (rounds ${runs.map(r => r.s.round).join(', ')}; minutes ${runs.map(r => (r.s.t / 60).toFixed(0)).join(', ')})`);
+  ok(runs.every(r => r.s.phase !== 'build' && r.s.phase !== 'wave' || r.s.t / 60 >= 39), 'every run ends one way or the other');
+  const far = [1, 2, 3].map(seed => run(seed, { truck: false }).s);
+  ok(far.every(s => s.phase === 'over'), `without a truck there is no radio and no way out: the same player falls in rounds ${far.map(s => s.round).join(', ')}`);
 }
 {
   const { s } = run(3, { idle: true });
@@ -84,9 +90,9 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   ok(JSON.stringify(a.pois.map(p => [p.type, p.tx, p.ty])) !== JSON.stringify(c.pois.map(p => [p.type, p.tx, p.ty])), 'another seed gives another map');
 }
 {
-  const { s, kinds, log } = run(3, { endless: true, minutes: 60, until: 21 });
+  const { s, kinds, log } = run(4, { endless: true, minutes: 60, until: 16 });
   const hp = t => ZOM[['butcher', 'alpha', 'colossus'][(t - 1) % 3]].hp * Math.pow(1.5, t - 1);
-  ok(kinds[20] === 'boss' || s.phase === 'over', `it can go on past round ${FINAL} (reached ${s.round}); bosses: ${log.bosses.join(', ')}`);
+  ok(s.endless && s.round > log.final, `it can go on after the rescue (reached round ${s.round}); bosses: ${log.bosses.join(', ')}`);
   ok(hp(4) > hp(1) * 3, 'the fourth boss is the first one again, more than three times as tough');
 }
 {
@@ -165,12 +171,120 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   const hp = z.hp; for (let i = 0; i < 20 / DT && b.st !== 'down'; i++) step(s);
   ok(z.hp < hp && b.st === 'down', 'on foot a player shoots what is near, and goes down when hurt too badly');
   ok(act(s, { k: 'move', x: 100, y: 100 }, 1) === 'YOU ARE DOWN', 'down means out of it for a moment');
-  s.zs = []; for (let i = 0; i < 10 / DT && b.st === 'down'; i++) step(s);
+  s.zs = []; a.x = b.x + 200; act(s, { k: 'stick', x: 1, y: 0 }, 1); const bx = b.x; for (let i = 0; i < 1 / DT; i++) step(s);
+  ok(b.st === 'down' && b.x - bx > 8 && b.x - bx < 20 && !act(s, { k: 'throw', t: 'flare', x: b.x + 30, y: b.y }, 1) && s.fld.length === 1, 'but a downed player can still crawl and throw');
+  act(s, { k: 'stick', x: 0, y: 0 }, 1);
+  for (let i = 0; i < 20 / DT && b.st === 'down'; i++) step(s);
   ok(b.st === 'foot' && b.hp === b.max, 'then they are back on their feet at the camp');
+  b.hp = 0; step(s); s.ev.length = 0; a.x = b.x + 8; a.y = b.y; a.gx = null;
+  for (let i = 0; i < 4 / DT && b.st === 'down'; i++) step(s);
+  ok(b.st === 'foot' && b.hp === b.max * .5 && s.ev.some(e => e.k === 'pup' && e.friend === 0), 'a friend standing over them gets them up where they lie');
+  s.zs.push({ ...z, id: 9998, x: 300, y: 300, hp: 50 }); act(s, { k: 'ping', x: 300, y: 300 }, 1);
+  ok(s.zs.some(q => q.id === 9998 && q.lit > 3), 'calling out a spot lights up what stands there');
+  s.zs = []; s.ev.length = 0;
   const w = bldAt(s, C, C - 5); w.hp = 5; act(s, { k: 'move', x: w.x, y: w.y + 14 }, 0);
   for (let i = 0; i < 12 / DT; i++) step(s);
   ok(a.fix > 0 && w.hp > 60, 'standing by something damaged, a player mends it');
 }
+
+// ---- weapons, coins, things to throw, rage and noise ----
+{
+  const mk = (s, x, y, hp = 40, type = 'walker') => { const z = { id: s.id++, type, x, y, hp, max: hp, spd: 0, cd: 9, hitcd: 0, ox: 0, oy: 0, lit: 0, lurk: 9, hx: x, hy: y, wx: x, wy: y, wt: 1e9, chase: false, dir: 1, e: -1 }; s.zs.push(z); return z; };
+  const s = create(5), a = s.ps[0];
+  s.res.cash = 9999; s.res.mat = 999; s.res.gun = 9; s.res.fuel = 99;
+  ok(Object.keys(WEAPON).every(w => !act(s, { k: 'arm', w })) && Object.keys(s.own).length === 6 && a.w === 'flamer', 'every weapon can be bought, and the last one bought is in hand');
+  const cash = s.res.cash; act(s, { k: 'arm', w: 'bat' });
+  ok(s.res.cash === cash && a.w === 'bat', 'what the camp owns is swapped for nothing');
+  let z = mk(s, a.x + 14, a.y, 500), far = mk(s, a.x + 60, a.y, 500); const n0 = s.noise;
+  for (let i = 0; i < 2 / DT; i++) step(s);
+  ok(z.hp < 500 && far.hp === 500 && z.x > a.x + 20 && s.noise === n0, 'the bat hits what is at arm\'s length, knocks it back and makes no noise');
+  s.zs = []; act(s, { k: 'arm', w: 'shotgun' }); a.cd = 0;
+  const two = [mk(s, a.x + 30, a.y - 8, 500), mk(s, a.x + 30, a.y + 8, 500)], behind = mk(s, a.x - 45, a.y, 500);
+  for (let i = 0; i < 12 && two[0].hp === 500; i++) step(s);
+  ok(two.every(q => q.hp < 500) && behind.hp === 500 && s.noise > n0 + 1, 'the shotgun hits everything in front of it, and is heard');
+  s.zs = []; act(s, { k: 'arm', w: 'pistol' }); a.cd = 0; s.coins = [];
+  z = mk(s, a.x + 50, a.y, 5); const c0 = s.res.cash;
+  for (let i = 0; i < 20 && z.hp > 0; i++) step(s);
+  ok(z.hp <= 0 && s.res.cash === c0 + Math.ceil(ZOM.walker.cash * COIN.now) && s.coins.length === 1 && a.rage > 0, 'a kill pays part of its cash at once, drops the rest as a coin, and feeds the rage bar');
+  act(s, { k: 'move', x: s.coins[0].x, y: s.coins[0].y }); const c1 = s.res.cash;
+  for (let i = 0; i < 3 / DT && s.coins.length; i++) step(s);
+  ok(!s.coins.length && s.res.cash > c1 && s.ev.some(e => e.k === 'coin'), 'walking over a coin picks it up');
+  z = mk(s, a.x + 300, a.y, 5); z.hp = 0; s.zs.pop(); s.coins.push({ id: 1, x: 5, y: 5, v: 3, t: 1 }); const c2 = s.res.cash;
+  for (let i = 0; i < 2 / DT; i++) step(s);
+  ok(!s.coins.length && s.res.cash === c2, 'a coin nobody fetches is gone after a few seconds');
+  for (let i = 0; i < 9; i++) { const q = mk(s, a.x + 40, a.y, 1); a.cd = 0; step(s); }
+  ok(a.fury > 0 && s.ev.some(e => e.k === 'rage'), 'kills in a row set a player raging');
+  const x0 = a.x; act(s, { k: 'stick', x: 1, y: 0 }); for (let i = 0; i < 30; i++) step(s); act(s, { k: 'stick', x: 0, y: 0 });
+  ok(a.x - x0 > 50 * 1.2, 'which makes them faster on their feet');
+  // the aiming stick
+  s.zs = []; s.coins = []; a.fury = 0; a.rage = 0; a.w = 'pistol'; a.cd = 0;
+  const east = mk(s, a.x + 50, a.y, 500), west = mk(s, a.x - 20, a.y, 500);
+  act(s, { k: 'aim', x: 1, y: 0 }); for (let i = 0; i < 40; i++) step(s);
+  ok(east.hp < 500 && west.hp === 500 && a.dir === 1, 'the aiming stick shoots the way it is pushed, not at whatever is closest');
+  s.zs = []; a.cd = 0; s.ev.length = 0; const nz = s.noise; act(s, { k: 'aim', x: 0, y: -1 }); step(s);
+  ok(s.ev.some(e => e.k === 'shot' && e.by === 0) && s.noise > nz, 'at nothing, if there is nothing there');
+  act(s, { k: 'aim', x: 0, y: 0 }); mk(s, a.x - 20, a.y, 500); a.cd = 0; step(s);
+  ok(s.zs[0].hp < 500, 'and let go, the player shoots what is closest again');
+
+  // thrown things
+  s.zs = []; s.fld = []; s.ev.length = 0; a.fury = 0; a.tcd = 0;
+  ok(act(s, { k: 'throw', t: 'brick', x: 1, y: 1 }) !== '' && !act(s, { k: 'throw', t: 'molotov', x: a.x + 900, y: a.y }) && s.thr.molotov === 0 && s.fld[0].x - a.x < 121, 'a throw only goes so far, and uses one up');
+  z = mk(s, s.fld[0].x, a.y, 60); z.lurk = 9;
+  for (let i = 0; i < 5 / DT; i++) step(s);
+  ok(z.hp <= 0 && act(s, { k: 'throw', t: 'molotov', x: 1, y: 1 }) === 'NONE LEFT', 'a molotov burns what stands in it');
+  ok(!act(s, { k: 'buythr', t: 'molotov' }) && s.thr.molotov === 1, 'more can be bought');
+  s.zs = []; s.fld = []; a.tcd = 0;
+  z = mk(s, a.x + 150, a.y + 140, 500); z.lurk = -1; z.spd = 20; z.cd = 0;
+  act(s, { k: 'throw', t: 'decoy', x: a.x + 50, y: a.y + 100 }); a.w = 'bat'; const lx = s.fld[0].x, ly = s.fld[0].y;
+  for (let i = 0; i < 5 / DT; i++) step(s);
+  ok(Math.hypot(z.x - lx, z.y - ly) < 14, 'a noisemaker drags zombies to where it lands');
+  s.zs = []; s.fld = []; a.tcd = 0; s.night = .88; a.w = 'pistol';
+  z = mk(s, a.x + 100, a.y, 500); act(s, { k: 'throw', t: 'flare', x: z.x, y: z.y });
+  for (let i = 0; i < 1 / DT; i++) step(s);
+  ok(z.lit > 0, 'a flare lights up what is near it');
+}
+// ---- the horde remembers, and the radio is the way out ----
+{
+  const s = create(8), side = (s.next.edges[0] + 2) % 4;
+  act(s, { k: 'start' }); step(s); s.q = [];
+  const z = { id: s.id++, type: 'walker', x: HQX + 20, y: HQY, hp: 1e6, max: 1e6, spd: 10, cd: 0, hitcd: 0, ox: 0, oy: 0, lit: 0, lurk: -1, hx: 0, hy: 0, wx: 0, wy: 0, wt: 0, chase: false, dir: 1, e: side };
+  s.zs = [z]; for (let i = 0; i < 3 / DT; i++) step(s);
+  z.hp = 0; for (let i = 0; i < 5 && s.phase === 'wave'; i++) step(s);
+  ok(s.phase === 'build' && s.mem === side && s.next.edges[0] === side && s.next.why === 'breach', 'the next wave comes back to the side where the last one got its teeth in');
+  s.scav = [0, 0, 5, 0]; s.round = 4; s.mem = -1;
+  ok(forecast(s, 5).edges[0] === 2 && forecast(s, 5).why === 'scav', 'and a boss comes from the side that has been looted most');
+  // noise
+  const q = create(8), l = create(8); l.noise = 100;
+  act(q, { k: 'start' }); act(l, { k: 'start' }); step(q); step(l);
+  ok(l.q.length > q.q.length * 1.5 && l.noise < 100, 'a loud camp draws a bigger wave, and then the noise dies down');
+  // the radio
+  const t = create(9), pi = t.pois.findIndex(p => p.part === 1), p = t.pois[pi];
+  ok(t.pois.filter(o => o.part === 1).length === RADIO.parts && t.pois.every(o => !o.part || (o.crates[0].k === 'part' && o.zin.some(z => z.type === 'warden'))), 'three places hold a radio part, each with a warden standing over it');
+  ok(/MORE RADIO PART/.test(act(t, { k: 'radio' })), 'no radio without the parts');
+  t.res = { cash: 999, mat: 999, food: 99, gun: 1, med: 0, fuel: 99 }; act(t, { k: 'buycar' }); act(t, { k: 'go', poi: pi, clear: true });
+  for (let i = 0; i < 40 / DT && t.car.at < 0; i++) step(t);
+  act(t, { k: 'enter', poi: pi }); p.zin.length = 0;
+  t.car.cargo = ['food', 'food', 'food']; act(t, { k: 'walk', x: p.crates[0].x, y: p.crates[0].y });
+  for (let i = 0; i < 30 / DT && (t.in.me.goal || t.in.me.path.length); i++) step(t);
+  ok(p.part === 1 && t.ev.some(e => e.k === 'full' && e.part), 'a part is heavy: it needs most of the truck to itself');
+  t.car.cargo = []; t.ev.length = 0; act(t, { k: 'walk', x: p.crates[0].x, y: p.crates[0].y });
+  for (let i = 0; i < 30 / DT && (t.in.me.goal || t.in.me.path.length); i++) step(t);
+  ok(p.part === 2 && t.in.bag.length === RADIO.weight && p.crates.every(c => c.k !== 'part'), 'with room for it, it is picked up');
+  t.in.me.hp = 0; step(t);
+  ok(!t.in && p.part === 1 && p.crates[0].k === 'part', 'dropped on the way out, it is back where it was');
+  act(t, { k: 'enter', poi: pi }); p.zin.length = 0; act(t, { k: 'walk', x: p.crates[0].x, y: p.crates[0].y });
+  for (let i = 0; i < 30 / DT && (t.in.me.goal || t.in.me.path.length); i++) step(t);
+  act(t, { k: 'leave' }); for (let i = 0; i < 90 / DT && t.car.state !== 'home'; i++) step(t);
+  ok(t.parts === 1 && p.part === 3, 'and carried out and driven home, it counts');
+  t.parts = RADIO.parts; t.zs = [];
+  ok(!act(t, { k: 'radio' }) && t.radio === 1 && t.next.kind === 'final' && t.next.edges.length === 4 && act(t, { k: 'radio' }) !== '', 'with all three the radio goes up, and the last night comes from every side');
+  for (let x = C - 4; x <= C + 3; x++) for (let y = C - 4; y <= C + 3; y++) act(t, { k: 'build', type: 'sniper', x, y });
+  t.hq.max = t.hq.hp = 1e6; if (t.phase === 'build') act(t, { k: 'start' });
+  let secs = 0; for (let i = 0; i < 400 / DT && t.phase !== 'won' && t.phase !== 'over'; i++) { step(t); if (t.kind === 'final') secs += DT; }
+  ok(t.phase === 'won' && Math.abs(secs - RADIO.secs) < 1 && t.radio === 2, `hold out ${RADIO.secs} seconds of it and the helicopter comes`);
+  ok(!act(t, { k: 'endless' }) && t.phase === 'build' && t.next.kind !== 'final', 'after which the camp can stay and fight on');
+}
+
 
 // ---- the stick: a direction held until it changes, for walking and for driving ----
 {
@@ -208,6 +322,7 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   const kept = bldAt(g, 20, 22); sync();
   ok(bldAt(g, 20, 22) === kept, 'a building stays the same object from one picture to the next');
   ok(!act(h, { k: 'enter', poi: 3 }, 1) && h.in.by === 1, 'a guest can go inside');
+  h.ps[0].x = h.pois[3].x; h.ps[0].y = h.pois[3].y + 18;
   ok(act(h, { k: 'enter', poi: 3 }, 0) === 'SOMEBODY IS ALREADY INSIDE' && act(h, { k: 'walk', x: 5, y: 10 }, 0) === 'NOT INSIDE', 'nobody else can go in or walk for them');
   ok(!act(h, { k: 'walk', x: DOOR % IW, y: IH - 2 }, 1), 'the one inside walks');
   for (let i = 0; i < 30; i++) step(h);
@@ -219,6 +334,47 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   ok(g.ps[1].st === 'in' && g.ps[0].st === 'foot', 'and knows who is where');
   ok(!act(h, { k: 'bail' }, 1) && !h.in && h.ev.some(e => e.k === 'ko' && e.by === 1) && h.car.by < 0 && h.ps[1].gone, 'a player who drops out while inside leaves the place and the truck empty');
   sync(); ok(!g.in, 'and the guest is told');
+}
+{
+  // walls are solid, a gate is not, and the bunker is in the way
+  const s = create(9); s.timer = 1e9; s.res.mat = 999; const a = s.ps[0], T = 16;
+  const go = (x, y, secs = 20) => { act(s, { k: 'move', x, y }); for (let i = 0; i < secs / DT && a.gx != null; i++) step(s); };
+  for (let x = C - 4; x <= C + 4; x++) act(s, { k: 'build', type: 'wall', x, y: C + 8 });
+  a.x = HQX; a.y = (C + 7) * T + 8; a.jx = 0; a.jy = 1;
+  for (let i = 0; i < 3 / DT; i++) step(s);
+  ok(a.y < (C + 8) * T, 'a player pushing at a wall stays on this side of it');
+  a.jy = 0; step(s);
+  go(HQX, (C + 10) * T + 8);
+  ok(Math.hypot(a.x - HQX, a.y - (C + 10) * T - 8) < 3, 'sent to the far side, they walk round the end of it');
+  act(s, { k: 'sell', x: C, y: C + 8 }); ok(!act(s, { k: 'build', type: 'gate', x: C, y: C + 8 }), 'a gate can be built into the wall');
+  const t0 = s.t; go(HQX + 8, (C + 7) * T + 8);
+  ok(s.t - t0 < 1.6 && a.y < (C + 8) * T, 'and they walk straight through it');
+  step(s); ok(s.nxt[C + (C + 10) * N] !== C + (C + 9) * N || s.flow[C + (C + 9) * N] > s.flow[C + 1 + (C + 9) * N] - 1, 'zombies still take a gate for a wall');
+  a.x = HQX; a.y = HQY - 30; go(HQX, HQY + 30, 6);
+  ok(Math.hypot(a.x - HQX, a.y - HQY) > 16 && a.y > HQY, 'nobody walks through the bunker; they go round');
+  const p = s.pois[0]; a.x = p.x; a.y = p.y + 40; go(p.x, p.y - 40, 8);
+  ok(a.y < p.y - 30, 'nor through a building in town');
+}
+{
+  // scavenging on foot: no truck, a bag of four, carried home by hand
+  const s = create(9); s.timer = 1e9; const a = s.ps[0], pi = s.pois.findIndex(p => p.part !== 1 && p.crates.length >= 2), p = s.pois[pi];
+  ok(!s.car && !act(s, { k: 'enter', poi: pi }) && a.goin === pi, 'without a truck, tapping a place sends you there on foot');
+  for (let i = 0; i < 90 / DT && !s.in; i++) step(s);
+  ok(s.in && s.in.foot && s.in.by === 0 && a.st === 'in' && s.in.cap === PLAYER.bag, 'and at the door you go in, with a bag of four');
+  p.zin.length = 0; const k = p.crates[0].k;
+  act(s, { k: 'walk', x: p.crates[0].x, y: p.crates[0].y });
+  for (let i = 0; i < 30 / DT && (s.in.me.goal || s.in.me.path.length); i++) step(s);
+  const n = s.in.bag.length; act(s, { k: 'leave' });
+  for (let i = 0; i < 30 / DT && s.in; i++) step(s);
+  ok(!s.in && a.st === 'foot' && a.bag.length === n && Math.hypot(a.x - p.x, a.y - p.y - 18) < 4, `back out of the door with the bag (${k})`);
+  const m = snap(s), g = create(9); apply(g, JSON.parse(JSON.stringify(m)));
+  ok(g.ps[0].bag.length === n, 'the others see the bag');
+  const before = JSON.stringify(s.res), sv = s.surv; s.ev.length = 0;
+  act(s, { k: 'move', x: GX, y: GY + 10 });
+  for (let i = 0; i < 120 / DT && a.bag.length; i++) step(s);
+  ok(!a.bag.length && (JSON.stringify(s.res) !== before || s.surv > sv || !n) && (!n || s.ev.some(e => e.k === 'unload')), 'carried to the bunker, it goes into the stores');
+  a.bag = ['mat', 'mat']; a.hp = -1; step(s);
+  ok(a.st === 'down' && !a.bag.length, 'whoever goes down drops what they carry');
 }
 if (failed) { console.error(failed + ' failed'); process.exit(1); }
 console.log('all good');

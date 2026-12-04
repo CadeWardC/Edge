@@ -1,7 +1,7 @@
 // The page: menus, the HUD, touch controls and the game loop. The game itself is in sim.js; this file only
 // turns taps into commands (act) and what happened (s.ev) into pictures, sounds and words.
-import { T, HQX, HQY, GX, GY, FINAL, RES, BUILD, POI, CAR, CARUP, MED_HEAL, ZOM } from './data.js';
-import { create, step, act, missing, tileFree, bldAt, repairCost, sellValue, left, upkeep, feastCost, rifles, fireMul, todName, bossOf, mine, EDGES, DT } from './sim.js';
+import { T, HQX, HQY, GX, GY, RES, BUILD, POI, CAR, CARUP, MED_HEAL, ZOM, WEAPON, THROW, THROW_R, RADIO } from './data.js';
+import { create, step, act, missing, tileFree, bldAt, repairCost, sellValue, left, upkeep, feastCost, rifles, fireMul, todName, bossOf, mine, waveMul, EDGES, DT } from './sim.js';
 import { snap, apply, ease } from './sync.js';
 import { hostRoom, joinRoom, makeCode } from './net.js';
 import { makeChat, clean, tooSoon } from './chat.js';
@@ -12,7 +12,7 @@ import { sfx, unlock, setSound } from './audio.js';
 const $ = id => document.getElementById(id), cv = $('c'), ctx = cv.getContext('2d');
 const store = { get: k => { try { return localStorage.getItem('holdout-' + k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem('holdout-' + k, v); } catch { } } };
 let s = null, paused = true, speed = 1, acc = 0, last = 0, time = 0, flash = 0, nextFlash = 5;
-let panel = '', build = '', sel = null, drive = false, follow = false, garage = false, hover = null, demo = null;
+let panel = '', build = '', sel = null, drive = false, follow = false, garage = false, hover = null, demo = null, aim = null, slow = 0;
 // Playing together: net is '' alone, 'host' on the phone that runs the game, 'guest' on the others.
 let names = [];
 let net = '', room = null, conn = null, code = '', lobby = [], players = [], nextId = 1, me = 0, started = false, evOut = [], lastSnap = 0, inBy = 0;
@@ -56,7 +56,7 @@ function open(name, keep) {
   if (name !== 'sel') sel = null;
   if (name !== 'car') garage = false;
   hover = null;
-  $('bBuild').classList.toggle('on', name === 'build'); $('bCar').classList.toggle('on', name === 'car'); $('bCamp').classList.toggle('on', name === 'camp');
+  $('bArm').classList.toggle('on', name === 'arms'); $('bBuild').classList.toggle('on', name === 'build'); $('bCar').classList.toggle('on', name === 'car'); $('bCamp').classList.toggle('on', name === 'camp');
   if (name === 'build') {
     const t = head('BUILD: TAP THE GROUND INSIDE THE RING'), g = el('div', 'grid');
     for (const type in BUILD) {
@@ -98,12 +98,26 @@ function open(name, keep) {
     }
   } else if (name === 'in') {
     const I = mine(s), t = el('h3', '', '<span></span>').firstChild, g = el('div', 'grid two'), p = el('p');
-    btn(g, 'WALK OUT<em>The bag goes in the truck</em>', () => cmd({ k: 'leave' }));
+    btn(g, `WALK OUT<em>${I && I.foot ? 'Carry the bag home yourself' : 'The bag goes in the truck'}</em>`, () => cmd({ k: 'leave' }));
     btn(g, '', () => { if (cmd({ k: 'med' })) sfx('up'); }, x => { x.innerHTML = `MEDKIT FOR THE BUNKER<small>${ic('med')}${s.res.med} LEFT</small>`; x.classList.toggle('no', !s.res.med || s.hq.hp >= s.hq.max); });
     p.innerHTML = '<b>Tap the floor</b> to walk, <b>a crate</b> to search it, <b>the green mat</b> to leave. Hurt too badly, you lose the bag.';
-    ups.push(() => { if (mine(s) !== I) return; const room = s.car.cap - s.car.cargo.length; set(t, `${POI[s.pois[I.poi].type].name} · HEALTH ${Math.max(0, Math.ceil(I.me.hp))}/${I.me.max} · BAG ${I.bag.length}/${room}`, 'textContent'); t.style.color = I.me.hp < 25 ? '#ef7d57' : ''; });
+    ups.push(() => { if (mine(s) !== I) return; const room = I.cap; set(t, `${POI[s.pois[I.poi].type].name} · HEALTH ${Math.max(0, Math.ceil(I.me.hp))}/${I.me.max} · BAG ${I.bag.length}/${room}`, 'textContent'); t.style.color = I.me.hp < 25 ? '#ef7d57' : ''; });
+  } else if (name === 'arms') {
+    const t = head(''), g = el('div', 'grid two'), a = s.ps[me];
+    for (const k in WEAPON) {
+      const d = WEAPON[k], per = d.noise * d.rate, snd = !per ? 'Silent.' : per < .6 ? 'Quiet.' : per < 1.3 ? 'Loud.' : 'Very loud.';
+      btn(g, '', () => { if (cmd({ k: 'arm', w: k })) sfx('build'); }, x => { const own = s.own[k], mine = a.w === k; x.innerHTML = `${d.name}<em>${d.desc} <b>${snd}</b></em><small>${mine ? 'IN YOUR HANDS' : own ? 'TAKE IT' : costH(d.cost)}</small>`; x.classList.toggle('on', mine); x.classList.toggle('no', !own && !!missing(s, d.cost)); });
+    }
+    const g2 = el('div', 'grid three'); g2.style.marginTop = '3px';
+    for (const k in THROW) { const d = THROW[k]; btn(g2, '', () => { if (cmd({ k: 'buythr', t: k })) sfx('coin'); }, x => { x.innerHTML = `${ic(k)}${d.name} ×${s.thr[k]}<em>${d.desc}</em><small>${costH(d.cost)}</small>`; x.classList.toggle('no', !!missing(s, d.cost)); }); }
+    el('p', '', 'Whatever the camp owns, anyone can take. <b>Loud weapons draw a bigger wave next round.</b> To throw, drag from a round button on the left to where it should land, or just tap it.');
+    ups.push(() => set(t, `WEAPONS · ${WEAPON[a.w].name} IN HAND`, 'textContent'));
   } else if (name === 'camp') {
     const t = head(''), g = el('div', 'grid two'), p = el('p');
+    btn(g, '', () => { if (cmd({ k: 'radio' })) open(''); }, x => {
+      x.innerHTML = s.radio ? 'THE RADIO IS UP<em>Hold out one last night</em>' : s.endless ? 'NO MORE RESCUES<em>You chose to stay</em>' : s.parts < RADIO.parts ? `RADIO TOWER<em>Bring home ${RADIO.parts} radio parts from the places marked on the map</em><small>${s.parts}/${RADIO.parts} PARTS</small>` : `BUILD THE RADIO<em>Calls the helicopter. One last night follows, from every side.</em><small>${costH(RADIO.cost)}</small>`;
+      x.classList.toggle('no', !!s.radio || s.endless || s.parts < RADIO.parts || !!missing(s, RADIO.cost)); x.classList.toggle('go', !s.radio && !s.endless && s.parts >= RADIO.parts && !missing(s, RADIO.cost));
+    });
     btn(g, '', () => { if (cmd({ k: 'feast' })) sfx('up'); }, x => { x.innerHTML = s.feast ? 'FEASTING<em>+30% fire rate, repairs x2 this round</em>' : `FEAST<em>+30% fire rate, repairs x2 for a round</em><small>${costH({ food: feastCost(s) })}</small>`; x.classList.toggle('no', s.feast || !!missing(s, { food: feastCost(s) })); });
     btn(g, '', () => { if (cmd({ k: 'med' })) sfx('up'); }, x => { x.innerHTML = `USE A MEDKIT<em>Heals the bunker by ${MED_HEAL}</em><small>${ic('med')}${s.res.med} LEFT</small>`; x.classList.toggle('no', !s.res.med || s.hq.hp >= s.hq.max); });
     ups.push(() => {
@@ -117,15 +131,19 @@ function open(name, keep) {
 }
 
 // ---- the HUD ----
-const KIND = { wave: 'WAVE', boss: 'BOSS', scav: 'SCAVENGE' }, WX = { clear: '', rain: ' · RAIN', fog: ' · FOG', storm: ' · STORM' };
+const KIND = { wave: 'WAVE', boss: 'BOSS', scav: 'SCAVENGE', final: 'THE LAST NIGHT' }, WHY = { breach: ' · THEY REMEMBER THE WAY IN', scav: ' · IT FOLLOWED THE TRUCK', '': '' }, WX = { clear: '', rain: ' · RAIN', fog: ' · FOG', storm: ' · STORM' };
 { const r = $('res'); for (const k of [...RES, 'surv']) { const e = el('span', '', '', r); e.id = 'r_' + k; } }
 function hud() {
-  set($('hRound'), s.round ? `ROUND ${s.round}${s.endless ? '' : '/' + FINAL}` : 'GET READY', 'textContent');
+  set($('hRound'), s.round ? `ROUND ${s.round}` : 'GET READY', 'textContent');
   set($('hInfo'), s.phase === 'build' ? 'BUILD' : todName(s.night) + WX[s.wx], 'textContent');
   $('hpBar').firstElementChild.style.width = Math.max(0, s.hq.hp / s.hq.max * 100).toFixed(0) + '%';
   set($('hpTxt'), `BUNKER ${Math.ceil(s.hq.hp)}/${s.hq.max}`, 'textContent');
   for (const k of RES) { const e = $('r_' + k), v = Math.floor(s.res[k]); set(e, ic(k) + v); e.classList.toggle('low', k === 'food' && v < upkeep(s)); }
   set($('r_surv'), ic('surv') + s.surv);
+  const nm = Math.round((waveMul(s) - 1) * 100);
+  $('noise').firstElementChild.style.width = s.noise.toFixed(0) + '%';
+  set($('noiseTxt'), s.kind === 'final' && s.phase === 'wave' ? 'EVERYTHING HEARS THE RADIO' : `NOISE · NEXT WAVE ${nm > 0 ? '+' : nm < 0 ? '−' : ''}${Math.abs(nm)}%`, 'textContent');
+  $('noise').classList.toggle('hot', nm > 12);
   const boss = s.zs.find(z => ZOM[z.type].boss), bb = $('bossBar');
   bb.hidden = !boss;
   if (boss) { bb.firstElementChild.style.width = Math.max(0, boss.hp / boss.max * 100).toFixed(0) + '%'; set($('bossTxt'), ZOM[boss.type].boss, 'textContent'); }
@@ -133,13 +151,18 @@ function hud() {
   let fore = buff;
   if (s.phase === 'build') {
     const f = s.next;
-    fore = `NEXT: <em>${f.kind === 'boss' ? ZOM[bossOf(f.round)].boss : KIND[f.kind]}</em> · ${todName(f.night)}${WX[f.wx]} · FROM <s>${f.edges.map(e => EDGES[e][0]).join(' + ')}</s>${buff ? '<br>' + buff : ''}`;
-  } else if (s.t - s.roundT < 9) fore = `FROM <s>${s.edges.map(e => EDGES[e][0]).join(' + ')}</s>${buff ? ' · ' + buff : ''}`;
+    const radio = s.endless ? '' : s.radio ? '<u>THE RADIO IS UP</u>' : s.parts >= RADIO.parts ? '<u>RADIO READY: BUILD IT UNDER CAMP</u>' : `RADIO PARTS ${s.parts}/${RADIO.parts}`;
+    fore = `NEXT: <em>${f.kind === 'boss' ? ZOM[bossOf(f.round)].boss : KIND[f.kind]}</em> · ${todName(f.night)}${WX[f.wx]} · FROM <s>${f.kind === 'final' ? 'EVERY SIDE' : f.edges.map(e => EDGES[e][0]).join(' + ')}${WHY[f.why || '']}</s><br>${[radio, buff].filter(Boolean).join(' · ')}`;
+  } else if (s.kind === 'final') fore = `<em>HOLD ON.</em> THE HELICOPTER IS ${Math.ceil(s.timer)} SECONDS OUT${buff ? ' · ' + buff : ''}`;
+  else if (s.t - s.roundT < 9) fore = `FROM <s>${s.edges.map(e => EDGES[e][0]).join(' + ')}</s>${buff ? ' · ' + buff : ''}`;
   set($('fore'), fore);
   const go = $('bGo');
-  set(go, s.phase === 'build' ? `START ${Math.ceil(s.timer)}` : s.kind === 'scav' ? `SCAVENGE ${Math.floor(s.timer / 60)}:${String(Math.floor(s.timer % 60)).padStart(2, '0')}` : `${left(s)} LEFT`, 'textContent');
+  set(go, s.phase === 'build' ? `START ${Math.ceil(s.timer)}` : s.kind === 'final' ? `RESCUE ${Math.floor(s.timer / 60)}:${String(Math.floor(s.timer % 60)).padStart(2, '0')}` : s.kind === 'scav' ? `SCAVENGE ${Math.floor(s.timer / 60)}:${String(Math.floor(s.timer % 60)).padStart(2, '0')}` : `${left(s)} LEFT`, 'textContent');
   go.classList.toggle('wait', s.phase !== 'build');
   const c = s.car;
+  const a = s.ps[me];
+  if (a) { set($('bArm'), `${WEAPON[a.w].name}<small>${a.fury > 0 ? 'RAGE!' : 'CHANGE'}</small>`); $('bArm').classList.toggle('fury', a.fury > 0); }
+  for (const k in THROW) { const b = $('th_' + k); set(b.lastElementChild, String(s.thr[k]), 'textContent'); b.classList.toggle('no', !s.thr[k]); }
   set($('bCar'), !c ? 'TRUCK' : c.state === 'wreck' ? 'WRECKED' : c.state === 'out' ? `TRUCK ${c.cargo.length}/${c.cap}` : 'TRUCK', 'textContent');
 }
 
@@ -158,8 +181,18 @@ function events() {
     R.fx(s, e);
     switch (e.k) {
       case 'shot': sfx(e.w); break;
+      case 'swing': sfx('swing'); break;
+      case 'blast': sfx('shotgun'); break;
+      case 'coin': if (e.by === me) sfx('pick'); break;
+      case 'throw': sfx('swing'); break;
+      case 'land': sfx(e.w === 'molotov' ? 'fire' : e.w === 'decoy' ? 'beep' : 'flare'); break;
+      case 'ping': sfx('beep'); break;
+      case 'bought': if (e.by === me) sfx('coin'); break;
+      case 'rage': if (demo) break; sfx('rage'); if (e.by === me) { toast('RAGE! FASTER FEET, FASTER TRIGGER'); buzz(40); } break;
+      case 'alarm': sfx('roar'); banner('GOT IT. IT IS HEAVY', e.guard ? 'And the warden heard you. Get it to the door!' : 'Everything in here heard that. Get it to the door!', true, 3); break;
+      case 'radio': if (demo) break; sfx('win'); banner('THE RADIO IS UP', 'A helicopter answers. One last night first: tap START when the camp is ready', false, 5); break;
       case 'flame': sfx('flame'); break;
-      case 'die': sfx(e.boss ? 'boom' : 'die'); if (e.boss && !demo) banner('BOSS DOWN', 'Fresh crates and survivors are out there', false); break;
+      case 'die': sfx(e.boss ? 'boom' : 'die'); if (e.boss && !demo) { slow = .5; banner('BOSS DOWN', s.kind === 'final' ? 'Keep holding!' : 'Fresh crates and survivors are out there', false); } break;
       case 'boom': sfx('boom'); break;
       case 'bhit': sfx('thud'); break;
       case 'broke': sfx('crash'); break;
@@ -169,30 +202,34 @@ function events() {
       case 'up': sfx('up'); break;
       case 'ram': case 'carhit': sfx('thud'); break;
       case 'loot': sfx('loot'); break;
-      case 'full': toast('THE BAG IS FULL: WALK OUT'); sfx('err'); break;
+      case 'full': toast(e.part ? `A RADIO PART NEEDS ${RADIO.weight} FREE SPACES IN THE TRUCK` : 'THE BAG IS FULL: WALK OUT', !!e.part); sfx('err'); break;
       case 'ihit': sfx('hurt'); break;
-      case 'phit': if (e.by === me) sfx('hurt'); break;
-      case 'pdown': sfx('lose'); if (demo) break; if (e.by === me) banner('YOU ARE DOWN', 'Back on your feet at the camp in a moment', true); else toast(`${nameOf(e.by)} IS DOWN`, true); break;
-      case 'pup': if (e.by === me && !demo) { sfx('up'); follow = true; } break;
+      case 'phit': if (e.by === me) { sfx('hurt'); buzz(25); } break;
+      case 'pdown': sfx('lose'); if (demo) break; if (e.by === me) { buzz(120); banner('YOU ARE DOWN', net ? 'Crawl to a friend to be picked up. You can still throw, and tap to call out a target' : 'You can still crawl and throw. Back on your feet at the camp in a moment', true, 3.4); } else toast(`${nameOf(e.by)} IS DOWN: STAND OVER THEM`, true); break;
+      case 'pup': if (e.by === me && !demo) { sfx('up'); follow = true; if (e.friend != null) toast(`${nameOf(e.friend)} GOT YOU UP`); } break;
       case 'growl': sfx('die'); break;
       case 'parked': if (!demo) { toast(`AT THE ${POI[s.pois[e.poi].type].name}: TAP IT TO GO INSIDE`); sfx('up'); } break;
       case 'enter': sfx('build'); break;
-      case 'out': sfx('coin'); toast(e.n ? `OUT WITH ${e.n} IN THE BAG. HEADING HOME` : 'OUT EMPTY-HANDED'); break;
+      case 'out': sfx('coin'); toast(e.n ? (e.foot ? `OUT WITH ${e.n} IN THE BAG. CARRY IT TO THE BUNKER` : `OUT WITH ${e.n} IN THE BAG. HEADING HOME`) : 'OUT EMPTY-HANDED'); break;
+      case 'cant': if (e.by === me) toast(e.why); break;
+      case 'spill': if (e.by === me && e.n) toast('YOU DROPPED WHAT YOU WERE CARRYING'); break;
       case 'ko': sfx('lose'); banner('DRIVEN OUT', e.why === 'truck' ? 'The truck was wrecked' : e.n ? 'The bag was lost. Tap the place to try again.' : 'Tap the place to try again.', true); break;
       case 'wreck': sfx('boom'); if (!demo) banner('TRUCK WRECKED', 'The cargo is lost. It is being towed home.', true); break;
       case 'unload': {
         sfx('coin');
         const g = e.got, parts = Object.keys(g).filter(k => k !== 'surv').map(k => `+${g[k]} ${k === 'mat' ? 'materials' : k === 'gun' ? 'guns' : k === 'med' ? 'medkits' : k}`);
         if (g.surv) parts.unshift(`${g.surv} survivor${g.surv > 1 ? 's' : ''} joined`);
+        if (g.part && !demo) { sfx('win'); if (s.parts >= RADIO.parts) banner('ALL THREE PARTS', 'Build the radio under CAMP when you are ready for the last night', false, 4.5); else banner(`RADIO PART ${s.parts} OF ${RADIO.parts}`, 'The warden had friends. They know where it went', false, 3); R.pop(GX, GY - 30, '+RADIO PART', '#73eff7'); }
         if (!demo) toast('UNLOADED: ' + parts.join(', '));
         if (g.surv) R.pop(GX, GY - 20, '+SURVIVOR', '#73eff7');
         break;
       }
       case 'round':
         if (demo) break;
-        if (e.kind === 'boss') { sfx('roar'); banner(`ROUND ${e.round}: BOSS`, e.boss + ' is coming', true, 3.4); }
+        if (e.kind === 'final') { sfx('roar'); banner('THE LAST NIGHT', 'They come from every side. Hold until the helicopter lands', true, 4.5); }
+        else if (e.kind === 'boss') { sfx('roar'); banner(`ROUND ${e.round}: BOSS`, e.boss + ' is coming', true, 3.4); }
         else if (e.kind === 'scav') { sfx('clear'); banner(`ROUND ${e.round}: SCAVENGE`, s.car ? 'Few zombies. Send the truck out!' : 'Few zombies. Buy the truck and go look for supplies!', false, 3.4); }
-        else { sfx('horn'); banner(`ROUND ${e.round}`, `${todName(s.night)}${WX[s.wx]}`, false, 1.8); }
+        else { sfx('horn'); banner(`ROUND ${e.round}`, e.loud >= 112 ? 'The noise drew more of them' : e.why === 'breach' ? 'They remember the way in' : `${todName(s.night)}${WX[s.wx]}`, e.loud >= 112, 2.2); }
         break;
       case 'boss': sfx('roar'); break;
       case 'clear':
@@ -210,23 +247,24 @@ function events() {
 // ---- screens ----
 const show = (id, v) => { $(id).hidden = !v; };
 function soundLabel() { for (const id of ['mSound', 'pSound']) $(id).textContent = sound ? 'Sound on' : 'Sound off'; }
-function best() { const b = +store.get('best') || 0; $('mBest').innerHTML = b ? `Best: held out <b>${b}</b> round${b === 1 ? '' : 's'}.` : 'A run is 15 rounds, about 20 minutes.'; }
+const buzz = ms => { try { if (navigator.vibrate) navigator.vibrate(ms); } catch { } };
+function best() { const b = +store.get('best') || 0, w = +store.get('wins') || 0; $('mBest').innerHTML = w ? `Flown out <b>${w}</b> time${w === 1 ? '' : 's'}. Longest stand: <b>${b}</b> rounds.` : b ? `Longest stand: <b>${b}</b> round${b === 1 ? '' : 's'}. Nobody has been flown out yet.` : 'Find three radio parts, call the helicopter, hold the last night. About 20 minutes.'; }
 function start(seed = (Math.random() * 2 ** 31) | 0, n = 1) {
-  demo = null; s = create(seed, n); s.me = me; inBy = 0; evOut = []; sent = { x: 0, y: 0, at: 0 };
+  demo = null; s = create(seed, n); s.me = me; inBy = 0; evOut = []; sent = { x: 0, y: 0, at: 0 }; shot = { x: 0, y: 0, at: 0 }; aim = null; slow = 0;
   $('bSpeed').hidden = net === 'guest'; $('oAgain').hidden = net === 'guest';
   R.setWorld(s); R.cam.sc = R.cam.def; follow = true;
   speed = 1; $('bSpeed').textContent = '1X'; acc = 0; paused = false; cache = new WeakMap();
   for (const id of ['menu', 'lobby', 'over', 'pause', 'help']) show(id, false);
   show('hud', true); document.body.classList.add('playing');
   open('');
-  banner('HOLD THE CAMP', (n > 1 ? n + ' of you, one camp. ' : 'Build, then tap START. ') + 'First wave from the ' + EDGES[s.next.edges[0]][0].toLowerCase(), false, 4);
+  banner('HOLD THE CAMP', (n > 1 ? n + ' of you, one camp. ' : 'Find 3 radio parts to call for rescue. ') + 'First wave from the ' + EDGES[s.next.edges[0]][0].toLowerCase(), false, 4);
 }
 function end(won) {
   const done = won ? s.round : s.round - 1, b = Math.max(+store.get('best') || 0, done);
-  store.set('best', b);
+  store.set('best', b); if (won) store.set('wins', (+store.get('wins') || 0) + 1);
   sfx(won ? 'win' : 'lose');
-  $('oTitle').textContent = won ? 'You held out!' : 'The camp fell';
-  $('oText').innerHTML = won ? `All <b>${FINAL}</b> rounds, <b>${s.kills}</b> zombies down, <b>${s.surv}</b> survivors alive. You can keep going for as long as the walls stand.` : `In round <b>${s.round}</b>, after <b>${s.kills}</b> zombies. Best: <b>${b}</b> rounds held.`;
+  $('oTitle').textContent = won ? 'Flown out!' : 'The camp fell';
+  $('oText').innerHTML = won ? `The helicopter lifted <b>${s.surv}</b> survivor${s.surv === 1 ? '' : 's'} out after <b>${s.round}</b> round${s.round === 1 ? '' : 's'} and <b>${s.kills}</b> zombies. Or wave it off and stay for as long as the walls stand.` : `In round <b>${s.round}</b>, after <b>${s.kills}</b> zombies. Best: <b>${b}</b> rounds held.`;
   show('oMore', won); show('over', true); paused = true; open('');
 }
 function menu() {
@@ -262,6 +300,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) pause
 click('bSpeed', () => { speed = speed === 1 ? 2 : 1; $('bSpeed').textContent = speed + 'X'; });
 click('bMap', () => { const c = R.cam; c.sc = c.sc > c.min * 1.05 ? c.min : c.def; if (c.sc === c.min) { c.x = HQX; c.y = HQY; follow = false; } else follow = true; });
 click('bMe', () => { follow = true; if (R.cam.sc < R.cam.def * .7) R.cam.sc = R.cam.def; });
+click('bArm', () => open(panel === 'arms' ? '' : 'arms'));
 click('bBuild', () => open(panel === 'build' ? '' : 'build'));
 click('bCar', () => open(panel === 'car' ? '' : 'car'));
 click('bCamp', () => open(panel === 'camp' ? '' : 'camp'));
@@ -313,16 +352,55 @@ function keyStick() { let x = 0, y = 0; for (const k of keys) { x += KEY[k][0]; 
 addEventListener('keydown', e => { const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; if (KEY[k] && !e.repeat && s && !demo) { keys.add(k); keyStick(); e.preventDefault(); } });
 addEventListener('keyup', e => { const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; if (keys.delete(k)) keyStick(); });
 addEventListener('blur', () => { keys.clear(); if (stick.id == null) push(0, 0); });
+// The other stick, under the right thumb: push it to shoot that way. Left alone, you shoot what is closest.
+const aimEl = $('stick2'), aimKnob = aimEl.firstElementChild;
+let shoot = { id: null, x: 0, y: 0 }, shot = { x: 0, y: 0, at: 0 };
+function aimAt(x, y) {
+  const l = Math.hypot(x, y);
+  if (l < .25) x = y = 0; else { x /= l; y /= l; }
+  shoot.x = x; shoot.y = y; aimKnob.style.transform = `translate(${x * 34}px, ${y * 34}px)`;
+}
+function aimEv(e) { const r = aimEl.getBoundingClientRect(); aimAt((e.clientX - r.left - r.width / 2) / 44, (e.clientY - r.top - r.height / 2) / 44); }
+aimEl.addEventListener('pointerdown', e => { unlock(); e.preventDefault(); shoot.id = e.pointerId; try { aimEl.setPointerCapture(e.pointerId); } catch { } aimEv(e); });
+aimEl.addEventListener('pointermove', e => { if (e.pointerId === shoot.id) aimEv(e); });
+for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) aimEl.addEventListener(t, e => { if (e.pointerId === shoot.id) { shoot.id = null; aimAt(0, 0); } });
 // Tell the game where the stick is: at once when it stops or starts, a few times a second while it turns.
 function sendStick(now) {
   const { x, y } = stick, moved = Math.hypot(x - sent.x, y - sent.y);
   if (!moved || (moved < .5 && (x || y) && (sent.x || sent.y) && now - sent.at < 90)) return;
   sent = { x, y, at: now }; cmd({ k: 'stick', x, y }, true);
 }
+function sendAim(now) {
+  const { x, y } = shoot, moved = Math.hypot(x - shot.x, y - shot.y);
+  if (!moved || (moved < .3 && (x || y) && (shot.x || shot.y) && now - shot.at < 90)) return;
+  shot = { x, y, at: now }; cmd({ k: 'aim', x, y }, true);
+}
+
+// ---- things to throw: drag from a button to where it should land and let go, or just tap the button ----
+for (const k in THROW) {
+  const b = document.createElement('button'); b.id = 'th_' + k; b.className = 'thr'; b.setAttribute('aria-label', 'Throw a ' + THROW[k].name.toLowerCase());
+  b.innerHTML = `${ic(k)}<b>0</b>`; $('thr').appendChild(b);
+  const at = e => { const [x, y] = R.toWorld(e.clientX, e.clientY - 44); return { x, y }; };          // a little above the finger, so it can be seen
+  b.addEventListener('pointerdown', e => { unlock(); e.preventDefault(); if (!s || demo || !s.thr[k]) { sfx('err'); return; } aim = { t: k, id: e.pointerId, x0: e.clientX, y0: e.clientY, moved: false, x: 0, y: 0 }; try { b.setPointerCapture(e.pointerId); } catch { } });
+  b.addEventListener('pointermove', e => { if (!aim || aim.id !== e.pointerId) return; if (!aim.moved && Math.hypot(e.clientX - aim.x0, e.clientY - aim.y0) > 12) aim.moved = true; if (aim.moved) Object.assign(aim, at(e)); });
+  b.addEventListener('pointerup', e => {
+    if (!aim || aim.id !== e.pointerId) return;
+    const a = s.ps[me]; let { x, y } = aim;
+    if (!aim.moved) {                                    // a tap: at the nearest zombie in reach, or a little way ahead
+      let best = null, bd = THROW_R;
+      for (const z of s.zs) { const d = Math.hypot(z.x - a.x, z.y - a.y); if (d < bd) { bd = d; best = z; } }
+      x = best ? best.x : a.x + a.dir * 60; y = best ? best.y : a.y;
+    }
+    aim = null; if (cmd({ k: 'throw', t: k, x, y })) follow = true;
+  });
+  for (const t of ['pointercancel', 'lostpointercapture']) b.addEventListener(t, e => { if (aim && aim.id === e.pointerId) aim = null; });
+}
+
 
 function tap(cx, cy, kind) {
   if (mine(s)) { const [x, y] = R.inTile(cx, cy); if (cmd({ k: 'walk', x, y }, true)) sfx('tap'); else sfx('err'); return; }
   const [wx, wy] = R.toWorld(cx, cy), tx = Math.floor(wx / T), ty = Math.floor(wy / T), c = s.car;
+  if (s.ps[me] && s.ps[me].st === 'down' && !build) { cmd({ k: 'ping', x: wx, y: wy }, true); return; }       // down: all a tap can do is point
   const finger = Math.max(14, 24 * R.cam.dpr / R.cam.sc);                     // a fingertip, in world pixels
   if (build) {
     if (cmd({ k: 'build', type: build, x: tx, y: ty })) { if (kind !== 'mouse') hover = null; refresh(); }
@@ -333,9 +411,9 @@ function tap(cx, cy, kind) {
   s.pois.forEach((p, i) => { const d = Math.hypot(p.x - wx, p.y - 2 - wy); if (d < pd && R.known(p.tx, p.ty)) { pd = d; pi = i; } });
   if (pi >= 0) {
     const p = s.pois[pi], name = POI[p.type].name;
-    if (!c) return toast(`${name}: BUY THE TRUCK TO LOOT IT`);
-    if (c.at === pi && c.by === me) { cmd({ k: 'enter', poi: pi }); return; }
+    if (c && c.at === pi && c.by === me) { cmd({ k: 'enter', poi: pi }); return; }
     if (!p.crates.length && !p.surv) return toast(`${name}: EMPTY UNTIL THE NEXT BOSS FALLS`);
+    if (!drive) { if (cmd({ k: 'enter', poi: pi })) { if (s.ps[me] && s.ps[me].st === 'foot') toast(`ON FOOT TO THE ${name}`); follow = false; } return; }      // no truck needed: walk there and go in
     if (cmd({ k: 'go', poi: pi, clear: !drive || !c.wp.length || c.wp[0].home })) { toast(drive ? `TRUCK TO THE ${name}` : `TO THE TRUCK, THEN THE ${name}`); sfx('engine'); follow = true; if (panel !== 'car') open('car', true); }
     return;
   }
@@ -359,7 +437,8 @@ function frame(now) {
   R.fit(cv);
   if (net === 'guest' && !demo) ease(s, dt);
   else if (!paused) {
-    acc += dt * speed;
+    slow = Math.max(0, slow - dt);
+    acc += dt * speed * (slow > 0 ? .3 : 1);            // the world holds its breath when a boss falls
     let n = 0;
     while (acc >= DT && n++ < 8) { step(s); acc -= DT; events(); if (paused) break; }
     if (acc > DT * 4) acc = 0;                          // a slow phone drops time rather than falling ever further behind
@@ -380,18 +459,23 @@ function frame(now) {
     if (bannerT > 0 && (bannerT -= dt) <= 0) $('banner').hidden = true;
     const a = s.ps[me];
     drive = !!(a && a.st === 'car' && s.car && s.car.by === me);
+    if (s.kind === 'final' && s.phase !== 'build' && s.timer < 7 && !mine(s)) { follow = false; R.cam.x += (HQX - R.cam.x) * Math.min(1, dt * 3); R.cam.y += (HQY - 20 - R.cam.y) * Math.min(1, dt * 3); }   // watch it land
     if (follow && a && a.st !== 'in') { R.cam.x += (a.x - R.cam.x) * Math.min(1, dt * 4); R.cam.y += (a.y - R.cam.y) * Math.min(1, dt * 4); }
     $('bMe').classList.toggle('on', !follow);
-    const noStick = !!panel || paused || !a || a.st === 'in' || a.st === 'down' || !$('pause').hidden || !$('over').hidden;
+    const noStick = !!panel || paused || !a || a.st === 'in' || !$('pause').hidden || !$('over').hidden;
     if (noStick && (stick.x || stick.y)) { stick.id = null; keys.clear(); push(0, 0); }
     stickEl.hidden = noStick; stickEl.classList.toggle('drive', drive);
-    sendStick(now);
+    $('acts').hidden = noStick; $('thr').hidden = !a || a.st === 'car';
+    if (aim && (noStick || !a || a.st === 'car')) aim = null;
+    if (noStick || a.st !== 'foot') { if (shoot.x || shoot.y) { shoot.id = null; aimAt(0, 0); } }
+    aimEl.hidden = noStick || a.st !== 'foot';
+    sendStick(now); sendAim(now);
     if (s.wx === 'storm' && !paused && (nextFlash -= dt) <= 0) { nextFlash = 4 + Math.random() * 7; flash = .22; sfx('thunder'); }
   } else { R.cam.x = HQX; R.cam.y = HQY - 20; }
   flash = Math.max(0, flash - dt);
   const top = demo ? 0 : $('top').offsetHeight, bottom = demo ? 0 : $('bottom').offsetHeight;
   R.cam.top += (top - R.cam.top) * Math.min(1, dt * 10); R.cam.bot += (bottom - R.cam.bot) * Math.min(1, dt * 10);
-  R.draw(ctx, s, { dt: paused ? 0 : dt, time, build: demo ? '' : build, hover, hoverOk: !!(hover && build && !tileFree(s, hover[0], hover[1])), sel: demo ? null : sel, drive, flash, top, bottom, nome: !!demo, names: net ? names : null });
+  R.draw(ctx, s, { dt: paused ? 0 : dt, time, build: demo ? '' : build, hover, hoverOk: !!(hover && build && !tileFree(s, hover[0], hover[1])), sel: demo ? null : sel, drive, flash, top, bottom, aim: aim && aim.moved ? aim : null, shoot: shoot.x || shoot.y ? shoot : null, nome: !!demo, names: net ? names : null });
 }
 
 // ---- playing together: one phone hosts and runs the game, up to three more join with its four letters ----
