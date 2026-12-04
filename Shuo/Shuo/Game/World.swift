@@ -90,7 +90,7 @@ final class World: NSObject, ObservableObject, SCNSceneRendererDelegate {
         scene.rootNode.addChildNode(root)
         playerFigure = figure(body: UIColor.systemBlue, face: "🙂")
         player.addChildNode(playerFigure)
-        player.simdPosition = SIMD3(0, 0, 17.5)
+        player.simdPosition = SIMD3(0, 0, 14.5)
         scene.rootNode.addChildNode(player)
     }
 
@@ -147,7 +147,7 @@ final class World: NSObject, ObservableObject, SCNSceneRendererDelegate {
         if old?.districtIndex != new.districtIndex {
             // arriving from the district before, you come in at the near end; coming back, at the far end
             let cameBack = (old?.districtIndex ?? -1) > new.districtIndex
-            player.simdPosition = SIMD3(0, 0, cameBack ? -17.5 : 17.5)
+            player.simdPosition = SIMD3(0, 0, cameBack ? -17.5 : 14.5)
             cameraNode.simdPosition = player.simdPosition + SIMD3(0, 7, 9.5)
         }
         build(new, district: districts[new.districtIndex])
@@ -481,8 +481,10 @@ final class World: NSObject, ObservableObject, SCNSceneRendererDelegate {
         if let focus {
             let q = focus.presentation.simdWorldPosition
             let towardsStreet: Float = abs(q.x) < 2.5 ? 0 : (q.x > 0 ? -1 : 1)
-            seat = SIMD3(q.x + towardsStreet * 5.6, 1.6, q.z + (towardsStreet == 0 ? 5.6 : 0.8))
-            lookAt = SIMD3(q.x, -0.3, q.z)
+            // from just under the ground (which can't be seen from below), looking level: the person stands
+            // upright in the top of the screen, above the conversation
+            seat = SIMD3(q.x + towardsStreet * 5.6, -0.35, q.z + (towardsStreet == 0 ? 5.6 : 0))
+            lookAt = SIMD3(q.x, -0.35, q.z)
         } else {
             seat = p + SIMD3(0, 7, 9.5)
             lookAt = p + SIMD3(0, 1.0, -1.5)

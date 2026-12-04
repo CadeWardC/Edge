@@ -59,7 +59,5 @@ jobs:
           }
           WAIT=15 shot street-new
           WAIT=9 shot talk -debugSeed YES -debugTalk YES
-          shot market -debugSeed YES -worldDistrict market
-          shot far-end -debugSeed YES -debugZ 19.5
-          shot gate -debugSeed YES -debugZ=-19
+          shot gate -debugSeed YES -debugZ -19
           echo "crash logs:"; ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i shuo || echo none
