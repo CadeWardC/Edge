@@ -98,3 +98,19 @@ button:active { transform: translateY(1px); box-shadow: inset 0 2px 0 rgba(0, 0,
 #stick { position: fixed; right: calc(14px + var(--sr)); bottom: calc(74px + var(--sb)); width: 104px; height: 104px; border-radius: 50%; background: rgba(22, 24, 40, .45); border: 2px solid rgba(255, 255, 255, .28); touch-action: none; pointer-events: auto; display: flex; align-items: center; justify-content: center; }
 #stick i { width: 46px; height: 46px; border-radius: 50%; background: rgba(244, 244, 244, .85); box-shadow: 0 2px 6px rgba(0, 0, 0, .4); pointer-events: none; }
 #stick.drive { border-color: var(--gold); } #stick.drive i { background: var(--gold); }
+
+
+/* noise, and the buttons under the left thumb: what to throw, and the weapon in hand */
+.bar.thin { height: 13px; } .bar.thin b { font-size: 9px; line-height: 11px; } .bar.thin i { background: #566c86; width: 0; } .bar.thin.hot i { background: #ef7d57; }
+#acts { position: fixed; left: calc(10px + var(--sl)); bottom: calc(74px + var(--sb)); display: flex; flex-direction: column; gap: 6px; align-items: flex-start; pointer-events: none; }
+#acts > * { pointer-events: auto; }
+#thr { display: flex; gap: 6px; }
+.thr { position: relative; width: 50px; height: 50px; min-height: 0; padding: 0; border-radius: 50%; background: rgba(22, 24, 40, .7); border: 2px solid rgba(255, 255, 255, .28); touch-action: none; }
+.thr .ic { width: 28px; height: 28px; background-size: 28px; margin: 0; vertical-align: middle; }
+.thr b { position: absolute; right: -3px; top: -3px; min-width: 18px; height: 18px; border-radius: 9px; background: var(--gold); color: var(--k); font-size: 11px; line-height: 18px; }
+.thr.no { opacity: .45; } .thr.no b { background: var(--dim); }
+#bArm { min-height: 40px; min-width: 112px; padding: 3px 10px; font-size: 12px; display: flex; flex-direction: column; align-items: center; background: rgba(22, 24, 40, .8); border: 2px solid rgba(255, 255, 255, .28); }
+#bArm small { font-size: 9px; color: var(--dim); } #bArm.on { background: var(--gold); } #bArm.on small { color: var(--k); }
+#bArm.fury { border-color: #ef7d57; box-shadow: 0 0 12px #ef7d57; } #bArm.fury small { color: #ef7d57; }
+.grid button em b { font-weight: 700; color: var(--ink); } .grid button.on em b { color: var(--k); }
+.grid button.go { background: var(--go); color: var(--k); } .grid button.go em { color: var(--k); }
