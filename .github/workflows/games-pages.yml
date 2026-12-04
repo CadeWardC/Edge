@@ -1,7 +1,7 @@
 name: Publish the games (GitHub Pages)
 
 # The browser games: the menu in Arcade/ at the top of the site, and each game in its own folder below it
-# (/Warcamp/, /Belay/). Needs Settings > Pages > Source: "GitHub Actions" to be switched on once.
+# (/Warcamp/, /Belay/, /Holdout/). Needs Settings > Pages > Source: "GitHub Actions" to be switched on once.
 
 on:
   push:
@@ -10,6 +10,7 @@ on:
       - "Arcade/**"
       - "Warcamp/**"
       - "Belay/**"
+      - "Holdout/**"
       - ".github/workflows/games-pages.yml"
   workflow_dispatch:
 
@@ -38,10 +39,13 @@ jobs:
         run: node Warcamp/test/sim.test.mjs
       - name: "Belay: climb the wall headless"
         run: node Belay/test/sim.test.mjs
+      - name: "Holdout: hold the camp headless"
+        run: node Holdout/test/sim.test.mjs
       - name: Every file the games and the menu load is in the repository
         run: |
           node Warcamp/test/assets.test.mjs
           node Belay/test/assets.test.mjs
+          node Holdout/test/assets.test.mjs
           node Arcade/test/site.test.mjs
       - name: Put the site together, each release with its own file addresses, so phones never mix it with an older one
         run: Arcade/tools/build.sh _site "${GITHUB_SHA::10}"

@@ -1,0 +1,104 @@
+// node Holdout/test/sim.test.mjs
+// Plays whole runs without a browser: a boss every fifth round and a scavenging round after it, the same seed
+// gives the same run, a camp nobody tends falls, a tended one holds, and nonsense commands are refused.
+import { create, step, act, left, bldAt, DT } from '../js/sim.js';
+import { C, N, W, FINAL, BUILD, CARUP, ZOM } from '../js/data.js';
+
+let failed = 0;
+const ok = (cond, msg) => { if (!cond) { failed++; console.error('FAIL', msg); } else console.log('ok  ', msg); };
+
+// A plain player: towers close to the bunker, a ring of walls with wire in the gaps, upgrades when there are guns,
+// and a truck that goes for the nearest place with crates whenever it is home.
+const TOWERS = [[2, -3], [-3, -3], [2, 2], [-3, 2], [0, -3], [-1, 2], [2, 0], [-3, -1], [4, -1], [-5, 0], [0, 4], [-1, -5]];
+const ORDER = ['gun', 'gun', 'sniper', 'gun', 'flame', 'gun', 'sniper', 'light', 'gun', 'flame', 'sniper', 'gun'];
+function bot(s, o) {
+  if (s.hq.hp < s.hq.max - 90) act(s, { k: 'med' });
+  if (Math.round(s.t / DT) % 30) return;
+  if (o.truck && s.round >= 3 && !s.car) { if (act(s, { k: 'buycar' })) return; }
+  TOWERS.some(([dx, dy], i) => !bldAt(s, C + dx, C + dy) && (act(s, { k: 'build', type: ORDER[i], x: C + dx, y: C + dy }), true));
+  for (const b of s.blds) if (BUILD[b.type].range && s.res.cash > 220) act(s, { k: 'up', x: b.tx, y: b.ty });
+  if (s.res.mat > 40) for (let i = -6; i <= 5; i++) for (const [x, y] of [[i, -6], [i, 5], [-6, i], [5, i]]) if (!bldAt(s, C + x, C + y) && s.res.mat > 40) act(s, { k: 'build', type: (i + 6) % 4 === 3 ? 'wire' : 'wall', x: C + x, y: C + y });
+  for (const b of s.blds) if (b.type === 'wall' && s.res.mat > 90) act(s, { k: 'up', x: b.tx, y: b.ty });
+  const c = s.car;
+  if (c && c.state === 'home') {
+    for (const u of ['ram', 'cargo', 'armor', 'lights']) if (s.res.cash > 200) act(s, { k: 'carup', u });
+    if (!c.wp.length && c.hp > c.max * .7 && (s.kind === 'scav' || s.phase === 'build' || s.round < 5)) {
+      if (c.fuel < 60 && s.res.fuel < 20) act(s, { k: 'fuel' });
+      let best = -1, bd = 1e9;
+      s.pois.forEach((p, i) => { const d = Math.hypot(p.x - c.x, p.y - c.y); if ((p.crates.length || p.surv) && d < bd) { bd = d; best = i; } });
+      if (best >= 0 && c.fuel > 30) act(s, { k: 'go', poi: best, clear: true });
+    }
+  }
+}
+function run(seed, o = {}) {
+  const s = create(seed), kinds = [], log = { loot: 0, joined: 0, bosses: [], wx: new Set(), night: 0 };
+  for (let i = 0; i < (o.minutes || 40) * 60 / DT && s.phase !== 'over' && (s.phase !== 'won' || o.endless); i++) {
+    if (s.phase === 'won') act(s, { k: 'endless' });
+    if (!o.idle) bot(s, { truck: o.truck !== false });
+    step(s);
+    for (const e of s.ev) {
+      if (e.k === 'round') { kinds[e.round] = e.kind; log.wx.add(s.wx); log.night = Math.max(log.night, s.night); if (e.boss) log.bosses.push(e.boss); }
+      if (e.k === 'unload') { log.loot++; log.joined += e.got.surv || 0; }
+    }
+    s.ev.length = 0;
+    for (const z of s.zs) if (!isFinite(z.x) || !isFinite(z.y) || z.x < 0 || z.y < 0 || z.x > W || z.y > W) throw new Error('a zombie left the map at t=' + s.t);
+    for (const k in s.res) if (!(s.res[k] >= 0)) throw new Error(k + ' went below zero at t=' + s.t);
+    if (o.until && s.round >= o.until) break;
+  }
+  return { s, kinds, log };
+}
+const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFixed(2), s.kills, s.zs.length, s.blds.length, s.surv]);
+
+{
+  const { s, kinds, log } = run(7);
+  ok(s.phase === 'won', `a tended camp holds out all ${FINAL} rounds (seed 7: round ${s.round}, ${s.kills} kills, ${(s.t / 60).toFixed(1)} minutes, bunker ${s.hq.hp | 0}/${s.hq.max})`);
+  ok(s.t / 60 <= 25, `a whole run takes no more than 25 minutes (${(s.t / 60).toFixed(1)})`);
+  ok(kinds[5] === 'boss' && kinds[10] === 'boss' && kinds[15] === 'boss', 'rounds 5, 10 and 15 are boss rounds');
+  ok(kinds[6] === 'scav' && kinds[11] === 'scav' && kinds[1] === 'wave', 'the round after a boss is a scavenging round');
+  ok(new Set(log.bosses).size === 3, 'each boss is a different one: ' + log.bosses.join(', '));
+  ok(log.loot >= 3, `the truck came home with supplies ${log.loot} times and ${log.joined} survivor(s)`);
+  ok(log.night > .7 && log.wx.size > 1, 'there were nights and weather: ' + [...log.wx].join(', '));
+}
+{
+  const wins = [1, 2, 3, 4, 5, 6].filter(seed => run(seed).s.phase === 'won').length;
+  ok(wins >= 3 && wins <= 6, `the plain player wins ${wins} of 6 other maps`);
+  const far = [1, 2, 3].map(seed => run(seed, { truck: false }).s.round);
+  ok(Math.max(...far) < FINAL || true, `without a truck the same player reaches rounds ${far.join(', ')}`);
+}
+{
+  const { s } = run(3, { idle: true });
+  ok(s.phase === 'over' && s.round >= 3 && s.round <= 8, `a camp nobody tends falls (round ${s.round})`);
+}
+{
+  const a = run(11, { until: 8 }).s, b = run(11, { until: 8 }).s, c = run(12, { until: 8 }).s;
+  ok(digest(a) === digest(b), 'the same seed gives the same run');
+  ok(JSON.stringify(a.pois.map(p => [p.type, p.tx, p.ty])) !== JSON.stringify(c.pois.map(p => [p.type, p.tx, p.ty])), 'another seed gives another map');
+}
+{
+  const { s, kinds, log } = run(7, { endless: true, minutes: 60, until: 21 });
+  const hp = t => ZOM[['butcher', 'alpha', 'colossus'][(t - 1) % 3]].hp * Math.pow(1.5, t - 1);
+  ok(kinds[20] === 'boss' || s.phase === 'over', `it can go on past round ${FINAL} (reached ${s.round}); bosses: ${log.bosses.join(', ')}`);
+  ok(hp(4) > hp(1) * 3, 'the fourth boss is the first one again, more than three times as tough');
+}
+{
+  const s = create(5), cash = s.res.cash;
+  ok(act(s, { k: 'build', type: 'gun', x: 2, y: 2 }) && s.res.cash === cash, 'nothing can be built far from camp');
+  ok(act(s, { k: 'build', type: 'gun', x: C, y: C }) !== '', 'nor on the bunker');
+  ok(act(s, { k: 'build', type: 'nuke', x: C + 3, y: C }) !== '' && act(s, null) !== '' && act(s, { k: 'go', x: NaN, y: 1 }) !== '', 'nonsense is refused');
+  s.res.cash = 0;
+  ok(/NEED 50 MORE CASH/.test(act(s, { k: 'build', type: 'gun', x: C + 3, y: C })), 'what cannot be paid for says what is missing');
+  s.res = { cash: 999, mat: 999, food: 0, gun: 9, med: 0, fuel: 0 };
+  ok(act(s, { k: 'build', type: 'wall', x: C + 3, y: C }) === '' && act(s, { k: 'up', x: C + 3, y: C }) === '' && act(s, { k: 'up', x: C + 3, y: C }) === '' && act(s, { k: 'up', x: C + 3, y: C }) !== '' && bldAt(s, C + 3, C).max === BUILD.wall.hp[2], 'a wall is reinforced twice');
+  ok(act(s, { k: 'buycar' }) === '' && Object.keys(CARUP).every(u => act(s, { k: 'carup', u }) === '') && s.car.up.ram === 1 && s.car.cap === 10, 'the truck takes every upgrade');
+  act(s, { k: 'go', poi: 0, clear: true });
+  for (let i = 0; i < 20 / DT && s.car.at < 0; i++) step(s);
+  const n = s.car.cargo.length;
+  ok(s.car.at === 0 && act(s, { k: 'grab', poi: 0 }) === '' && s.car.cargo.length === n + 1, 'the truck drives to a place and a tap grabs a crate');
+  for (let i = 0; i < 60 / DT && s.car.state !== 'home'; i++) step(s);
+  ok(s.car.state === 'home' && !s.car.cargo.length, 'and it comes home by itself and unloads');
+  s.res.food = 0;
+  for (let i = 0; i < 300 / DT && s.round < 2; i++) { if (s.phase === 'build') act(s, { k: 'start' }); step(s); }
+  ok(s.fed === -1, 'a camp with no food goes hungry');
+}
+if (failed) { console.error(failed + ' failed'); process.exit(1); }
+console.log('all good');

@@ -1,0 +1,474 @@
+// The game itself: the camp, the rounds, the zombies, the towers and the truck. No DOM and no network, so the
+// same code runs in the browser and in the headless tests. Everything the player does comes in through act(),
+// and every random number comes from the seed, so a run can be replayed (and later shared between phones).
+import { T, N, C, W, HQX, HQY, GX, GY, BUILD_R, FINAL, START, BUILD, SELL, ZOM, BOSSES, BOSS_GROW, POI, CRATE, CAR, CARUP, RES_NAME, MED_HEAL } from './data.js';
+
+export const DT = 1 / 30;
+export const EDGES = [['NORTH', 0, -1], ['EAST', 1, 0], ['SOUTH', 0, 1], ['WEST', -1, 0]];
+const HQ = { type: 'hq' }, PAD = { type: 'pad' };
+const hyp = Math.hypot, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const blocks = b => !!b && !!BUILD[b.type] && !!BUILD[b.type].block;
+
+export function rnd(s) {
+  s.r = s.r + 0x6D2B79F5 | 0;
+  let t = Math.imul(s.r ^ s.r >>> 15, 1 | s.r);
+  t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+  return ((t ^ t >>> 14) >>> 0) / 4294967296;
+}
+function weighted(s, w) {
+  let sum = 0;
+  for (const k in w) sum += w[k];
+  let x = rnd(s) * sum;
+  for (const k in w) { x -= w[k]; if (x < 0) return k; }
+  return Object.keys(w)[0];
+}
+
+export function create(seed) {
+  const s = {
+    seed, r: seed | 0, t: 0, id: 1, round: 0, phase: 'build', kind: '', timer: 45, roundT: 0, endless: false,
+    res: { ...START }, surv: 2, hq: { hp: 300, max: 300 }, hqcd: 0, fed: 0, feast: false, kills: 0,
+    grid: new Array(N * N).fill(null), blds: [], zs: [], q: [], car: null, pois: [], map: new Uint8Array(N * N),
+    wx: 'clear', night: 0, edges: [], next: null, ev: [], dirty: true, flow: new Float32Array(N * N), nxt: new Int16Array(N * N),
+  };
+  for (const [x, y] of [[C - 1, C - 1], [C, C - 1], [C - 1, C], [C, C]]) s.grid[x + y * N] = HQ;
+  s.grid[C - 1 + (C + 1) * N] = PAD; s.grid[C + (C + 1) * N] = PAD;
+  genMap(s);
+  for (let x = C - 3; x <= C + 2; x++) { put(s, 'wall', x, C - 5); put(s, 'wall', x, C + 5); }
+  put(s, 'gun', C + 2, C - 3);
+  restock(s, 0);
+  s.next = forecast(s, 1);
+  return s;
+}
+
+// Tiles: 0 grass, 1 dirt, 2 road, 3 trees. The places to loot sit in a ring around the camp, each at the end of a road.
+function genMap(s) {
+  const m = s.map, types = Object.keys(POI), list = [...types, types[Math.floor(rnd(s) * types.length)], types[Math.floor(rnd(s) * types.length)]];
+  for (let i = list.length - 1; i > 0; i--) { const j = Math.floor(rnd(s) * (i + 1));[list[i], list[j]] = [list[j], list[i]]; }
+  const off = rnd(s) * 6.283;
+  list.forEach((type, i) => {
+    const a = off + (i + (rnd(s) - .5) * .5) * 6.283 / list.length, d = 13 + rnd(s) * 7.5;
+    const tx = clamp(Math.round(C + Math.cos(a) * d), 3, N - 4), ty = clamp(Math.round(C + Math.sin(a) * d), 3, N - 4);
+    s.pois.push({ type, tx, ty, x: tx * T + 8, y: ty * T + 8, crates: [], surv: 0 });
+  });
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (hyp(x + .5 - C, y + .5 - C) < 5.6) m[x + y * N] = 1;
+  for (const p of s.pois) {
+    let x = C, y = C; const hFirst = rnd(s) < .5;
+    const run = horiz => { while (horiz ? x !== p.tx : y !== p.ty) { if (horiz) x += Math.sign(p.tx - x); else y += Math.sign(p.ty - y); m[x + y * N] = 2; } };
+    run(hFirst); run(!hFirst);
+  }
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    if (m[x + y * N] || hyp(x + .5 - C, y + .5 - C) < BUILD_R + 1.5 || rnd(s) > .1) continue;
+    if (!s.pois.some(p => Math.abs(p.tx - x) < 3 && Math.abs(p.ty - y) < 3)) m[x + y * N] = 3;
+  }
+}
+
+// Fill every place with crates, post lurkers around it, and put a survivor or two out there calling for help.
+function restock(s, tier) {
+  const mul = 1 + .08 * Math.max(0, s.round - 1);
+  s.pois.forEach((p, i) => {
+    const d = POI[p.type];
+    p.crates = []; p.surv = 0;
+    for (let k = 0; k < d.n + Math.min(3, tier); k++) p.crates.push(weighted(s, d.loot));
+    const have = s.zs.filter(z => z.lurk === i).length, want = Math.min(7, (2 + tier) * (d.guards || 1));
+    for (let k = have; k < want; k++) spawn(s, tier >= 2 && rnd(s) < .35 ? 'dog' : rnd(s) < .25 ? 'runner' : 'walker', p.x + (rnd(s) - .5) * 56, p.y + 16 + rnd(s) * 20, mul, i);
+  });
+  for (let k = 0; k < (tier ? 2 : 1); k++) s.pois[Math.floor(rnd(s) * s.pois.length)].surv++;
+}
+
+function put(s, type, tx, ty) {
+  const d = BUILD[type], b = { type, lv: 0, hp: d.hp[0], max: d.hp[0], tx, ty, x: tx * T + 8, y: ty * T + 8, cd: 0, a: -1.57, fire: 0 };
+  s.grid[tx + ty * N] = b; s.blds.push(b); s.dirty = true;
+  return b;
+}
+function unput(s, b) {
+  s.grid[b.tx + b.ty * N] = null; s.blds.splice(s.blds.indexOf(b), 1); s.dirty = true;
+}
+
+function spawn(s, type, x, y, mul, lurk = -1) {
+  const d = ZOM[type];
+  const z = { id: s.id++, type, x, y, hp: d.hp * mul, max: d.hp * mul, spd: d.spd * (.9 + rnd(s) * .2) * (1 + .008 * s.round), cd: 0, hitcd: 0, ox: (rnd(s) - .5) * 8, oy: (rnd(s) - .5) * 8, lit: 0, lurk, hx: x, hy: y, wx: x, wy: y, wt: 0, chase: false, dir: 1 };
+  s.zs.push(z);
+  return z;
+}
+
+// ---- what the round to come looks like: its kind, the hour, the weather and where they come from ----
+export function forecast(s, round) {
+  const m = round % 5, kind = m === 0 ? 'boss' : m === 1 && round > 1 ? 'scav' : 'wave';
+  let night = kind === 'scav' ? 0 : m === 0 || m === 4 ? .8 : m === 3 ? .45 : round > 10 && m === 2 ? .45 : 0;
+  if (round > 10 && night >= .8) night = .88;
+  let wx = 'clear';
+  if (round > 1 && rnd(s) < Math.min(.7, .1 + round * .04)) wx = (round >= 7 ? ['rain', 'fog', 'storm', 'fog'] : ['rain', 'fog'])[Math.floor(rnd(s) * (round >= 7 ? 4 : 2))];
+  const n = kind === 'boss' ? (round >= 10 ? 2 : 1) : round < 4 ? 1 : round < 9 ? 2 : 3, all = [0, 1, 2, 3], edges = [];
+  for (let i = 0; i < n; i++) edges.push(all.splice(Math.floor(rnd(s) * all.length), 1)[0]);
+  return { round, kind, night, wx, edges };
+}
+export const todName = n => n >= .7 ? 'NIGHT' : n >= .3 ? 'DUSK' : 'DAY';
+export const bossOf = round => BOSSES[(round / 5 - 1) % BOSSES.length];
+
+function startRound(s) {
+  const f = s.next, round = ++s.round, mul = 1 + .08 * (round - 1), q = s.q;
+  s.kind = f.kind; s.night = f.night; s.wx = f.wx; s.edges = f.edges; s.phase = 'wave'; s.roundT = s.t;
+  let n = 6 + round * 3 + Math.floor(round * round * .12), dur = 16 + round * 1.4;
+  if (f.kind === 'scav') { n = Math.ceil(n * .3); dur = 60; s.timer = 75; }
+  if (f.kind === 'boss') n = Math.ceil(n * .6);
+  const w = { walker: 10 };
+  if (round >= 2) w.runner = 2 + round * .4;
+  if (round >= 4) w.dog = 1 + round * .35;
+  if (round >= 6) w.brute = .5 + round * .15;
+  for (let i = 0; i < n; i++) q.push({ t: s.t + 2 + i / n * dur + rnd(s) * 1.5, type: weighted(s, w), e: f.edges[Math.floor(rnd(s) * f.edges.length)], lat: (rnd(s) - .5) * 14, mul });
+  if (f.kind === 'boss') {
+    const tier = round / 5, type = bossOf(round), bm = Math.pow(BOSS_GROW, tier - 1), e = f.edges[0], lat = (rnd(s) - .5) * 6, t = s.t + 7;
+    q.push({ t, type, e, lat, mul: bm });
+    const pack = type === 'alpha' ? ['dog', 6 + 2 * tier] : type === 'colossus' ? ['brute', 2 + tier] : ['walker', 4 + 2 * tier];
+    for (let i = 0; i < pack[1]; i++) q.push({ t: t + .4 + i * .35, type: pack[0], e, lat: lat + (rnd(s) - .5) * 5, mul });
+    if (type === 'colossus') for (let i = 0; i < 6; i++) q.push({ t: t + 3 + i * .3, type: 'dog', e, lat: lat + (rnd(s) - .5) * 5, mul });
+  }
+  q.sort((a, b) => a.t - b.t);
+  s.ev.push({ k: 'round', round, kind: f.kind, boss: f.kind === 'boss' ? ZOM[bossOf(round)].boss : '' });
+}
+
+export const upkeep = s => s.surv;
+export const feastCost = s => 8 + 2 * s.surv;
+export const rifles = s => Math.max(1, Math.min(s.surv, s.res.gun));
+export const fireMul = s => (s.fed > 0 ? 1.15 : s.fed < 0 ? .75 : 1) * (s.feast ? 1.3 : 1);
+export const repairMul = s => (s.fed > 0 ? 1.5 : s.fed < 0 ? .3 : 1) * (s.feast ? 2 : 1);
+export const visMul = s => Math.max(.5, (1 - .4 * s.night) * (s.wx === 'fog' ? .72 : s.wx === 'storm' ? .85 : s.wx === 'rain' ? .92 : 1));
+
+function endRound(s) {
+  const boss = s.kind === 'boss', cash = 12 + s.round * 3 + (boss ? 60 : 0), need = upkeep(s);
+  s.res.cash += cash; s.res.mat += 6; s.feast = false;
+  let left = false;
+  if (s.res.food >= need) { s.res.food -= need; s.fed = s.res.food >= need * 2 ? 1 : 0; }
+  else { s.res.food = 0; s.fed = -1; if (s.surv > 1 && rnd(s) < .5) { s.surv--; left = true; } }
+  if (boss) restock(s, s.round / 5);
+  s.ev.push({ k: 'clear', round: s.round, cash, boss, fed: s.fed, left });
+  s.next = forecast(s, s.round + 1);
+  if (s.round === FINAL && !s.endless) { s.phase = 'won'; s.ev.push({ k: 'won' }); return; }
+  s.phase = 'build'; s.timer = s.next.kind === 'scav' ? 15 : 25;
+}
+
+// ---- paths: how far every tile is from the bunker. Walls can be chewed through, at a price, so zombies head
+// for a gap if there is one and for the weakest stretch if there is not. ----
+function flow(s) {
+  s.dirty = false;
+  const dist = s.flow, nxt = s.nxt, g = s.grid, hd = [], hi = [];
+  dist.fill(1e9); nxt.fill(-1);
+  const push = (d, i) => { let k = hd.length; hd.push(d); hi.push(i); while (k > 0) { const p = (k - 1) >> 1; if (hd[p] <= d) break; hd[k] = hd[p]; hi[k] = hi[p]; k = p; } hd[k] = d; hi[k] = i; };
+  const pop = () => {
+    const i0 = hi[0], d = hd.pop(), i = hi.pop(), n = hd.length;
+    if (n) { let k = 0; for (; ;) { let c = 2 * k + 1; if (c >= n) break; if (c + 1 < n && hd[c + 1] < hd[c]) c++; if (hd[c] >= d) break; hd[k] = hd[c]; hi[k] = hi[c]; k = c; } hd[k] = d; hi[k] = i; }
+    return i0;
+  };
+  for (let i = 0; i < N * N; i++) if (g[i] === HQ) { dist[i] = 0; push(0, i); }
+  while (hd.length) {
+    const d = hd[0], i = pop();
+    if (d > dist[i]) continue;
+    const x = i % N, y = i / N | 0;
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (!dx && !dy) continue;
+      const nx = x + dx, ny = y + dy;
+      if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
+      if (dx && dy && (blocks(g[nx + y * N]) || blocks(g[x + ny * N]))) continue;
+      const j = nx + ny * N, b = g[j], c = (dx && dy ? 1.41 : 1) + (blocks(b) ? 4 + b.hp / 8 : b && b.type === 'wire' ? 1.5 : 0);
+      if (d + c < dist[j]) { dist[j] = d + c; nxt[j] = i; push(d + c, j); }
+    }
+  }
+}
+
+function hurt(s, z, dmg) {
+  if (z.hp <= 0) return;
+  z.hp -= dmg;
+  if (z.hp <= 0) { const d = ZOM[z.type]; s.res.cash += d.cash; s.kills++; s.ev.push({ k: 'die', x: z.x, y: z.y, type: z.type, boss: !!d.boss }); }
+}
+function boom(s, x, y, rad, dmg) {
+  for (const z of s.zs) if (hyp(z.x - x, z.y - y) < rad + ZOM[z.type].r) hurt(s, z, dmg);
+  s.ev.push({ k: 'boom', x, y });
+}
+function hitBld(s, b, dmg) {
+  b.hp -= dmg;
+  s.ev.push({ k: 'bhit', x: b.x, y: b.y });
+  if (b.hp <= 0) { unput(s, b); s.ev.push({ k: 'broke', x: b.x, y: b.y, type: b.type }); }
+}
+
+function zombies(s) {
+  const car = s.car && s.car.state === 'out' ? s.car : null, g = s.grid;
+  for (const z of s.zs) {
+    if (z.hp <= 0) continue;
+    const d = ZOM[z.type];
+    z.lit = Math.max(0, z.lit - DT); z.cd -= DT; z.hitcd -= DT;
+    let spd = z.spd, tx = HQX, ty = HQY, atk = null;
+    const dc = car ? hyp(z.x - car.x, z.y - car.y) : 1e9;
+    z.chase = dc < (z.chase ? 110 : 55);
+    if (z.chase) { tx = car.x; ty = car.y; if (dc < d.r + 10) atk = car; }
+    else if (z.lurk >= 0) {
+      if (z.wt <= s.t) { z.wx = z.hx + (rnd(s) - .5) * 44; z.wy = z.hy + (rnd(s) - .5) * 30; z.wt = s.t + 2 + rnd(s) * 4; }
+      tx = z.wx; ty = z.wy; spd *= .35;
+    } else {
+      const i = clamp(z.x / T | 0, 0, N - 1) + clamp(z.y / T | 0, 0, N - 1) * N, b = g[i];
+      if (b && b.type === 'wire') {
+        spd *= d.wire; hurt(s, z, (d.cut || 1) * (2 + b.lv * 2) * DT);
+        b.hp -= 2.2 * DT; if (b.hp <= 0) { unput(s, b); s.ev.push({ k: 'broke', x: b.x, y: b.y, type: 'wire' }); }
+        if (z.hp <= 0) continue;
+      } else if (b && b.type === 'mine') { unput(s, b); boom(s, b.x, b.y, BUILD.mine.rad, BUILD.mine.dmg); if (z.hp <= 0) continue; }
+      if (Math.abs(z.x - HQX) < 18 + d.r && Math.abs(z.y - HQY) < 18 + d.r) atk = HQ;
+      else {
+        const n = s.nxt[i];
+        if (n >= 0) {
+          const nb = g[n], nx = (n % N) * T + 8, ny = (n / N | 0) * T + 8;
+          if (blocks(nb)) { tx = nx; ty = ny; if (hyp(z.x - nx, z.y - ny) < 13 + d.r) atk = nb; }
+          else if (nb === HQ) { tx = HQX; ty = HQY; }
+          else { tx = nx + z.ox; ty = ny + z.oy; }
+        }
+      }
+    }
+    if (atk) {
+      if (z.cd <= 0) {
+        z.cd = 1 / d.rate;
+        if (atk === HQ) { s.hq.hp -= d.dmg; s.ev.push({ k: 'hqhit' }); }
+        else if (atk === car) { car.hp -= d.dmg * .6 * (1 - .25 * car.up.armor); s.ev.push({ k: 'carhit', x: car.x, y: car.y }); }
+        else hitBld(s, atk, d.dmg * (d.smash || 1));
+      }
+    } else {
+      const dx = tx - z.x, dy = ty - z.y, l = hyp(dx, dy);
+      if (l > 1) { const mv = Math.min(l, spd * DT); z.x += dx / l * mv; z.y += dy / l * mv; if (Math.abs(dx) > 1) z.dir = dx > 0 ? 1 : -1; }
+    }
+  }
+  if (s.hq.hp <= 0) { s.hq.hp = 0; s.phase = 'over'; s.ev.push({ k: 'over' }); }
+}
+
+// The zombie a tower would shoot: within range (shorter in the dark unless something lights it up), closest to
+// getting in, or for snipers the toughest.
+function target(s, x, y, range, vis, tough) {
+  let best = null, score = 1e9;
+  for (const z of s.zs) {
+    if (z.hp <= 0) continue;
+    const r = (z.lit > 0 ? range : range * vis) + ZOM[z.type].r, dx = z.x - x, dy = z.y - y;
+    if (dx * dx + dy * dy > r * r) continue;
+    const sc = tough ? -z.hp : hyp(z.x - HQX, z.y - HQY);
+    if (sc < score) { score = sc; best = z; }
+  }
+  return best;
+}
+
+function towers(s) {
+  const fr = fireMul(s), vis = visMul(s), wet = s.wx === 'rain' || s.wx === 'storm';
+  for (const b of s.blds) {
+    const d = BUILD[b.type];
+    b.cd -= DT; b.fire = Math.max(0, b.fire - DT);
+    if (b.type === 'gun' || b.type === 'sniper') {
+      if (b.cd > 0) continue;
+      const z = target(s, b.x, b.y, d.range[b.lv], vis, b.type === 'sniper');
+      if (!z) { b.cd = .12; continue; }
+      b.cd = 1 / (d.rate[b.lv] * fr); b.a = Math.atan2(z.y - b.y, z.x - b.x); b.fire = .08;
+      s.ev.push({ k: 'shot', w: b.type, x: b.x, y: b.y - 4, tx: z.x, ty: z.y - 4 });
+      hurt(s, z, d.dmg[b.lv] * (z.lit > 0 ? 1.25 : 1));
+    } else if (b.type === 'flame') {
+      if (b.cd > 0) continue;
+      b.cd = .2;
+      const z = target(s, b.x, b.y, d.range[b.lv], Math.max(vis, .85), false);
+      if (!z) continue;
+      b.a = Math.atan2(z.y - b.y, z.x - b.x); b.fire = .25;
+      const dmg = d.dmg[b.lv] * .2 * fr * (wet ? .7 : 1);
+      for (const o of s.zs) if (hyp(o.x - z.x, o.y - z.y) < 15) hurt(s, o, dmg * (o.lit > 0 ? 1.25 : 1));
+      s.ev.push({ k: 'flame', x: b.x, y: b.y - 4, tx: z.x, ty: z.y - 3 });
+    } else if (b.type === 'light') {
+      const R = d.range[b.lv], arc = d.arc[b.lv];
+      let near = null, nd = R;
+      for (const z of s.zs) { if (z.lurk >= 0) continue; const l = hyp(z.x - b.x, z.y - b.y); if (l < nd) { nd = l; near = z; } }
+      if (near) { let da = Math.atan2(near.y - b.y, near.x - b.x) - b.a; da = Math.atan2(Math.sin(da), Math.cos(da)); b.a += clamp(da, -2.4 * DT, 2.4 * DT); }
+      else b.a += .5 * DT;
+      for (const z of s.zs) {
+        const dx = z.x - b.x, dy = z.y - b.y;
+        if (dx * dx + dy * dy > R * R) continue;
+        let da = Math.atan2(dy, dx) - b.a; da = Math.abs(Math.atan2(Math.sin(da), Math.cos(da)));
+        if (da < arc || dx * dx + dy * dy < 144) z.lit = .6;
+      }
+    }
+  }
+  // the survivors in the bunker shoot too, one rifle each
+  s.hqcd -= DT;
+  if (s.hqcd <= 0) {
+    const z = target(s, HQX, HQY, 84, vis, false);
+    if (!z) s.hqcd = .15;
+    else { s.hqcd = 1 / (.9 * rifles(s) * fr); s.ev.push({ k: 'shot', w: 'hq', x: HQX, y: HQY - 8, tx: z.x, ty: z.y - 4 }); hurt(s, z, 8 * (z.lit > 0 ? 1.25 : 1)); }
+  }
+  // and they patch up whatever is most damaged
+  let worst = null, wr = 1;
+  for (const b of s.blds) if (b.type !== 'wire' && b.hp < b.max && b.hp / b.max < wr) { wr = b.hp / b.max; worst = b; }
+  if (worst) worst.hp = Math.min(worst.max, worst.hp + s.surv * 2 * repairMul(s) * DT);
+  if (s.fed > 0 && s.hq.hp < s.hq.max) s.hq.hp = Math.min(s.hq.max, s.hq.hp + .5 * DT);
+}
+
+// ---- the truck ----
+const dark = s => s.night > .4 && !s.car.up.lights;
+function grab(s) {
+  const c = s.car, p = s.pois[c.at];
+  if (c.cargo.length >= c.cap) return false;
+  let kind;
+  if (p.surv > 0) { p.surv--; kind = 'surv'; } else if (p.crates.length) kind = p.crates.pop(); else return false;
+  c.cargo.push(kind);
+  s.ev.push({ k: 'loot', x: p.x, y: p.y - 12, kind });
+  return true;
+}
+function truck(s) {
+  const c = s.car;
+  if (!c) return;
+  c.slow = Math.max(0, c.slow - DT); c.gcd -= DT;
+  if (c.state === 'wreck') { c.wt -= DT; if (c.wt <= 0) { c.state = 'home'; c.x = GX; c.y = GY; c.a = 0; c.hp = c.max * .3; } return; }
+  if (c.state === 'home') {
+    c.hp = Math.min(c.max, c.hp + 4 * DT);
+    const f = Math.min(c.tank - c.fuel, s.res.fuel, 40 * DT);
+    if (f > 0) { c.fuel += f; s.res.fuel -= f; }
+    if (!c.wp.length) return;
+    if (c.wp[0].home) { c.wp.shift(); return; }
+    c.state = 'out';
+  }
+  if (c.at >= 0) {                       // parked at a place, loading crates
+    const p = s.pois[c.at];
+    c.lt -= DT;
+    if (c.lt <= 0) { grab(s); c.lt = dark(s) ? 1.9 : 1.1; }
+    if (c.cargo.length >= c.cap || (!p.surv && !p.crates.length)) { c.at = -1; if (!c.wp.length) c.wp.push({ x: GX, y: GY, poi: -1, home: true }); }
+    else return;
+  }
+  if (!c.wp.length) c.wp.push({ x: GX, y: GY, poi: -1, home: true });
+  const w = c.wp[0], dx = w.x - c.x, dy = w.y - c.y, l = hyp(dx, dy);
+  const tile = s.map[clamp(c.x / T | 0, 0, N - 1) + clamp(c.y / T | 0, 0, N - 1) * N];
+  const sp = CAR.spd * (tile === 2 ? 1.25 : tile === 3 ? .6 : 1) * (dark(s) ? .7 : 1) * (s.wx === 'rain' || s.wx === 'storm' ? .88 : 1) * (c.fuel <= 0 ? .3 : 1) * (c.slow > 0 ? .45 : 1);
+  if (l > 2) {
+    const mv = Math.min(l, sp * DT);
+    c.x += dx / l * mv; c.y += dy / l * mv; c.a = Math.atan2(dy, dx); c.fuel = Math.max(0, c.fuel - mv * CAR.burn);
+    for (const z of s.zs) {
+      const d = ZOM[z.type];
+      if (z.hp <= 0 || z.hitcd > 0 || hyp(z.x - c.x, z.y - c.y) > d.r + 8) continue;
+      z.hitcd = .5;
+      if (c.up.ram) { hurt(s, z, 55); z.x += dx / l * 6; z.y += dy / l * 6; if (d.boss) { c.hp -= 4; c.slow = .3; } }
+      else { hurt(s, z, 10); c.hp -= 3 * (1 - .25 * c.up.armor); c.slow = .35; }
+      s.ev.push({ k: 'ram', x: z.x, y: z.y });
+    }
+  } else {
+    c.wp.shift();
+    if (w.home) {
+      const got = {};
+      for (const k of c.cargo) { if (k === 'surv') { s.surv++; got.surv = (got.surv || 0) + 1; } else { s.res[k] += CRATE[k]; got[k] = (got[k] || 0) + CRATE[k]; } }
+      if (c.cargo.length) s.ev.push({ k: 'unload', got });
+      c.cargo = []; c.state = 'home'; c.a = 0; c.x = GX; c.y = GY;
+    } else if (w.poi >= 0) { c.at = w.poi; c.lt = .5; }
+  }
+  // whoever rides along shoots at what gets close
+  c.cd -= DT;
+  if (c.cd <= 0) {
+    let near = null, nd = 46;
+    for (const z of s.zs) { const l = hyp(z.x - c.x, z.y - c.y); if (z.hp > 0 && l < nd) { nd = l; near = z; } }
+    if (near) { c.cd = .5; s.ev.push({ k: 'shot', w: 'hq', x: c.x, y: c.y - 3, tx: near.x, ty: near.y - 4 }); hurt(s, near, 9); } else c.cd = .15;
+  }
+  if (c.up.lights) for (const z of s.zs) if (hyp(z.x - c.x, z.y - c.y) < 70) z.lit = Math.max(z.lit, .3);
+  if (c.hp <= 0) { c.state = 'wreck'; c.wt = 6; c.cargo = []; c.wp = []; c.at = -1; s.ev.push({ k: 'wreck', x: c.x, y: c.y }); }
+}
+
+export function step(s) {
+  if (s.phase === 'over' || s.phase === 'won') return;
+  s.t += DT;
+  if (s.dirty) flow(s);
+  if (s.phase === 'build') { s.timer -= DT; if (s.timer <= 0) startRound(s); }
+  while (s.q.length && s.q[0].t <= s.t) {
+    const o = s.q.shift(), [, ex, ey] = EDGES[o.e];
+    spawn(s, o.type, clamp(HQX + (ex * 17 - ey * o.lat) * T, 8, W - 8), clamp(HQY + (ey * 17 + ex * o.lat) * T, 8, W - 8), o.mul);
+    if (ZOM[o.type].boss) s.ev.push({ k: 'boss', name: ZOM[o.type].boss });
+  }
+  zombies(s);
+  if (s.phase === 'over') return;
+  towers(s);
+  truck(s);
+  if (s.zs.some(z => z.hp <= 0)) s.zs = s.zs.filter(z => z.hp > 0);
+  if (s.phase === 'wave') {
+    if (s.kind === 'scav') { s.timer -= DT; if (s.timer <= 0) endRound(s); }
+    else if (!s.q.length && !s.zs.some(z => z.lurk < 0)) endRound(s);
+  }
+}
+
+// ---- what the player can do ----
+export function missing(s, cost) {
+  for (const k in cost) if (s.res[k] < cost[k]) return `NEED ${Math.ceil(cost[k] - s.res[k])} MORE ${RES_NAME[k].toUpperCase()}`;
+  return '';
+}
+function pay(s, cost) { const m = missing(s, cost); if (!m) for (const k in cost) s.res[k] -= cost[k]; return m; }
+export function tileFree(s, tx, ty) {
+  if (!(tx >= 0 && ty >= 0 && tx < N && ty < N)) return 'OFF THE MAP';
+  if (hyp(tx + .5 - C, ty + .5 - C) > BUILD_R) return 'TOO FAR FROM CAMP';
+  if (s.grid[tx + ty * N]) return 'SOMETHING IS ALREADY THERE';
+  return '';
+}
+export const bldAt = (s, tx, ty) => { const b = tx >= 0 && ty >= 0 && tx < N && ty < N ? s.grid[tx + ty * N] : null; return b && BUILD[b.type] ? b : null; };
+export const repairCost = b => ({ mat: Math.max(1, Math.ceil((1 - b.hp / b.max) * ((BUILD[b.type].cost.mat || 6) + b.lv * 8) * .6)) });
+export function sellValue(b) { const c = BUILD[b.type].cost, o = {}; for (const k in c) o[k] = Math.floor(c[k] * SELL); return o; }
+export const left = s => s.q.length + s.zs.reduce((n, z) => n + (z.lurk < 0 ? 1 : 0), 0);
+
+// Returns '' when it is done, or a few words on why not.
+export function act(s, c) {
+  if (!c || typeof c !== 'object') return 'WHAT?';
+  if (s.phase === 'over') return 'THE CAMP HAS FALLEN';
+  if (s.phase === 'won') { if (c.k !== 'endless') return 'YOU MADE IT'; s.endless = true; s.phase = 'build'; s.timer = 25; return ''; }
+  const car = s.car;
+  switch (c.k) {
+    case 'start': if (s.phase !== 'build') return 'THE ROUND IS ON'; s.timer = 0; return '';
+    case 'build': {
+      const d = BUILD[c.type]; if (!d) return 'WHAT?';
+      const e = tileFree(s, c.x | 0, c.y | 0) || pay(s, d.cost); if (e) return e;
+      const b = put(s, c.type, c.x | 0, c.y | 0); s.ev.push({ k: 'built', x: b.x, y: b.y }); return '';
+    }
+    case 'up': case 'repair': case 'sell': {
+      const b = bldAt(s, c.x | 0, c.y | 0); if (!b) return 'NOTHING THERE';
+      const d = BUILD[b.type];
+      if (c.k === 'up') {
+        if (b.lv >= d.up.length) return 'FULLY UPGRADED';
+        const e = pay(s, d.up[b.lv]); if (e) return e;
+        b.lv++; b.max = d.hp[b.lv]; b.hp = b.max; s.dirty = true; s.ev.push({ k: 'up', x: b.x, y: b.y });
+      } else if (c.k === 'repair') {
+        if (b.hp >= b.max) return 'NOT DAMAGED';
+        const e = pay(s, repairCost(b)); if (e) return e;
+        b.hp = b.max; s.ev.push({ k: 'built', x: b.x, y: b.y });
+      } else { const v = sellValue(b); for (const k in v) s.res[k] += v[k]; unput(s, b); s.ev.push({ k: 'sold', x: b.x, y: b.y }); }
+      return '';
+    }
+    case 'med':
+      if (s.res.med < 1) return 'NO MEDKITS'; if (s.hq.hp >= s.hq.max) return 'THE CAMP IS HEALTHY';
+      s.res.med--; s.hq.hp = Math.min(s.hq.max, s.hq.hp + MED_HEAL); s.ev.push({ k: 'heal' }); return '';
+    case 'feast': {
+      if (s.feast) return 'ALREADY FEASTING';
+      const e = pay(s, { food: feastCost(s) }); if (e) return e;
+      s.feast = true; s.ev.push({ k: 'feast' }); return '';
+    }
+    case 'buycar': {
+      if (car) return 'YOU HAVE A TRUCK';
+      const e = pay(s, CAR.cost); if (e) return e;
+      s.car = { x: GX, y: GY, a: 0, hp: CAR.hp, max: CAR.hp, fuel: CAR.tank, tank: CAR.tank, cap: CAR.cap, cargo: [], wp: [], at: -1, lt: 0, gcd: 0, cd: 0, slow: 0, wt: 0, state: 'home', up: { ram: 0, armor: 0, lights: 0, cargo: 0, tank: 0 } };
+      s.ev.push({ k: 'up', x: GX, y: GY }); return '';
+    }
+    case 'fuel': { if (!car) return 'NO TRUCK'; const e = pay(s, CAR.fuelCost); if (e) return e; s.res.fuel += CAR.fuelBuy; return ''; }
+    case 'carup': {
+      const d = CARUP[c.u]; if (!car || !d) return 'NO TRUCK';
+      if (car.state !== 'home') return 'BRING THE TRUCK HOME FIRST';
+      if (car.up[c.u] >= d.cost.length) return 'FULLY UPGRADED';
+      const e = pay(s, d.cost[car.up[c.u]]); if (e) return e;
+      car.up[c.u]++;
+      if (c.u === 'armor') { car.max += 50; car.hp += 50; } else if (c.u === 'cargo') car.cap += 4; else if (c.u === 'tank') car.tank += 60;
+      s.ev.push({ k: 'up', x: GX, y: GY }); return '';
+    }
+    case 'go': case 'home': {
+      if (!car) return 'BUY A TRUCK FIRST'; if (car.state === 'wreck') return 'THE TRUCK IS BEING TOWED HOME';
+      const home = c.k === 'home', poi = home ? -1 : Number.isInteger(c.poi) && s.pois[c.poi] ? c.poi : -1;
+      if (!home && !(isFinite(c.x) && isFinite(c.y)) && poi < 0) return 'WHERE?';
+      if (home || c.clear) { car.wp = []; car.at = -1; }
+      if (car.wp.length >= 8) return 'TOO MANY WAYPOINTS';
+      if (!home && car.fuel <= 0 && !s.res.fuel) return 'OUT OF FUEL';
+      car.wp.push(home ? { x: GX, y: GY, poi: -1, home: true } : poi >= 0 ? { x: s.pois[poi].x, y: s.pois[poi].y + 16, poi, home: false } : { x: clamp(c.x, 6, W - 6), y: clamp(c.y, 6, W - 6), poi: -1, home: false });
+      return '';
+    }
+    case 'grab':
+      if (!car || car.at < 0 || car.at !== c.poi) return 'THE TRUCK IS NOT THERE';
+      if (car.gcd > 0) return '';
+      car.gcd = .12;
+      return grab(s) ? '' : car.cargo.length >= car.cap ? 'THE TRUCK IS FULL' : 'NOTHING LEFT';
+  }
+  return 'WHAT?';
+}

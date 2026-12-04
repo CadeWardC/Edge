@@ -1,0 +1,303 @@
+// The page: menus, the HUD, touch controls and the game loop. The game itself is in sim.js; this file only
+// turns taps into commands (act) and what happened (s.ev) into pictures, sounds and words.
+import { T, HQX, HQY, GX, GY, FINAL, RES, BUILD, POI, CAR, CARUP, MED_HEAL, ZOM } from './data.js';
+import { create, step, act, missing, tileFree, bldAt, repairCost, sellValue, left, upkeep, feastCost, rifles, fireMul, todName, bossOf, EDGES, DT } from './sim.js';
+import { S as SPR, bldIcon, initSprites } from './sprites.js';
+import * as R from './render.js';
+import { sfx, unlock, setSound } from './audio.js';
+
+const $ = id => document.getElementById(id), cv = $('c'), ctx = cv.getContext('2d');
+const store = { get: k => { try { return localStorage.getItem('holdout-' + k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem('holdout-' + k, v); } catch { } } };
+let s = null, paused = true, speed = 1, acc = 0, last = 0, time = 0, flash = 0, nextFlash = 5;
+let panel = '', build = '', sel = null, drive = false, follow = false, garage = false, hover = null, demo = null;
+let sound = store.get('sound') !== '0';
+setSound(sound);
+
+// ---- little helpers for the DOM ----
+initSprites();
+{ // resource icons as CSS classes, so words and buttons can show them
+  const css = Object.keys(SPR.icon).map(k => `.ic.${k}{background-image:url(${SPR.icon[k].toDataURL()})}`).join('');
+  document.head.appendChild(Object.assign(document.createElement('style'), { textContent: css }));
+}
+const ic = k => `<i class="ic ${k}"></i>`;
+const costH = cost => Object.entries(cost).map(([k, v]) => ic(k) + v).join(' ');
+// Write to the page only when the words have changed.
+let cache = new WeakMap();
+function set(el, html, prop = 'innerHTML') { if (cache.get(el) !== html) { cache.set(el, html); el[prop] = html; } }
+let toastT = 0, bannerT = 0;
+function toast(msg, bad) { const t = $('toast'); t.textContent = msg; t.className = bad ? 'bad' : ''; t.hidden = false; toastT = 2.2; }
+function banner(title, sub, bad, secs = 2.6) { const b = $('banner'); b.firstElementChild.textContent = title; b.lastElementChild.textContent = sub || ''; b.className = bad ? 'bad' : ''; b.hidden = true; void b.offsetWidth; b.hidden = false; bannerT = secs; }
+function cmd(c, quiet) { const e = act(s, c); if (e && !quiet) { toast(e, true); sfx('err'); } return !e; }
+
+// ---- panels above the bottom bar. Each is built once when opened; `ups` keeps its numbers fresh. ----
+let ups = [];
+const P = $('panel');
+function el(tag, cls, html, parent = P) { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; parent.appendChild(e); return e; }
+function btn(parent, html, fn, fresh) { const b = el('button', '', html, parent); b.onclick = () => { unlock(); sfx('tap'); fn(b); refresh(); }; if (fresh) ups.push(() => fresh(b)); return b; }
+function head(title) { const h = el('h3', '', `<span>${title}</span>`); btn(h, 'X', () => open('')); return h.firstChild; }
+function refresh() { for (const f of ups) f(); }
+function open(name, keep) {
+  panel = name; ups = []; P.innerHTML = ''; P.hidden = !name;
+  if (name !== 'build') build = '';
+  if (name !== 'sel') sel = null;
+  if (name !== 'car') { drive = false; garage = false; } else if (s.car) { drive = true; if (!keep) follow = true; }
+  hover = null;
+  $('bBuild').classList.toggle('on', name === 'build'); $('bCar').classList.toggle('on', name === 'car'); $('bCamp').classList.toggle('on', name === 'camp');
+  if (name === 'build') {
+    const t = head('BUILD: TAP THE GROUND INSIDE THE RING'), g = el('div', 'grid');
+    for (const type in BUILD) {
+      const d = BUILD[type], b = btn(g, '', () => { build = build === type ? '' : type; }, b => { b.classList.toggle('on', build === type); b.classList.toggle('no', build !== type && !!missing(s, d.cost)); });
+      const c = bldIcon(type); b.appendChild(c); el('span', '', d.name, b); el('small', '', costH(d.cost), b);
+    }
+    const p = el('p');
+    ups.push(() => { set(t, build ? `${BUILD[build].name}: TAP THE GROUND` : 'BUILD: PICK ONE', 'textContent'); p.innerHTML = build ? `<b>${BUILD[build].name}.</b> ${BUILD[build].desc}` : 'Pick a thing, then tap inside the ring around the bunker. Tap what you have built to upgrade or sell it.'; });
+  } else if (name === 'sel') {
+    const b = sel, d = BUILD[b.type], t = head(''), g = el('div', 'grid three');
+    btn(g, '', () => cmd({ k: 'up', x: b.tx, y: b.ty }), x => { const max = b.lv >= d.up.length; x.innerHTML = max ? 'FULLY<br>UPGRADED' : `${b.type === 'wall' ? 'REINFORCE' : 'UPGRADE'}<small>${costH(d.up[b.lv])}</small>`; x.classList.toggle('no', max || !!missing(s, d.up[b.lv])); });
+    btn(g, '', () => cmd({ k: 'repair', x: b.tx, y: b.ty }), x => { const ok = b.hp < b.max; x.innerHTML = ok ? `REPAIR<small>${costH(repairCost(b))}</small>` : 'NOT<br>DAMAGED'; x.classList.toggle('no', !ok || !!missing(s, repairCost(b))); });
+    btn(g, `SELL<small>+${costH(sellValue(b))}</small>`, () => { cmd({ k: 'sell', x: b.tx, y: b.ty }); open(''); });
+    const p = el('p'); p.textContent = d.desc;
+    ups.push(() => { if (bldAt(s, b.tx, b.ty) !== b) return open(''); set(t, `${(d.names ? d.names[b.lv] : d.name)}${d.names || !d.up.length ? '' : ' LV' + (b.lv + 1)} · ${Math.ceil(b.hp)}/${b.max}`, 'textContent'); });
+  } else if (name === 'car') {
+    if (!s.car) {
+      head('NO TRUCK YET');
+      el('p', '', 'A pickup to send out to the marked places for food, guns, cash, materials, medkits and fuel, and to bring survivors home.');
+      const g = el('div', 'grid two');
+      btn(g, `BUY THE TRUCK<small>${costH(CAR.cost)}</small>`, () => { if (cmd({ k: 'buycar' })) { open('car'); toast('TAP A MARKED PLACE TO SEND THE TRUCK'); } }, x => x.classList.toggle('no', !!missing(s, CAR.cost)));
+    } else {
+      const c = s.car, t = head(''), g = el('div', 'grid three');
+      btn(g, 'RETURN<br>HOME', () => cmd({ k: 'home' }), x => x.classList.toggle('no', c.state !== 'out'));
+      btn(g, `BUY FUEL +${CAR.fuelBuy}<small>${costH(CAR.fuelCost)}</small>`, () => { if (cmd({ k: 'fuel' })) sfx('coin'); }, x => x.classList.toggle('no', !!missing(s, CAR.fuelCost)));
+      btn(g, '', () => { garage = !garage; open('car', true); }, x => { x.textContent = garage ? 'CLOSE GARAGE' : 'GARAGE'; x.classList.toggle('on', garage); });
+      if (garage) {
+        const u = el('div', 'grid two'); u.style.marginTop = '3px';
+        for (const k in CARUP) { const d = CARUP[k]; btn(u, '', () => { if (cmd({ k: 'carup', u: k })) sfx('up'); }, x => { const lv = c.up[k], max = lv >= d.cost.length; x.innerHTML = `${d.name}${d.cost.length > 1 ? ' ' + lv + '/' + d.cost.length : ''}<em>${d.desc}</em><small>${max ? 'FITTED' : costH(d.cost[lv])}</small>`; x.classList.toggle('no', max || c.state !== 'home' || !!missing(s, d.cost[lv])); }); }
+      }
+      const p = el('p');
+      ups.push(() => {
+        set(t, `TRUCK · HULL ${Math.ceil(c.hp)}/${c.max} · FUEL ${Math.round(c.fuel)}/${c.tank} · CARGO ${c.cargo.length}/${c.cap}`, 'textContent');
+        const m = c.state === 'wreck' ? '<b>Wrecked.</b> It is being towed home; the cargo is lost.' : c.at >= 0 ? `<b>Loading at the ${POI[s.pois[c.at].type].name.toLowerCase()}.</b> Tap the place to grab crates faster.` : c.state === 'out' ? (c.wp.length && c.wp[0].home ? '<b>Heading home.</b>' : '<b>On the road.</b>') + ' Tap a place or the ground to change course.' : garage ? 'Upgrades are fitted while the truck is at camp.' : '<b>Tap a marked place</b> to send the truck there, or tap the ground to lay waypoints. It comes home when it is full.';
+        if (p.innerHTML !== m) p.innerHTML = m;
+      });
+    }
+  } else if (name === 'camp') {
+    const t = head(''), g = el('div', 'grid two'), p = el('p');
+    btn(g, '', () => { if (cmd({ k: 'feast' })) sfx('up'); }, x => { x.innerHTML = s.feast ? 'FEASTING<em>+30% fire rate, repairs x2 this round</em>' : `FEAST<em>+30% fire rate, repairs x2 for a round</em><small>${costH({ food: feastCost(s) })}</small>`; x.classList.toggle('no', s.feast || !!missing(s, { food: feastCost(s) })); });
+    btn(g, '', () => { if (cmd({ k: 'med' })) sfx('up'); }, x => { x.innerHTML = `USE A MEDKIT<em>Heals the bunker by ${MED_HEAL}</em><small>${ic('med')}${s.res.med} LEFT</small>`; x.classList.toggle('no', !s.res.med || s.hq.hp >= s.hq.max); });
+    ups.push(() => {
+      set(t, `CAMP · ${s.surv} SURVIVOR${s.surv === 1 ? '' : 'S'} · ${rifles(s)} RIFLE${rifles(s) === 1 ? '' : 'S'}`, 'textContent');
+      const food = s.fed > 0 ? '<b>Well fed:</b> towers fire 15% faster, repairs are half as fast again and the bunker mends itself.' : s.fed < 0 ? '<b>Starving:</b> towers fire 25% slower, repairs crawl and people may leave.' : '<b>Fed.</b> Keep twice a round\'s food in store after the meal to be well fed.';
+      const m = `${food} Each survivor eats 1 food a round (${upkeep(s)} now), fires a rifle from the bunker if there is a gun for them, and repairs what is damaged. Bring more home from the places marked SOS.`;
+      if (p.innerHTML !== m) p.innerHTML = m;
+    });
+  }
+  refresh();
+}
+
+// ---- the HUD ----
+const KIND = { wave: 'WAVE', boss: 'BOSS', scav: 'SCAVENGE' }, WX = { clear: '', rain: ' · RAIN', fog: ' · FOG', storm: ' · STORM' };
+{ const r = $('res'); for (const k of [...RES, 'surv']) { const e = el('span', '', '', r); e.id = 'r_' + k; } }
+function hud() {
+  set($('hRound'), s.round ? `ROUND ${s.round}${s.endless ? '' : '/' + FINAL}` : 'GET READY', 'textContent');
+  set($('hInfo'), s.phase === 'build' ? 'BUILD' : todName(s.night) + WX[s.wx], 'textContent');
+  $('hpBar').firstElementChild.style.width = Math.max(0, s.hq.hp / s.hq.max * 100).toFixed(0) + '%';
+  set($('hpTxt'), `BUNKER ${Math.ceil(s.hq.hp)}/${s.hq.max}`, 'textContent');
+  for (const k of RES) { const e = $('r_' + k), v = Math.floor(s.res[k]); set(e, ic(k) + v); e.classList.toggle('low', k === 'food' && v < upkeep(s)); }
+  set($('r_surv'), ic('surv') + s.surv);
+  const boss = s.zs.find(z => ZOM[z.type].boss), bb = $('bossBar');
+  bb.hidden = !boss;
+  if (boss) { bb.firstElementChild.style.width = Math.max(0, boss.hp / boss.max * 100).toFixed(0) + '%'; set($('bossTxt'), ZOM[boss.type].boss, 'textContent'); }
+  const fm = fireMul(s), buff = (s.feast ? '<u>FEAST</u> ' : '') + (s.fed > 0 ? '<u>WELL FED +15% FIRE</u>' : s.fed < 0 ? '<s>STARVING -25% FIRE</s>' : fm !== 1 ? '' : '');
+  let fore = buff;
+  if (s.phase === 'build') {
+    const f = s.next;
+    fore = `NEXT: <em>${f.kind === 'boss' ? ZOM[bossOf(f.round)].boss : KIND[f.kind]}</em> · ${todName(f.night)}${WX[f.wx]} · FROM <s>${f.edges.map(e => EDGES[e][0]).join(' + ')}</s>${buff ? '<br>' + buff : ''}`;
+  } else if (s.t - s.roundT < 9) fore = `FROM <s>${s.edges.map(e => EDGES[e][0]).join(' + ')}</s>${buff ? ' · ' + buff : ''}`;
+  set($('fore'), fore);
+  const go = $('bGo');
+  set(go, s.phase === 'build' ? `START ${Math.ceil(s.timer)}` : s.kind === 'scav' ? `SCAVENGE ${Math.floor(s.timer / 60)}:${String(Math.floor(s.timer % 60)).padStart(2, '0')}` : `${left(s)} LEFT`, 'textContent');
+  go.classList.toggle('wait', s.phase !== 'build');
+  const c = s.car;
+  set($('bCar'), !c ? 'TRUCK' : c.state === 'wreck' ? 'WRECKED' : c.state === 'out' ? `TRUCK ${c.cargo.length}/${c.cap}` : 'TRUCK', 'textContent');
+}
+
+// ---- what the simulation said happened ----
+function events() {
+  for (const e of s.ev) {
+    R.fx(s, e);
+    switch (e.k) {
+      case 'shot': sfx(e.w); break;
+      case 'flame': sfx('flame'); break;
+      case 'die': sfx(e.boss ? 'boom' : 'die'); if (e.boss && !demo) banner('BOSS DOWN', 'Fresh crates and survivors are out there', false); break;
+      case 'boom': sfx('boom'); break;
+      case 'bhit': sfx('thud'); break;
+      case 'broke': sfx('crash'); break;
+      case 'hqhit': sfx('hurt'); break;
+      case 'built': sfx('build'); break;
+      case 'sold': sfx('coin'); break;
+      case 'up': sfx('up'); break;
+      case 'ram': case 'carhit': sfx('thud'); break;
+      case 'loot': sfx('loot'); break;
+      case 'wreck': sfx('boom'); if (!demo) banner('TRUCK WRECKED', 'The cargo is lost. It is being towed home.', true); break;
+      case 'unload': {
+        sfx('coin');
+        const g = e.got, parts = Object.keys(g).filter(k => k !== 'surv').map(k => `+${g[k]} ${k === 'mat' ? 'materials' : k === 'gun' ? 'guns' : k === 'med' ? 'medkits' : k}`);
+        if (g.surv) parts.unshift(`${g.surv} survivor${g.surv > 1 ? 's' : ''} joined`);
+        if (!demo) toast('UNLOADED: ' + parts.join(', '));
+        if (g.surv) R.pop(GX, GY - 20, '+SURVIVOR', '#73eff7');
+        break;
+      }
+      case 'round':
+        if (demo) break;
+        if (e.kind === 'boss') { sfx('roar'); banner(`ROUND ${e.round}: BOSS`, e.boss + ' is coming', true, 3.4); }
+        else if (e.kind === 'scav') { sfx('clear'); banner(`ROUND ${e.round}: SCAVENGE`, s.car ? 'Few zombies. Send the truck out!' : 'Few zombies. Buy the truck and go look for supplies!', false, 3.4); }
+        else { sfx('horn'); banner(`ROUND ${e.round}`, `${todName(s.night)}${WX[s.wx]}`, false, 1.8); }
+        break;
+      case 'boss': sfx('roar'); break;
+      case 'clear':
+        if (demo) break;
+        sfx('clear');
+        toast(`ROUND ${e.round} CLEAR: +${e.cash} CASH` + (e.left ? ' · A HUNGRY SURVIVOR LEFT' : e.fed < 0 ? ' · THE CAMP IS STARVING' : ''), e.fed < 0);
+        break;
+      case 'over': if (!demo) end(false); break;
+      case 'won': if (!demo) end(true); break;
+    }
+  }
+  s.ev.length = 0;
+}
+
+// ---- screens ----
+const show = (id, v) => { $(id).hidden = !v; };
+function soundLabel() { for (const id of ['mSound', 'pSound']) $(id).textContent = sound ? 'Sound on' : 'Sound off'; }
+function best() { const b = +store.get('best') || 0; $('mBest').innerHTML = b ? `Best: held out <b>${b}</b> round${b === 1 ? '' : 's'}.` : 'A run is 15 rounds, about 20 minutes.'; }
+function start() {
+  demo = null; s = create((Math.random() * 2 ** 31) | 0);
+  R.setWorld(s); R.cam.sc = R.cam.def;
+  speed = 1; $('bSpeed').textContent = '1X'; acc = 0; paused = false; cache = new WeakMap();
+  for (const id of ['menu', 'over', 'pause', 'help']) show(id, false);
+  show('hud', true); document.body.classList.add('playing');
+  open('');
+  banner('HOLD THE CAMP', 'Build, then tap START. First wave from the ' + EDGES[s.next.edges[0]][0].toLowerCase(), false, 4);
+}
+function end(won) {
+  const done = won ? s.round : s.round - 1, b = Math.max(+store.get('best') || 0, done);
+  store.set('best', b);
+  sfx(won ? 'win' : 'lose');
+  $('oTitle').textContent = won ? 'You held out!' : 'The camp fell';
+  $('oText').innerHTML = won ? `All <b>${FINAL}</b> rounds, <b>${s.kills}</b> zombies down, <b>${s.surv}</b> survivors alive. You can keep going for as long as the walls stand.` : `In round <b>${s.round}</b>, after <b>${s.kills}</b> zombies. Best: <b>${b}</b> rounds held.`;
+  show('oMore', won); show('over', true); paused = true;
+}
+function menu() {
+  show('hud', false); for (const id of ['over', 'pause', 'help']) show(id, false);
+  show('menu', true); document.body.classList.remove('playing'); best(); soundLabel();
+  // behind the menu, a camp plays by itself
+  demo = true; s = create(20261204); paused = false; speed = 1;
+  s.res.cash = 900; s.res.mat = 400; s.res.gun = 6;
+  for (const [type, x, y] of [['gun', 26, 21], ['gun', 21, 26], ['sniper', 21, 21], ['flame', 27, 26], ['light', 24, 20], ['gun', 27, 23]]) act(s, { k: 'build', type, x, y });
+  for (let i = 19; i <= 28; i++) for (const [x, y] of [[i, 18], [i, 29], [18, i], [29, i]]) act(s, { k: 'build', type: i % 5 === 3 ? 'wire' : 'wall', x, y });
+  R.setWorld(s);
+}
+const click = (id, fn) => { $(id).onclick = () => { unlock(); sfx('tap'); fn(); }; };
+click('mPlay', start); click('oAgain', start); click('oMenu', menu);
+click('oMore', () => { act(s, { k: 'endless' }); show('over', false); paused = false; });
+let helpFrom = 'menu';
+click('mHelp', () => { helpFrom = 'menu'; show('menu', false); show('help', true); });
+click('pHelp', () => { helpFrom = 'pause'; show('pause', false); show('help', true); });
+click('hClose', () => { show('help', false); show(helpFrom, true); });
+const toggleSound = () => { sound = !sound; setSound(sound); store.set('sound', sound ? '1' : '0'); soundLabel(); };
+click('mSound', toggleSound); click('pSound', toggleSound);
+function pause() { if (demo || paused) return; paused = true; soundLabel(); show('pause', true); }
+click('bPause', pause); click('pResume', () => { show('pause', false); paused = false; }); click('pQuit', menu);
+document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
+click('bSpeed', () => { speed = speed === 1 ? 2 : 1; $('bSpeed').textContent = speed + 'X'; });
+click('bMap', () => { const c = R.cam; c.sc = c.sc > c.min ? c.min : c.def; if (c.sc === c.min) { c.x = HQX; c.y = HQY; follow = false; } });
+click('bBuild', () => open(panel === 'build' ? '' : 'build'));
+click('bCar', () => open(panel === 'car' ? '' : 'car'));
+click('bCamp', () => open(panel === 'camp' ? '' : 'camp'));
+click('bGo', () => { if (s.phase === 'build') cmd({ k: 'start' }); else toast(s.kind === 'scav' ? 'SCAVENGE WHILE IT IS QUIET' : 'CLEAR THE ROUND FIRST'); });
+
+// ---- touch: drag to look around, pinch to zoom, tap to do things ----
+const pts = new Map();
+let drag = null, pinch = null;
+cv.addEventListener('pointerdown', e => {
+  unlock();
+  try { cv.setPointerCapture(e.pointerId); } catch { }
+  pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pts.size === 1) drag = { id: e.pointerId, x: e.clientX, y: e.clientY, cx: R.cam.x, cy: R.cam.y, moved: false };
+  else if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, sc: R.cam.sc }; drag = null; }
+});
+cv.addEventListener('pointermove', e => {
+  if (pts.has(e.pointerId)) pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (pinch && pts.size === 2) { const [a, b] = [...pts.values()]; R.cam.sc = Math.max(R.cam.min, Math.min(R.cam.max, Math.round(pinch.sc * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d))); follow = false; return; }
+  if (drag && drag.id === e.pointerId) {
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) > 9) { drag.moved = true; follow = false; }
+    if (drag.moved) { R.cam.x = drag.cx - dx * R.cam.dpr / R.cam.sc; R.cam.y = drag.cy - dy * R.cam.dpr / R.cam.sc; }
+  } else if (e.pointerType === 'mouse' && build && !demo) { const [wx, wy] = R.toWorld(e.clientX, e.clientY); hover = [Math.floor(wx / T), Math.floor(wy / T)]; }
+});
+const up = e => {
+  pts.delete(e.pointerId);
+  if (pts.size < 2) pinch = null;
+  if (drag && drag.id === e.pointerId) { if (!drag.moved && e.type === 'pointerup' && !demo && !paused) tap(e.clientX, e.clientY, e.pointerType); drag = null; }
+};
+cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
+cv.addEventListener('wheel', e => { e.preventDefault(); R.cam.sc = Math.max(R.cam.min, Math.min(R.cam.max, R.cam.sc + (e.deltaY < 0 ? 1 : -1))); }, { passive: false });
+addEventListener('keydown', e => { if (e.key === 'Escape') { if (panel) open(''); else pause(); } if (e.key === ' ' && s && !demo && s.phase === 'build') cmd({ k: 'start' }); });
+
+function tap(cx, cy, kind) {
+  const [wx, wy] = R.toWorld(cx, cy), tx = Math.floor(wx / T), ty = Math.floor(wy / T), c = s.car;
+  const finger = Math.max(14, 24 * R.cam.dpr / R.cam.sc);                     // a fingertip, in world pixels
+  if (build) {
+    if (cmd({ k: 'build', type: build, x: tx, y: ty })) { if (kind !== 'mouse') hover = null; refresh(); }
+    else if (kind !== 'mouse') hover = [tx, ty];
+    return;
+  }
+  let pi = -1, pd = finger + 14;
+  s.pois.forEach((p, i) => { const d = Math.hypot(p.x - wx, p.y - 2 - wy); if (d < pd) { pd = d; pi = i; } });
+  if (pi >= 0) {
+    const p = s.pois[pi], name = POI[p.type].name;
+    if (!c) return toast(`${name}: BUY THE TRUCK TO LOOT IT`);
+    if (c.at === pi) { if (!cmd({ k: 'grab', poi: pi }, true)) toast(c.cargo.length >= c.cap ? 'THE TRUCK IS FULL' : 'NOTHING LEFT HERE'); return; }
+    if (!p.crates.length && !p.surv) return toast(`${name}: EMPTY UNTIL THE NEXT BOSS FALLS`);
+    if (cmd({ k: 'go', poi: pi, clear: !drive || !c.wp.length || c.wp[0].home })) { toast(`TRUCK TO THE ${name}`); sfx('engine'); if (panel !== 'car') open('car', true); }
+    return;
+  }
+  if (c && c.state !== 'wreck' && Math.hypot(c.x - wx, c.y - wy) < finger) return open('car');
+  if (drive && c) {
+    if (Math.abs(wx - HQX) < 20 && Math.abs(wy - HQY - 6) < 28) { cmd({ k: 'home' }); return; }
+    if (cmd({ k: 'go', x: wx, y: wy, clear: c.wp.length && c.wp[0].home })) sfx('engine');
+    return;
+  }
+  const b = bldAt(s, tx, ty);
+  if (b) { sel = b; return open('sel'); }
+  if (Math.abs(wx - HQX) < 18 && Math.abs(wy - HQY) < 18) return open('camp');
+  if (panel) open('');
+}
+
+// ---- the loop ----
+function frame(now) {
+  requestAnimationFrame(frame);
+  const dt = Math.min(.1, (now - last) / 1000 || 0); last = now; time += dt;
+  R.fit(cv);
+  if (!paused) {
+    acc += dt * speed;
+    let n = 0;
+    while (acc >= DT && n++ < 8) { step(s); acc -= DT; events(); if (paused) break; }
+    if (demo && (s.phase === 'over' || s.round > 9)) menu();
+  }
+  if (!demo) {
+    hud();
+    if (panel && (now / 250 | 0) !== ((now - dt * 1000) / 250 | 0)) refresh();
+    if (toastT > 0 && (toastT -= dt) <= 0) $('toast').hidden = true;
+    if (bannerT > 0 && (bannerT -= dt) <= 0) $('banner').hidden = true;
+    if (follow && s.car && s.car.state === 'out') { R.cam.x += (s.car.x - R.cam.x) * Math.min(1, dt * 3); R.cam.y += (s.car.y + 20 - R.cam.y) * Math.min(1, dt * 3); }
+    if (s.wx === 'storm' && !paused && (nextFlash -= dt) <= 0) { nextFlash = 4 + Math.random() * 7; flash = .22; sfx('thunder'); }
+  } else { R.cam.x = HQX; R.cam.y = HQY - 20; }
+  flash = Math.max(0, flash - dt);
+  const top = demo ? 0 : $('top').offsetHeight, bottom = demo ? 0 : $('bottom').offsetHeight;
+  R.cam.top += (top - R.cam.top) * Math.min(1, dt * 10); R.cam.bot += (bottom - R.cam.bot) * Math.min(1, dt * 10);
+  R.draw(ctx, s, { dt: paused ? 0 : dt, time, build: demo ? '' : build, hover, hoverOk: !!(hover && build && !tileFree(s, hover[0], hover[1])), sel: demo ? null : sel, drive, flash, top, bottom });
+}
+if (/[?&]debug/.test(location.search)) window.holdout = { get s() { return s; }, act: c => act(s, c), cam: R.cam };
+menu();
+requestAnimationFrame(frame);
