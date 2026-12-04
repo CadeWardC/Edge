@@ -460,6 +460,7 @@ function frame(now) {
     const inAim = !!mine(s) && panel === 'in' && !paused && $('pause').hidden && $('over').hidden, up = inAim ? Math.round(innerHeight - $('panel').getBoundingClientRect().top + 8) + 'px' : '';      // inside a place both sticks sit just above the panel
     if (noStick && !inAim && (stick.x || stick.y)) { stick.id = null; keys.clear(); push(0, 0); }
     stickEl.hidden = noStick && !inAim; stickEl.style.bottom = up; stickEl.classList.toggle('drive', drive);
+    stickEl.style.transform = drive ? `translateY(${stick.y * 9}px) rotate(${stick.x * 110}deg)` : ''; if (drive) knob.style.transform = '';      // at the wheel, the stick is a steering wheel
     $('acts').hidden = noStick; $('thr').hidden = !a || a.st === 'car';
     if (aim && (noStick || !a || a.st === 'car')) aim = null;
     const noAim = inAim ? false : noStick || a.st !== 'foot';
