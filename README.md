@@ -4,7 +4,8 @@ An iPhone app (English) that turns research papers into audio read by a natural 
 or any voice cloned from a short recording.
 
 This repo also holds **[Shuō 说](Shuo/README.md)**, a separate app for learning to speak and understand Mandarin:
-lessons, spaced review, tone drills, listening and corrected conversation (`shuo-build-N` releases).
+a game set in a city where you get things done by listening and speaking, with lessons, spaced review, tone drills,
+listening and corrected conversation around it (`shuo-build-N` releases).
 
 And two browser games for 1 to 4 players that install as apps, behind one menu ([Arcade](Arcade/README.md)):
 **[Warcamp](Warcamp/README.md)**, real-time strategy, and **[Belay](Belay/README.md)**, climbers roped together on

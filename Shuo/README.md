@@ -1,16 +1,22 @@
 # Shuō 说: learn to speak and understand Mandarin
 
-A separate iPhone app from Edge. Shuō gives you a plan for the day and everything to carry it out: lessons to hear
-and say back, a review that brings each phrase back before you forget it, tone drills, stories to listen to, and a
-conversation partner who answers out loud and corrects you.
+A separate iPhone app from Edge. Shuō is a game: you live in a city where everyone speaks only Mandarin, and you get
+through each day by understanding what people say and answering aloud. Around it are lessons, a spaced review, tone
+drills, stories to listen to, and a conversation partner who answers out loud and corrects you.
 
 ## What is in it
 
-- **Today:** the day's plan (review, one lesson, tones, one story, a few turns of conversation), about 20 minutes,
-  with your streak and the last seven days.
-- **Your path:** seven stages from first phrases to holding your own in conversation. Each lists what it takes
+- **City:** the game, and the first tab. Each day brings three errands, drawn from 25 in five districts (Old Street,
+  the Market, the Park, the Station, the Teahouse). In an errand a person speaks to you with no text on screen, and you
+  answer into the mic or act on what they said. Being understood earns 元, clean tones and a first-try answer earn
+  more, and seeing the words, the meaning or what to say costs 元. Each person has three hearts of patience; not being
+  understood costs one. Phrases you don't have yet are taught by your friend Lin before the errand, and everything you
+  say goes into review. Phrases due for review come back as **people who need you**: someone in the street needs
+  that phrase said for them. 元 and errands done open the next district. **Can't talk right now?** swaps the mic for
+  three Chinese sentences to pick from, for less money.
+- **Milestones:** seven stages from first phrases to holding your own in conversation. Each lists what it takes
   (lessons, phrases that have stuck, stories, tone words, things said) with your progress, and what to add outside
-  the app at that point. Today shows the stage you are on.
+  the app at that point.
 - **How to learn:** nine findings from research on language learning (spaced review, recall, lots of input you mostly
   understand, corrected speaking, tone training, shadowing, the four strands, sleep, how long it takes), how sure each
   is, where it lives in the app, and learner videos, podcasts and tools to use alongside it.
@@ -18,7 +24,7 @@ conversation partner who answers out loud and corrects you.
   hear each phrase (also slowly), say it back, see whether you were understood and get a tone check of every syllable.
   A listening quiz ends the lesson. **A lesson about anything:** type a topic, or tap one of the suggested ones, and the
   chat model writes a lesson at your level.
-- **Review:** every phrase you have learned comes back on a spaced schedule (again, hard, good, easy). Cards alternate
+- **Phrasebook:** every phrase you have learned comes back on a spaced schedule (again, hard, good, easy). Cards alternate
   between hearing the Chinese and saying what it means, and seeing the English and saying it in Chinese.
 - **Tones:** two-syllable words, because tones change next to each other. Hear a word and pick the tone of each
   syllable, or say it and have it checked. With the Mandarin voice downloaded, each word can come in a different voice.
@@ -29,9 +35,10 @@ conversation partner who answers out loud and corrects you.
   off, a better way to say it appears under your message with the reason (**Correct my Chinese**, on by default; one
   small extra request per message). **+** on a reply or a correction puts the sentence in your review.
 
-Lessons, review, tones and the stories that come with the app work without an API key. The course lives in
-`scripts/course.txt`; `scripts/build-course.py` turns it into `Shuo/Resources/course.json` and checks every line
-against the pinyin dictionary (`--show` prints the readings).
+The city, lessons, review, tones and the stories that come with the app work without an API key. The course lives in
+`scripts/course.txt` and the city in `scripts/city.txt`; `scripts/build-course.py` turns them into
+`Shuo/Resources/course.json` and `city.json` and checks every line against the pinyin dictionary (`--show` prints the
+readings, `--show --city` only the city's).
 
 ## How it works
 
