@@ -10,8 +10,8 @@ or with up to three friends holding the same camp, each on their own phone.
   come from all come from the run's seed. After round 15 you can keep going for as long as the walls stand.
 - **Every fifth round is a boss**, and each is tougher than the last: the Butcher, the Alpha Hound and its pack of
   dogs, the Colossus, then the same three again half as tough again each time.
-- **You are a survivor on the map**, not a hand in the sky: tap the ground to walk. On foot you shoot what comes
-  close, mend what you stand next to, and can be knocked down for a few seconds. Get in the truck to drive it.
+- **You are a survivor on the map**, not a hand in the sky: push the stick (or tap the ground) to walk. On foot you shoot what comes
+  close, mend what you stand next to, and can be knocked down for a few seconds. Get in the truck and the same stick drives it.
 - **What nobody has seen is black.** The camp sees a ring around itself; the rest of the map, and the places to
   loot, have to be found on foot or by truck. Ground nobody is looking at now is dim and shows no zombies.
 - **Together**: one player hosts and gives the others a four-letter code. Everybody has a player of their own and shares one camp, one purse and

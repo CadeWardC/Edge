@@ -3,7 +3,7 @@
 // gives the same run, a camp nobody tends falls, a tended one holds, and nonsense commands are refused.
 import { create, step, act, left, bldAt, mine, DT, IW, IH, DOOR } from '../js/sim.js';
 import { snap, apply, ease } from '../js/sync.js';
-import { C, N, W, FINAL, BUILD, CARUP, ZOM } from '../js/data.js';
+import { C, N, W, GY, FINAL, BUILD, CARUP, ZOM } from '../js/data.js';
 
 let failed = 0;
 const ok = (cond, msg) => { if (!cond) { failed++; console.error('FAIL', msg); } else console.log('ok  ', msg); };
@@ -170,6 +170,23 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   const w = bldAt(s, C, C - 5); w.hp = 5; act(s, { k: 'move', x: w.x, y: w.y + 14 }, 0);
   for (let i = 0; i < 12 / DT; i++) step(s);
   ok(a.fix > 0 && w.hp > 60, 'standing by something damaged, a player mends it');
+}
+
+// ---- the stick: a direction held until it changes, for walking and for driving ----
+{
+  const s = create(5), a = s.ps[0];
+  act(s, { k: 'stick', x: 1, y: 0 }); const x0 = a.x, y0 = a.y; for (let i = 0; i < 2 / DT; i++) step(s);
+  ok(a.x - x0 > 80 && Math.abs(a.y - y0) < 1, 'pushing the stick walks the player that way');
+  act(s, { k: 'stick', x: 0, y: 0 }); step(s); const x1 = a.x; for (let i = 0; i < 30; i++) step(s);
+  ok(a.x === x1 && a.gx == null, 'and letting go stops them');
+  s.res.cash = 999; s.res.mat = 999; act(s, { k: 'buycar' }); act(s, { k: 'move', x: s.car.x, y: s.car.y + 10 }); for (let i = 0; i < 6 / DT; i++) step(s);
+  act(s, { k: 'board' }); act(s, { k: 'stick', x: 0, y: 1 }); for (let i = 0; i < 2 / DT; i++) step(s);
+  ok(a.st === 'car' && s.car.state === 'out' && s.car.y - GY > 60, 'at the wheel, the stick drives the truck');
+  act(s, { k: 'stick', x: 0, y: 0 }); step(s); step(s); const cy = s.car.y; for (let i = 0; i < 60; i++) step(s);
+  ok(s.car.y === cy && !s.car.wp.length, 'which stops where the stick is let go');
+  const p = s.pois[0]; s.car.x = p.x - 30; s.car.y = p.y + 16; act(s, { k: 'stick', x: 1, y: 0 }); for (let i = 0; i < 12; i++) step(s);
+  act(s, { k: 'stick', x: 0, y: 0 }); step(s);
+  ok(s.car.at === 0 && !act(s, { k: 'enter', poi: 0 }), 'let go beside a place and the truck is parked there, ready to go in');
 }
 
 // ---- playing together: the rules for several players, and a guest's copy kept in step by the host's pictures ----

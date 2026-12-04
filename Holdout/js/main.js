@@ -212,7 +212,7 @@ const show = (id, v) => { $(id).hidden = !v; };
 function soundLabel() { for (const id of ['mSound', 'pSound']) $(id).textContent = sound ? 'Sound on' : 'Sound off'; }
 function best() { const b = +store.get('best') || 0; $('mBest').innerHTML = b ? `Best: held out <b>${b}</b> round${b === 1 ? '' : 's'}.` : 'A run is 15 rounds, about 20 minutes.'; }
 function start(seed = (Math.random() * 2 ** 31) | 0, n = 1) {
-  demo = null; s = create(seed, n); s.me = me; inBy = 0; evOut = [];
+  demo = null; s = create(seed, n); s.me = me; inBy = 0; evOut = []; sent = { x: 0, y: 0, at: 0 };
   $('bSpeed').hidden = net === 'guest'; $('oAgain').hidden = net === 'guest';
   R.setWorld(s); R.cam.sc = R.cam.def; follow = true;
   speed = 1; $('bSpeed').textContent = '1X'; acc = 0; paused = false; cache = new WeakMap();
@@ -295,6 +295,31 @@ cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
 cv.addEventListener('wheel', e => { e.preventDefault(); R.cam.sc = Math.max(R.cam.min, Math.min(R.cam.max, R.cam.sc * (e.deltaY < 0 ? 1.12 : 1 / 1.12))); }, { passive: false });
 addEventListener('keydown', e => { if (e.key === 'Escape') { if (panel) open(''); else pause(); } if (e.key === ' ' && s && !demo && s.phase === 'build') cmd({ k: 'start' }); });
 
+// ---- the stick: push it to walk, or to drive when you are at the wheel. Arrow keys and WASD do the same. ----
+const stickEl = $('stick'), knob = stickEl.firstElementChild, keys = new Set();
+let stick = { id: null, x: 0, y: 0 }, sent = { x: 0, y: 0, at: 0 };
+function push(x, y) {
+  const l = Math.hypot(x, y);
+  if (l < .18) x = y = 0; else if (l > 1) { x /= l; y /= l; }
+  stick.x = x; stick.y = y; knob.style.transform = `translate(${x * 34}px, ${y * 34}px)`;
+  if (x || y) follow = true;
+}
+function stickAt(e) { const r = stickEl.getBoundingClientRect(); push((e.clientX - r.left - r.width / 2) / 44, (e.clientY - r.top - r.height / 2) / 44); }
+stickEl.addEventListener('pointerdown', e => { unlock(); e.preventDefault(); stick.id = e.pointerId; try { stickEl.setPointerCapture(e.pointerId); } catch { } stickAt(e); });
+stickEl.addEventListener('pointermove', e => { if (e.pointerId === stick.id) stickAt(e); });
+for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) stickEl.addEventListener(t, e => { if (e.pointerId === stick.id) { stick.id = null; push(0, 0); } });
+const KEY = { ArrowLeft: [-1, 0], a: [-1, 0], ArrowRight: [1, 0], d: [1, 0], ArrowUp: [0, -1], w: [0, -1], ArrowDown: [0, 1], s: [0, 1] };
+function keyStick() { let x = 0, y = 0; for (const k of keys) { x += KEY[k][0]; y += KEY[k][1]; } push(x, y); }
+addEventListener('keydown', e => { const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; if (KEY[k] && !e.repeat && s && !demo) { keys.add(k); keyStick(); e.preventDefault(); } });
+addEventListener('keyup', e => { const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; if (keys.delete(k)) keyStick(); });
+addEventListener('blur', () => { keys.clear(); if (stick.id == null) push(0, 0); });
+// Tell the game where the stick is: at once when it stops or starts, a few times a second while it turns.
+function sendStick(now) {
+  const { x, y } = stick, moved = Math.hypot(x - sent.x, y - sent.y);
+  if (!moved || (moved < .5 && (x || y) && (sent.x || sent.y) && now - sent.at < 90)) return;
+  sent = { x, y, at: now }; cmd({ k: 'stick', x, y }, true);
+}
+
 function tap(cx, cy, kind) {
   if (mine(s)) { const [x, y] = R.inTile(cx, cy); if (cmd({ k: 'walk', x, y }, true)) sfx('tap'); else sfx('err'); return; }
   const [wx, wy] = R.toWorld(cx, cy), tx = Math.floor(wx / T), ty = Math.floor(wy / T), c = s.car;
@@ -357,6 +382,10 @@ function frame(now) {
     drive = !!(a && a.st === 'car' && s.car && s.car.by === me);
     if (follow && a && a.st !== 'in') { R.cam.x += (a.x - R.cam.x) * Math.min(1, dt * 4); R.cam.y += (a.y - R.cam.y) * Math.min(1, dt * 4); }
     $('bMe').classList.toggle('on', !follow);
+    const noStick = !!panel || paused || !a || a.st === 'in' || a.st === 'down' || !$('pause').hidden || !$('over').hidden;
+    if (noStick && (stick.x || stick.y)) { stick.id = null; keys.clear(); push(0, 0); }
+    stickEl.hidden = noStick; stickEl.classList.toggle('drive', drive);
+    sendStick(now);
     if (s.wx === 'storm' && !paused && (nextFlash -= dt) <= 0) { nextFlash = 4 + Math.random() * 7; flash = .22; sfx('thunder'); }
   } else { R.cam.x = HQX; R.cam.y = HQY - 20; }
   flash = Math.max(0, flash - dt);

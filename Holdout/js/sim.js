@@ -488,7 +488,18 @@ function players(s) {
   for (const a of s.ps) {
     if (a.gone) continue;
     if (a.st === 'down') { a.t -= DT; if (a.t <= 0) { a.st = 'foot'; a.hp = a.max; a.x = GX + (a.id - (s.np - 1) / 2) * 12; a.y = GY + 16; s.ev.push({ k: 'pup', by: a.id, x: a.x, y: a.y }); } continue; }
+    const push = Math.min(1, hyp(a.jx || 0, a.jy || 0));                      // how far the stick is pushed, if it is
+    if (a.st === 'car' && c && c.by === a.id && c.state !== 'wreck' && !s.in) {
+      if (push) { c.wp = [{ x: clamp(c.x + a.jx / push * 40, 6, W - 6), y: clamp(c.y + a.jy / push * 40, 6, W - 6), poi: -1, home: false, stick: true }]; c.at = -1; c.idle = false; a.stick = true; }
+      else if (a.stick) {                                  // let go of the stick: stop, and park if this is a place to park
+        a.stick = false; c.wp = c.wp.filter(w => !w.stick);
+        const i = s.pois.findIndex(p => hyp(c.x - p.x, c.y - p.y - 16) < 26);
+        if (i >= 0) { c.at = i; s.ev.push({ k: 'parked', poi: i }); } else if (c.state === 'out' && hyp(c.x - GX, c.y - GY) < 30) c.wp.push({ x: GX, y: GY, poi: -1, home: true });
+      }
+    }
     if (a.st !== 'foot') { if (c) { a.x = c.x; a.y = c.y; } continue; }
+    if (push) { a.gx = clamp(a.x + a.jx / push * 24, 6, W - 6); a.gy = clamp(a.y + a.jy / push * 24, 6, W - 6); a.want = null; a.stick = true; }
+    else if (a.stick) { a.stick = false; a.gx = null; }
     if (a.want && c) { a.gx = c.x; a.gy = c.y; if (hyp(c.x - a.x, c.y - a.y) < PLAYER.reach) { board(s, a); if (a.st !== 'foot') continue; } }
     else if (a.want) a.want = null;
     a.moving = false;
@@ -497,7 +508,7 @@ function players(s) {
       if (l < 1.5) a.gx = null;
       else {
         const b = g[clamp(a.x / T | 0, 0, N - 1) + clamp(a.y / T | 0, 0, N - 1) * N];        // climbing over what has been built is slow
-        const mv = Math.min(l, PLAYER.spd * (blocks(b) ? .45 : b && b.type === 'wire' ? .6 : 1) * DT);
+        const mv = Math.min(l, PLAYER.spd * (a.stick ? Math.max(.35, push) : 1) * (blocks(b) ? .45 : b && b.type === 'wire' ? .6 : 1) * DT);
         a.x += dx / l * mv; a.y += dy / l * mv; a.moving = true; if (Math.abs(dx) > 1) a.dir = dx > 0 ? 1 : -1;
       }
     }
@@ -563,6 +574,11 @@ export function act(s, c, who = 0) {
   if (s.phase === 'won') { if (c.k !== 'endless') return 'YOU MADE IT'; s.endless = true; s.phase = 'build'; s.timer = 25; return ''; }
   const car = s.car, a = s.ps[who];
   switch (c.k) {
+    case 'stick': {                                    // the joystick: a direction held until it changes
+      if (!a) return 'WHAT?';
+      const x = +c.x || 0, y = +c.y || 0, l = Math.max(1, hyp(x, y));
+      a.jx = x / l; a.jy = y / l; return '';
+    }
     case 'move': {
       if (!a || !(isFinite(c.x) && isFinite(c.y))) return 'WHERE?';
       if (a.st === 'down') return 'YOU ARE DOWN'; if (a.st !== 'foot') return 'GET OUT OF THE TRUCK FIRST';

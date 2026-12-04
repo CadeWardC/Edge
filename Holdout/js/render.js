@@ -204,7 +204,7 @@ export function draw(g, s, ui) {
   A.pad(g, GX, GY);
   for (const b of s.blds) if (b.type === 'wire' || b.type === 'mine') A.bld(g, b, ui.time);
   const meA = s.ps[s.me];
-  if (meA && meA.st === 'foot' && meA.gx != null) { g.strokeStyle = 'rgba(244,244,244,.7)'; g.lineWidth = 1; g.setLineDash([2, 3]); seg(g, meA.x, meA.y, meA.gx, meA.gy); g.setLineDash([]); g.beginPath(); g.arc(meA.gx, meA.gy, 3, 0, 7); g.stroke(); }
+  if (meA && meA.st === 'foot' && meA.gx != null && !meA.stick) { g.strokeStyle = 'rgba(244,244,244,.7)'; g.lineWidth = 1; g.setLineDash([2, 3]); seg(g, meA.x, meA.y, meA.gx, meA.gy); g.setLineDash([]); g.beginPath(); g.arc(meA.gx, meA.gy, 3, 0, 7); g.stroke(); }
 
   // everything that stands up, back to front
   const list = [];
@@ -282,8 +282,8 @@ export function draw(g, s, ui) {
   for (const a of s.ps) if (!a.gone && a.st === 'foot' && a.hp < a.max) bar(g, a.x - 6, a.y - 19, 12, a.hp / a.max, a.hp / a.max > .4 ? PAL.g : PAL.o);
   if (car && car.state === 'out') {
     let px = car.x, py = car.y;
-    g.strokeStyle = 'rgba(244,244,244,.8)'; g.lineWidth = 1; g.setLineDash([3, 4]); g.beginPath(); g.moveTo(px, py); for (const w of car.wp) g.lineTo(w.x, w.y); g.stroke(); g.setLineDash([]);
-    for (const w of car.wp) if (!w.home && w.poi < 0) { g.fillStyle = INK; disc(g, w.x, w.y, 2.6); g.fillStyle = PAL.y; disc(g, w.x, w.y, 1.6); }
+    g.strokeStyle = 'rgba(244,244,244,.8)'; g.lineWidth = 1; g.setLineDash([3, 4]); g.beginPath(); g.moveTo(px, py); for (const w of car.wp) if (!w.stick) g.lineTo(w.x, w.y); g.stroke(); g.setLineDash([]);
+    for (const w of car.wp) if (!w.home && w.poi < 0 && !w.stick) { g.fillStyle = INK; disc(g, w.x, w.y, 2.6); g.fillStyle = PAL.y; disc(g, w.x, w.y, 1.6); }
     bar(g, car.x - 8, car.y - 14, 16, car.hp / car.max, PAL.g);
     bar(g, car.x - 8, car.y - 11, 16, car.fuel / car.tank, PAL.o);
   }
