@@ -2,7 +2,7 @@
 // Builds the site the way the publish workflow does and checks that the menu and every game are where the
 // menu's links and its offline list expect them, and that a stamped release asks only for files that exist.
 import { execFileSync } from 'node:child_process';
-import { readFileSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, existsSync, mkdtempSync, rmSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,6 +26,12 @@ for (const dir of ['', ...games]) {
     if (!page.includes('href="../"')) missing.push(join(dir, 'index.html') + ' (no link back to the menu)');
     if (existsSync(join(out, dir, 'test'))) missing.push(join(dir, 'test') + ' (should not be published)');
   }
+}
+// Every script of every game must at least parse: one that does not stops its whole game from starting.
+for (const dir of games) for (const f of readdirSync(join(out, dir, 'js'))) {
+  if (!f.endsWith('.js')) continue;
+  try { execFileSync(process.execPath, ['--check', '--input-type=module'], { input: readFileSync(join(out, dir, 'js', f)), stdio: ['pipe', 'pipe', 'pipe'] }); }
+  catch (e) { missing.push(join(dir, 'js', f) + ' (does not parse: ' + String(e.stderr).split('\n').find(l => /Error/.test(l)) + ')'); }
 }
 rmSync(dirname(out), { recursive: true, force: true });
 for (const f of missing) console.error('WRONG', f);

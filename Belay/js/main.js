@@ -3,6 +3,7 @@ import * as S from './sim.js';
 import { makeBot, botStep } from './bot.js';
 import { draw, fit, burst, pop, COLORS } from './render.js';
 import { hostRoom, joinRoom, makeCode } from './net.js';
+import { makeChat, clean, tooSoon } from './chat.js';
 
 const $ = id => document.getElementById(id);
 const cv = $('c'), ctx = cv.getContext('2d');
@@ -88,8 +89,24 @@ function startHosted() {
 function leave() {
   if (conn) { const c = conn; conn = null; c.close(); }
   if (room) { for (const p of lobby) if (p.conn) p.conn.close(); room.close(); room = null; }
-  lobby = []; snaps = [];
+  lobby = []; snaps = []; chat.sync();
   attract(); show('menu'); menuText();
+}
+
+// ---------- chat ----------
+// A line goes to the host, who passes it on to everybody with the name and colour of whoever said it.
+const chat = makeChat({
+  active: () => !!(conn || room),
+  send: text => { if (conn) conn.send({ k: 'chat', text }); else if (room && lobby[0]) said(lobby[0], text); },
+});
+function said(p, text) {
+  text = clean(text);
+  if (!text || tooSoon(p)) return;
+  // In the lobby a player's colour is their place in the list; on the wall it is their climber's.
+  const cl = mode === 'host' && sim ? sim.climbers.find(c => c.owner === p.id) : null;
+  const m = { k: 'chat', name: p.name, c: COLORS[(cl ? cl.col : Math.max(0, lobby.indexOf(p))) % COLORS.length], text };
+  for (const o of lobby) if (o.conn) o.conn.send(m);
+  chat.got(m);
 }
 
 // ---------- multiplayer: host ----------
@@ -118,6 +135,7 @@ async function host() {
 function fromPlayer(p, m) {
   if (!m || typeof m !== 'object') return;
   if (m.k === 'name') { p.name = String(m.name || 'Climber').slice(0, 12); sendLobby(); return; }
+  if (m.k === 'chat') { said(p, m.text); return; }
   if (mode !== 'host' || !sim) return;
   const i = m.i | 0, own = sim.climbers[i] && sim.climbers[i].owner === p.id;
   if (m.k === 'act' && own) S.act(sim, i, +m.dx, +m.dy);
@@ -155,6 +173,7 @@ async function join() {
     if (!m || typeof m !== 'object' || conn !== c) return;
     if (m.k === 'lobby') { me = m.you; if (mode === 'menu') { drawLobby(m.players, me, false); show('lobby'); } }
     else if (m.k === 'no') { conn = null; c.close(); show('menu'); $('mMsg').textContent = m.why; }
+    else if (m.k === 'chat') chat.got(m);
     else if (m.k === 'start') { daily = false; bestM = +store.get('best', 0) || 0; world = S.makeWorld(m.seed); me = m.you; snaps = []; view = null; setMode('client'); }
     else if (m.k === 's' && mode === 'client') {
       snaps.push({ at: performance.now(), d: m });
