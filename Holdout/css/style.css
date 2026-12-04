@@ -137,3 +137,16 @@ button:active { transform: translateY(1px); box-shadow: inset 0 2px 0 rgba(0, 0,
 .chip span.low { color: #ef7d57; }
 .chip .ic { margin-left: 6px; } .chip .ic:first-child { margin-left: 0; }
 .tabs button { font-size: 11px; padding: 0 2px; }
+
+/* driving: one hand on the wheel, the other on the gear switch, the brake and the gas */
+#stick.drive { left: calc(14px + var(--sl)); margin-left: 0; width: 140px; height: 140px; }
+#pedals { position: fixed; right: calc(12px + var(--sr)); bottom: calc(20px + var(--sb)); display: flex; align-items: flex-end; gap: 8px; pointer-events: auto; touch-action: none; user-select: none; -webkit-user-select: none; }
+#pedals[hidden] { display: none; }
+#brake, #gasp { width: 62px; border-radius: 12px; border: 3px solid #241f2e; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 8px; font-weight: 800; font-size: 11px; letter-spacing: .5px; color: #241f2e; box-shadow: 0 4px 0 rgba(0, 0, 0, .45); touch-action: none; }
+#brake { height: 78px; background: #ef7d57; } #gasp { height: 110px; background: #8ce99a; }
+#brake.on, #gasp.on { transform: translateY(4px); box-shadow: none; filter: brightness(.82); }
+#gear { width: 44px; height: 96px; border-radius: 12px; border: 3px solid #241f2e; background: rgba(22, 24, 40, .8); display: flex; flex-direction: column; overflow: hidden; touch-action: none; }
+#gear b { flex: 1; display: flex; align-items: center; justify-content: center; font-size: 16px; color: rgba(255, 255, 255, .45); }
+#gear b:first-child, #gear.rev b:last-child { background: var(--gold); color: #241f2e; }
+#gear.rev b:first-child { background: none; color: rgba(255, 255, 255, .45); }
+#gear.rev b:last-child { background: #ef7d57; }

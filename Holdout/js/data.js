@@ -10,7 +10,7 @@ export const DAY = { secs: 70, dusk: 20 };                 // how long daylight 
 // Three things, and that is all: scrap builds and makes, food feeds, ammo shoots.
 export const RES = ['scrap', 'food', 'ammo'];
 export const RES_NAME = { scrap: 'scrap', food: 'food', ammo: 'ammo' };
-export const START = { scrap: 95, food: 14, ammo: 60 };
+export const START = { scrap: 150, food: 14, ammo: 60 };
 
 // Levels are arrays: [level 1, level 2, ...]. `up` is the price of going to the next level.
 export const BUILD = {

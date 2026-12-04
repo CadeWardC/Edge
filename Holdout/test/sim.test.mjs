@@ -83,7 +83,7 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
 }
 {
   const { s } = run(3, { idle: true });
-  ok(s.phase === 'over' && s.round >= 3 && s.round <= 8, `a camp nobody tends falls (round ${s.round})`);
+  ok(s.phase === 'over' && s.round >= 2 && s.round <= 8, `a camp nobody tends falls (round ${s.round})`);
 }
 {
   const a = run(11, { until: 8 }).s, b = run(11, { until: 8 }).s, c = run(12, { until: 8 }).s;
@@ -131,7 +131,7 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
     act(t, { k: 'enter', poi: 2 }); t.in.bag.push('gun'); t.in.me.hp = 1; t.pois[2].zin.push({ id: 0, type: 'brute', x: t.in.me.x, y: t.in.me.y - 20, hp: 999, max: 999, cd: 0, rp: 0, path: [], awake: true, dir: 1 });
     for (let i = 0; i < 20 / DT && t.in; i++) step(t);
     ok(!t.in && !t.car.cargo.length && t.car.at === 2, 'whoever is hurt too badly inside is driven out and loses the bag'); }
-  s.res.food = 0;
+  s.res.food = 0; s.hq.hp = s.hq.max = 1e6;
   for (let i = 0; i < 300 / DT && s.round < 2; i++) { if (s.phase === 'build') act(s, { k: 'start' }); step(s); }
   ok(s.fed === -1, 'a camp with no food goes hungry');
 }
@@ -183,7 +183,7 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   s.zs.push({ ...z, id: 9998, x: 300, y: 300, hp: 50 }); act(s, { k: 'ping', x: 300, y: 300 }, 1);
   ok(s.zs.some(q => q.id === 9998 && q.lit > 3), 'calling out a spot lights up what stands there');
   s.zs = []; s.ev.length = 0;
-  const w = bldAt(s, C, C - 5); w.hp = 5; act(s, { k: 'move', x: w.x, y: w.y + 14 }, 0);
+  act(s, { k: 'build', type: 'wall', x: C, y: C - 5 }); const w = bldAt(s, C, C - 5); w.hp = 5; act(s, { k: 'move', x: w.x, y: w.y + 14 }, 0);
   for (let i = 0; i < 12 / DT; i++) step(s);
   ok(a.fix > 0 && w.hp > 60, 'standing by something damaged, a player mends it');
 }

@@ -83,8 +83,6 @@ export function create(seed, players = 1) {
   for (const [x, y] of [[C - 1, C - 1], [C, C - 1], [C - 1, C], [C, C]]) s.grid[x + y * N] = HQ;
   s.grid[C - 1 + (C + 1) * N] = PAD; s.grid[C + (C + 1) * N] = PAD;
   genMap(s);
-  for (let x = C - 3; x <= C + 2; x++) { put(s, 'wall', x, C - 5); put(s, 'wall', x, C + 5); }
-  put(s, 'gun', C + 2, C - 3);
   for (let i = 0; i < np; i++) s.ps.push({ id: i, x: GX + (i - (np - 1) / 2) * 12, y: GY + 16, gx: null, gy: null, hp: PLAYER.hp, max: PLAYER.hp, cd: 0, dir: 1, st: 'foot', t: 0, want: null, bag: [], goin: null, pp: -1, moving: false, w: 'pistol', ammo: PLAYER.ammo, rage: 0, fury: 0, rt: 0, rv: 0, tcd: 0, ping: 0 });
   restock(s, 0);
   s.next = forecast(s, 1);
@@ -356,7 +354,7 @@ function startRound(s) {
 
 export const upkeep = s => s.surv;
 export const feastCost = s => 8 + 2 * s.surv;
-export const rifles = s => Math.max(1, Math.min(s.surv, Object.keys(s.own).length));
+export const rifles = s => Math.max(1, Math.min(s.surv, Object.keys(s.own).length + 1));
 // The gun in a player's hands, or the knife when there is nothing left to put in it. A box of ammo in the bag is
 // broken open on the spot.
 function gun(s, a, bag = a.bag) {

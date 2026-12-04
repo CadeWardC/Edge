@@ -17,6 +17,7 @@ or with up to three friends holding the same camp, each on their own phone.
 - **Weapons** are bought at the camp or found in crates, and anyone can take what the camp owns: pistol, spiked
   bat and crossbow (both silent), shotgun, assault rifle, flamethrower. **Things to throw**: a molotov, a noisemaker
   that drags zombies to where it lands, and a flare that lights the dark. Drag from the button to aim.
+- **A bare start.** A bunker and nothing around it: every wall and tower is one the player built.
 - **Day and night.** There are no rounds to start. A clock runs from morning to dusk, which is the time to
   scavenge and build; at dusk the light goes and the zombies come at the bunker until morning. WAIT FOR NIGHT
   (pack, CAMP) skips the rest of a day. The first nights are barely dark; later ones are.
@@ -48,9 +49,10 @@ or with up to three friends holding the same camp, each on their own phone.
   there is not.
 - **Solid walls**: nobody walks through walls, towers, the bunker or the buildings in town; taps find the way
   round. A **gate** is a wall your own people pass through and zombies have to break.
-- **The truck**: the stick turns into a steering wheel (up to drive, down to reverse, sideways to turn); let go
-  beside a place to park there. The driver's gun fires by itself. It burns fuel, zombies
-  claw at it, and it takes a ram plow, armor plating, headlights, cargo racks and a bigger tank.
+- **The truck**: one hand steers with a wheel (bottom left), the other has a gas pedal, a brake and a forward /
+  reverse switch (bottom right). Off the gas it rolls on a little; stopped beside a place, it is parked there. The
+  driver's gun fires by itself. Walls stop it. It burns fuel, zombies claw at it, and it takes a ram plow, armor
+  plating, headlights, cargo racks and a bigger tank.
 - **Going inside**: walk up to a door and push up to go in; no truck needed. On foot the bag holds four crates
   and you carry it home yourself (slower, and lost if you go down). With the truck parked there, it holds what the
   truck has room for. Each place has

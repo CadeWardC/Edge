@@ -359,33 +359,43 @@ function push(x, y) {
   if (x || y) { follow = true; if (R.cam.sc < R.cam.def * .7) R.cam.sc = R.cam.def; }      // moving brings the view back from the map
 }
 function stickAt(e) { const r = stickEl.getBoundingClientRect(); push((e.clientX - r.left - r.width / 2) / 44, (e.clientY - r.top - r.height / 2) / 44); }
-// At the wheel two fingers work like two hands: turn them round the middle to steer. Hands on means go; pull both down to back up.
-const hands = new Map();
+// At the wheel one hand steers: turn it round the middle (two fingers work like two hands), or slide the hub sideways.
+// The other hand has the pedals and the gear switch; `thrv` is how fast the truck is going, 0 to 1, and it rolls on a little with no foot down.
+const hands = new Map(), pedal = { gas: false, brake: false };
+let steer = 0, gear = 1, thrv = 0;
 function wheel() {
   const r = stickEl.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-  let da = 0, dy = 0;
-  for (const h of hands.values()) { const d = Math.atan2(h.y - cy, h.x - cx) - h.a0; da += Math.atan2(Math.sin(d), Math.cos(d)); dy += h.y - h.y0; }
-  push(Math.max(-1, Math.min(1, da / hands.size / 1.1)), dy / hands.size > 24 ? 1 : -1);
+  let da = 0, base = 0;
+  for (const h of hands.values()) { base = h.base; if (h.hub) { da += (h.x - h.x0) / 45; continue; } const d = Math.atan2(h.y - cy, h.x - cx) - h.a0; da += Math.atan2(Math.sin(d), Math.cos(d)) / 1.1; }
+  steer = hands.size ? Math.max(-1, Math.min(1, base + da / hands.size)) : 0;
 }
-function grip() { const r = stickEl.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2; for (const h of hands.values()) { h.a0 = Math.atan2(h.y - cy, h.x - cx); h.y0 = h.y; } }
+function grip() { const r = stickEl.getBoundingClientRect(), cx = r.left + r.width / 2, cy = r.top + r.height / 2; for (const h of hands.values()) { h.a0 = Math.atan2(h.y - cy, h.x - cx); h.x0 = h.x; h.hub = Math.hypot(h.x - cx, h.y - cy) < 24; h.base = steer; } }
 stickEl.addEventListener('pointerdown', e => {
   unlock(); e.preventDefault(); try { stickEl.setPointerCapture(e.pointerId); } catch { }
   hands.set(e.pointerId, { x: e.clientX, y: e.clientY }); stick.id = e.pointerId;
-  if (drive && hands.size > 1) { grip(); wheel(); } else stickAt(e);
+  if (drive) { grip(); wheel(); } else stickAt(e);
 });
 stickEl.addEventListener('pointermove', e => {
   const h = hands.get(e.pointerId); if (!h) return;
   h.x = e.clientX; h.y = e.clientY;
-  if (drive && hands.size > 1) wheel(); else if (e.pointerId === stick.id) stickAt(e);
+  if (drive) wheel(); else if (e.pointerId === stick.id) stickAt(e);
 });
 for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) stickEl.addEventListener(t, e => {
   if (!hands.delete(e.pointerId)) return;
-  if (!hands.size) { stick.id = null; push(0, 0); }
-  else if (drive && hands.size > 1) { grip(); wheel(); }
+  if (!hands.size) { stick.id = null; steer = 0; push(0, 0); }
+  else if (drive) { grip(); wheel(); }
   else { const [id, h] = [...hands][hands.size - 1]; stick.id = id; stickAt({ clientX: h.x, clientY: h.y }); }
 });
 const KEY = { ArrowLeft: [-1, 0], a: [-1, 0], ArrowRight: [1, 0], d: [1, 0], ArrowUp: [0, -1], w: [0, -1], ArrowDown: [0, 1], s: [0, 1] };
-function keyStick() { let x = 0, y = 0; for (const k of keys) { x += KEY[k][0]; y += KEY[k][1]; } push(x, y); }
+function keyStick() { let x = 0, y = 0; for (const k of keys) { x += KEY[k][0]; y += KEY[k][1]; } if (drive) { steer = Math.sign(x); pedal.gas = y < 0; pedal.brake = y > 0; } else push(x, y); }      // at the wheel: left and right steer, up is the gas, down the brake, R the gear
+function shift(g = -gear) { gear = g; thrv = 0; $('gear').classList.toggle('rev', gear < 0); }
+addEventListener('keydown', e => { if (drive && !e.repeat && e.key.toLowerCase() === 'r') shift(); });
+for (const [id, k] of [['gasp', 'gas'], ['brake', 'brake']]) {
+  const b = $(id);
+  b.addEventListener('pointerdown', e => { unlock(); e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch { } pedal[k] = true; b.classList.add('on'); });
+  for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(t, () => { pedal[k] = false; b.classList.remove('on'); });
+}
+$('gear').addEventListener('pointerdown', e => { unlock(); e.preventDefault(); sfx('tap'); shift(); });
 addEventListener('keydown', e => { const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; if (KEY[k] && !e.repeat && s && !demo) { keys.add(k); keyStick(); e.preventDefault(); } });
 addEventListener('keyup', e => { const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; if (keys.delete(k)) keyStick(); });
 addEventListener('blur', () => { keys.clear(); if (stick.id == null) push(0, 0); });
@@ -490,14 +500,20 @@ function frame(now) {
     if (toastT > 0 && (toastT -= dt) <= 0) $('toast').hidden = true;
     if (bannerT > 0 && (bannerT -= dt) <= 0) $('banner').hidden = true;
     const a = s.ps[me];
-    drive = !!(a && a.st === 'car' && s.car && s.car.by === me);
+    const was = drive; drive = !!(a && a.st === 'car' && s.car && s.car.by === me);
+    if (drive !== was) { hands.clear(); keys.clear(); stick.id = null; steer = 0; thrv = 0; pedal.gas = pedal.brake = false; push(0, 0); shift(1); }
     if (s.kind === 'final' && s.phase !== 'build' && s.timer < 7 && !mine(s)) { follow = false; R.cam.x += (HQX - R.cam.x) * Math.min(1, dt * 3); R.cam.y += (HQY - 20 - R.cam.y) * Math.min(1, dt * 3); }   // watch it land
     if (follow && a && a.st !== 'in') { R.cam.x += (a.x - R.cam.x) * Math.min(1, dt * 4); R.cam.y += (a.y - R.cam.y) * Math.min(1, dt * 4); }
     const noStick = !!panel || paused || !a || a.st === 'in' || !$('pause').hidden || !$('over').hidden;
     const inAim = !!mine(s) && panel === 'in' && !paused && $('pause').hidden && $('over').hidden, up = inAim ? Math.round(innerHeight - $('panel').getBoundingClientRect().top + 8) + 'px' : '';      // inside a place both sticks sit just above the panel
-    if (noStick && !inAim && (stick.x || stick.y)) { stick.id = null; hands.clear(); keys.clear(); push(0, 0); }
+    if (noStick && !inAim && (stick.x || stick.y || thrv)) { stick.id = null; hands.clear(); keys.clear(); steer = 0; thrv = 0; pedal.gas = pedal.brake = false; push(0, 0); }
+    if (drive && !noStick) {                             // the pedals: the gas winds it up, the brake stops it, and with neither it rolls to a halt
+      thrv = pedal.brake ? Math.max(0, thrv - 4 * dt) : pedal.gas ? Math.min(1, thrv + 2.2 * dt) : Math.max(0, thrv - 1.3 * dt);
+      stick.x = steer; stick.y = thrv > .16 ? -thrv * gear : 0; if (stick.y) follow = true;
+    }
+    $('pedals').hidden = !drive || noStick;
     stickEl.hidden = noStick && !inAim; stickEl.style.bottom = up; stickEl.classList.toggle('drive', drive);
-    stickEl.style.transform = drive ? `translateY(${stick.y * 9}px) rotate(${stick.x * 63}deg)` : ''; if (drive) knob.style.transform = '';      // at the wheel, the stick is a steering wheel
+    stickEl.style.transform = drive ? `rotate(${steer * 90}deg)` : ''; if (drive) knob.style.transform = '';      // at the wheel, the stick is a steering wheel
     $('acts').hidden = noStick; $('thr').hidden = !a || a.st === 'car';
     if (aim && (noStick || !a || a.st === 'car')) aim = null;
     const noAim = inAim ? false : noStick || a.st !== 'foot';
