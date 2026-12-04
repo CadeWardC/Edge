@@ -14,17 +14,17 @@ const ok = (cond, msg) => { if (!cond) { failed++; console.error('FAIL', msg); }
 const TOWERS = [[2, -3], [-3, -3], [2, 2], [-3, 2], [0, -3], [-1, 2], [2, 0], [-3, -1], [4, -1], [-5, 0], [0, 4], [-1, -5]];
 const ORDER = ['gun', 'gun', 'sniper', 'gun', 'flame', 'gun', 'sniper', 'light', 'gun', 'flame', 'sniper', 'gun'];
 function bot(s, o) {
-  if (s.hq.hp < s.hq.max - 90) act(s, { k: 'med' });
-  const keep = s.car && !s.radio && !s.endless ? RADIO.cost.mat : 0, save = s.res.mat < keep + 30;     // once there is a truck, some materials are put by for the radio
+  if (s.hq.hp < s.hq.max - 90) act(s, { k: 'mend' });
+  const keep = s.car && !s.radio && !s.endless ? RADIO.cost.scrap : 0, save = s.res.scrap < keep + 30;     // once there is a truck, some materials are put by for the radio
   if (s.parts >= RADIO.parts && s.phase === 'build' && s.round >= (o.call || 9)) act(s, { k: 'radio' });
   { const I = s.in, a = I ? I.me : s.ps[0], z = I ? s.pois[I.poi].zin.filter(z => z.awake) .sort((p, q) => Math.hypot(p.x - a.x, p.y - a.y) - Math.hypot(q.x - a.x, q.y - a.y))[0] : a.st === 'foot' && s.zs.filter(z => z.lurk < 0 && z.hp > 0).sort((p, q) => Math.hypot(p.x - a.x, p.y - a.y) - Math.hypot(q.x - a.x, q.y - a.y))[0];      // nobody shoots for you: aim at the nearest one
     if (Math.round(s.t / DT) % 6 === 0) act(s, { k: 'aim', x: z && Math.hypot(z.x - a.x, z.y - a.y) < 110 ? z.x - a.x : 0, y: z && Math.hypot(z.x - a.x, z.y - a.y) < 110 ? z.y - a.y : 0 }); }
   if (Math.round(s.t / DT) % 30) return;
   if (o.truck && s.round >= (o.car || 3) && (s.phase === 'build' || s.kind === 'scav') && !s.car) { if (act(s, { k: 'buycar' })) return; }
   if (!save) TOWERS.some(([dx, dy], i) => !bldAt(s, C + dx, C + dy) && (act(s, { k: 'build', type: ORDER[i], x: C + dx, y: C + dy }), true));
-  for (const b of s.blds) if (BUILD[b.type].range && s.res.cash > 220 && !save) act(s, { k: 'up', x: b.tx, y: b.ty });
-  if (s.res.mat > 40 + keep) for (let i = -6; i <= 5; i++) for (const [x, y] of [[i, -6], [i, 5], [-6, i], [5, i]]) if (!bldAt(s, C + x, C + y) && s.res.mat > 40 + keep) act(s, { k: 'build', type: (i + 6) % 4 === 3 ? 'wire' : i === 0 || i === -1 ? 'gate' : 'wall', x: C + x, y: C + y });
-  for (const b of s.blds) if ((b.type === 'wall' || b.type === 'gate') && s.res.mat > 90 + keep) act(s, { k: 'up', x: b.tx, y: b.ty });
+  for (const b of s.blds) if (BUILD[b.type].range && s.res.scrap > 110 && !save) act(s, { k: 'up', x: b.tx, y: b.ty });
+  if (s.res.scrap > 40 + keep) for (let i = -6; i <= 5; i++) for (const [x, y] of [[i, -6], [i, 5], [-6, i], [5, i]]) if (!bldAt(s, C + x, C + y) && s.res.scrap > 40 + keep) act(s, { k: 'build', type: (i + 6) % 4 === 3 ? 'wire' : i === 0 || i === -1 ? 'gate' : 'wall', x: C + x, y: C + y });
+  for (const b of s.blds) if ((b.type === 'wall' || b.type === 'gate') && s.res.scrap > 90 + keep) act(s, { k: 'up', x: b.tx, y: b.ty });
   const me = s.ps[0];                                    // on foot, go and pick up what the dead dropped, never far from the bunker
   if (me.st === 'foot') {
     const near = s.coins.filter(q => Math.hypot(q.x - HQX, q.y - HQY) < 130).sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y))[0];
@@ -38,9 +38,8 @@ function bot(s, o) {
     if (!next || act(s, { k: 'walk', x: next.x, y: next.y })) act(s, { k: 'leave' });
   }
   if (c && c.state === 'home') {
-    for (const u of ['ram', 'cargo', 'armor', 'lights']) if (s.res.cash > 200 && s.res.mat >= keep + 35) act(s, { k: 'carup', u });
+    for (const u of ['ram', 'cargo', 'armor', 'lights']) if (s.res.scrap > 110 + keep) act(s, { k: 'carup', u });
     if (!c.wp.length && c.hp > c.max * .7 && (s.kind === 'scav' && s.timer > 35 || s.phase === 'build' && s.timer > 18)) {
-      if (c.fuel < 60 && s.res.fuel < 20) act(s, { k: 'fuel' });
       let best = -1, bd = 1e9;
       s.pois.forEach((p, i) => { const d = Math.hypot(p.x - c.x, p.y - c.y) - (p.part === 1 ? 150 : 0); if ((p.crates.length || p.surv) && d < bd) { bd = d; best = i; } });
       if (best >= 0 && c.fuel > 30) act(s, { k: 'go', poi: best, clear: true });
@@ -98,13 +97,13 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   ok(hp(4) > hp(1) * 3, 'the fourth boss is the first one again, more than three times as tough');
 }
 {
-  const s = create(5), cash = s.res.cash;
-  ok(act(s, { k: 'build', type: 'gun', x: 2, y: 2 }) && s.res.cash === cash, 'nothing can be built far from camp');
+  const s = create(5), cash = s.res.scrap;
+  ok(act(s, { k: 'build', type: 'gun', x: 2, y: 2 }) && s.res.scrap === cash, 'nothing can be built far from camp');
   ok(act(s, { k: 'build', type: 'gun', x: C, y: C }) !== '', 'nor on the bunker');
   ok(act(s, { k: 'build', type: 'nuke', x: C + 3, y: C }) !== '' && act(s, null) !== '' && act(s, { k: 'go', x: NaN, y: 1 }) !== '', 'nonsense is refused');
-  s.res.cash = 0;
-  ok(/NEED 50 MORE CASH/.test(act(s, { k: 'build', type: 'gun', x: C + 3, y: C })), 'what cannot be paid for says what is missing');
-  s.res = { cash: 999, mat: 999, food: 0, gun: 9, med: 0, fuel: 0 };
+  s.res.scrap = 0;
+  ok(/NEED 25 MORE SCRAP/.test(act(s, { k: 'build', type: 'gun', x: C + 3, y: C })), 'what cannot be paid for says what is missing');
+  s.res = { scrap: 9999, food: 0, ammo: 999 };
   ok(act(s, { k: 'build', type: 'wall', x: C + 3, y: C }) === '' && act(s, { k: 'up', x: C + 3, y: C }) === '' && act(s, { k: 'up', x: C + 3, y: C }) === '' && act(s, { k: 'up', x: C + 3, y: C }) !== '' && bldAt(s, C + 3, C).max === BUILD.wall.hp[2], 'a wall is reinforced twice');
   ok(act(s, { k: 'buycar' }) === '' && Object.keys(CARUP).every(u => act(s, { k: 'carup', u }) === '') && s.car.up.ram === 1 && s.car.cap === 10, 'the truck takes every upgrade');
   act(s, { k: 'go', poi: 0, clear: true });
@@ -127,7 +126,7 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
     if (q.crates.some(c => !seen.has(c.x + c.y * IW)) || !seen.has(q.sv)) failed++, console.error('FAIL a crate or survivor cannot be reached in the', q.type);
   }
   ok(true, 'every crate and survivor in every place can be walked to');
-  { const t = create(9); t.res = { cash: 999, mat: 999, food: 9, gun: 1, med: 0, fuel: 0 }; act(t, { k: 'buycar' }); act(t, { k: 'go', poi: 2, clear: true });
+  { const t = create(9); t.res = { scrap: 9999, food: 9, ammo: 999 }; act(t, { k: 'buycar' }); act(t, { k: 'go', poi: 2, clear: true });
     for (let i = 0; i < 20 / DT && t.car.at < 0; i++) step(t);
     act(t, { k: 'enter', poi: 2 }); t.in.bag.push('gun'); t.in.me.hp = 1; t.pois[2].zin.push({ id: 0, type: 'brute', x: t.in.me.x, y: t.in.me.y - 20, hp: 999, max: 999, cd: 0, rp: 0, path: [], awake: true, dir: 1 });
     for (let i = 0; i < 20 / DT && t.in; i++) step(t);
@@ -139,7 +138,7 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
 
 // ---- building must never stall the game: every wall redraws the zombies' paths ----
 {
-  const s = create(1); s.res.mat = 9999; s.res.cash = 9999;
+  const s = create(1); s.res.scrap = 9999;
   let worst = 0, n = 0;
   for (let y = C - 8; y < C + 9; y++) for (let x = C - 8; x < C + 9; x++) { if (act(s, { k: 'build', type: (x + y) % 3 ? 'wall' : 'wire', x, y })) continue; n++; const t = performance.now(); step(s); worst = Math.max(worst, performance.now() - t); }
   ok(n > 150 && worst < 60, `working out the paths again after a wall goes up is quick (${worst.toFixed(1)} ms at worst)`);
@@ -152,7 +151,7 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   act(s, { k: 'move', x: a.x + 60, y: a.y + 40 }, 0);
   const x0 = a.x; for (let i = 0; i < 5 / DT; i++) step(s);
   ok(Math.abs(a.x - x0 - 60) < 2 && b.gx == null, 'a tap sends your own player walking, and nobody else');
-  s.res = { cash: 999, mat: 999, food: 30, gun: 5, med: 2, fuel: 50 };
+  s.res = { scrap: 9999, food: 30, ammo: 999 };
   act(s, { k: 'buycar' }, 0);
   ok(!act(s, { k: 'go', poi: 0, clear: true }, 0) && a.want && s.car.by < 0, 'sent off from a distance, the player walks to the truck first');
   for (let i = 0; i < 8 / DT && s.car.by < 0; i++) step(s);
@@ -193,10 +192,10 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
 {
   const mk = (s, x, y, hp = 40, type = 'walker') => { const z = { id: s.id++, type, x, y, hp, max: hp, spd: 0, cd: 9, hitcd: 0, ox: 0, oy: 0, lit: 0, lurk: 9, hx: x, hy: y, wx: x, wy: y, wt: 1e9, chase: false, dir: 1, e: -1 }; s.zs.push(z); return z; };
   const s = create(5), a = s.ps[0];
-  s.res.cash = 9999; s.res.mat = 999; s.res.gun = 9; s.res.fuel = 99;
+  s.res.scrap = 9999;
   ok(Object.keys(WEAPON).every(w => !act(s, { k: 'arm', w })) && Object.keys(s.own).length === 6 && a.w === 'flamer', 'every weapon can be bought, and the last one bought is in hand');
-  const cash = s.res.cash; act(s, { k: 'arm', w: 'bat' });
-  ok(s.res.cash === cash && a.w === 'bat', 'what the camp owns is swapped for nothing');
+  const cash = s.res.scrap; act(s, { k: 'arm', w: 'bat' });
+  ok(s.res.scrap === cash && a.w === 'bat', 'what the camp owns is swapped for nothing');
   act(s, { k: 'aim', x: 1, y: 0 });                    // nothing is fired unless the stick is pushed
   let z = mk(s, a.x + 14, a.y, 500), far = mk(s, a.x + 60, a.y, 500); const n0 = s.noise;
   for (let i = 0; i < 2 / DT; i++) step(s);
@@ -206,15 +205,15 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   for (let i = 0; i < 12 && two[0].hp === 500; i++) step(s);
   ok(two.every(q => q.hp < 500) && behind.hp === 500 && s.noise > n0 + 1, 'the shotgun hits everything in front of it, and is heard');
   s.zs = []; act(s, { k: 'arm', w: 'pistol' }); a.cd = 0; s.coins = [];
-  z = mk(s, a.x + 50, a.y, 5); const c0 = s.res.cash;
+  z = mk(s, a.x + 50, a.y, 5); const c0 = s.res.scrap;
   for (let i = 0; i < 20 && z.hp > 0; i++) step(s);
-  ok(z.hp <= 0 && s.res.cash === c0 + Math.ceil(ZOM.walker.cash * COIN.now) && s.coins.length === 1 && a.rage > 0, 'a kill pays part of its cash at once, drops the rest as a coin, and feeds the rage bar');
-  act(s, { k: 'move', x: s.coins[0].x, y: s.coins[0].y }); const c1 = s.res.cash;
+  ok(z.hp <= 0 && s.res.scrap === c0 && s.coins.length === 1 && s.coins[0].v === ZOM.walker.drop && a.rage > 0, 'a kill pays nothing by itself: it leaves scrap on the ground, and feeds the rage bar');
+  act(s, { k: 'move', x: s.coins[0].x, y: s.coins[0].y }); const c1 = s.res.scrap;
   for (let i = 0; i < 3 / DT && s.coins.length; i++) step(s);
-  ok(!s.coins.length && s.res.cash > c1 && s.ev.some(e => e.k === 'coin'), 'walking over a coin picks it up');
-  z = mk(s, a.x + 300, a.y, 5); z.hp = 0; s.zs.pop(); s.coins.push({ id: 1, x: 5, y: 5, v: 3, t: 1 }); const c2 = s.res.cash;
+  ok(!s.coins.length && s.res.scrap > c1 && s.ev.some(e => e.k === 'coin'), 'walking over the scrap picks it up');
+  z = mk(s, a.x + 300, a.y, 5); z.hp = 0; s.zs.pop(); s.coins.push({ id: 1, x: 5, y: 5, v: 3, t: 1 }); const c2 = s.res.scrap;
   for (let i = 0; i < 2 / DT; i++) step(s);
-  ok(!s.coins.length && s.res.cash === c2, 'a coin nobody fetches is gone after a few seconds');
+  ok(!s.coins.length && s.res.scrap === c2, 'a coin nobody fetches is gone after a few seconds');
   for (let i = 0; i < 9; i++) { const q = mk(s, a.x + 40, a.y, 1); a.cd = 0; step(s); }
   ok(a.fury > 0 && s.ev.some(e => e.k === 'rage'), 'kills in a row set a player raging');
   const x0 = a.x; act(s, { k: 'stick', x: 1, y: 0 }); for (let i = 0; i < 30; i++) step(s); act(s, { k: 'stick', x: 0, y: 0 });
@@ -236,7 +235,7 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   z = mk(s, s.fld[0].x, a.y, 60); z.lurk = 9;
   for (let i = 0; i < 5 / DT; i++) step(s);
   ok(z.hp <= 0 && act(s, { k: 'throw', t: 'molotov', x: 1, y: 1 }) === 'NONE LEFT', 'a molotov burns what stands in it');
-  ok(!act(s, { k: 'buythr', t: 'molotov' }) && s.thr.molotov === 1, 'more can be bought');
+  a.x = HQX; a.y = HQY + 40; ok(!act(s, { k: 'buythr', t: 'molotov' }) && s.thr.molotov === 1, 'more can be made at the workbench');
   s.zs = []; s.fld = []; a.tcd = 0;
   z = mk(s, a.x + 150, a.y + 140, 500); z.lurk = -1; z.spd = 20; z.cd = 0;
   act(s, { k: 'throw', t: 'decoy', x: a.x + 50, y: a.y + 100 }); a.w = 'bat'; const lx = s.fld[0].x, ly = s.fld[0].y;
@@ -265,7 +264,7 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   const t = create(9), pi = t.pois.findIndex(p => p.part === 1), p = t.pois[pi];
   ok(t.pois.filter(o => o.part === 1).length === RADIO.parts && t.pois.every(o => !o.part || (o.crates[0].k === 'part' && o.zin.some(z => z.type === 'warden'))), 'three places hold a radio part, each with a warden standing over it');
   ok(/MORE RADIO PART/.test(act(t, { k: 'radio' })), 'no radio without the parts');
-  t.res = { cash: 999, mat: 999, food: 99, gun: 1, med: 0, fuel: 99 }; act(t, { k: 'buycar' }); act(t, { k: 'go', poi: pi, clear: true });
+  t.res = { scrap: 9999, food: 99, ammo: 999 }; act(t, { k: 'buycar' }); act(t, { k: 'go', poi: pi, clear: true });
   for (let i = 0; i < 40 / DT && t.car.at < 0; i++) step(t);
   act(t, { k: 'enter', poi: pi }); p.zin.length = 0;
   t.car.cargo = ['food', 'food', 'food']; act(t, { k: 'walk', x: p.crates[0].x, y: p.crates[0].y });
@@ -297,7 +296,7 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   ok(a.x - x0 > 80 && Math.abs(a.y - y0) < 1, 'pushing the stick walks the player that way');
   act(s, { k: 'stick', x: 0, y: 0 }); step(s); const x1 = a.x; for (let i = 0; i < 30; i++) step(s);
   ok(a.x === x1 && a.gx == null, 'and letting go stops them');
-  s.res.cash = 999; s.res.mat = 999; act(s, { k: 'buycar' }); act(s, { k: 'move', x: s.car.x, y: s.car.y + 10 }); for (let i = 0; i < 6 / DT; i++) step(s);
+  s.res.scrap = 9999; act(s, { k: 'buycar' }); act(s, { k: 'move', x: s.car.x, y: s.car.y + 10 }); for (let i = 0; i < 6 / DT; i++) step(s);
   act(s, { k: 'board' }); const cx0 = s.car.x; act(s, { k: 'stick', x: 0, y: -1 }); for (let i = 0; i < 2 / DT; i++) step(s);
   ok(a.st === 'car' && s.car.state === 'out' && s.car.x - cx0 > 60 && Math.abs(s.car.y - GY) < 2, 'at the wheel, pushing up drives the truck the way it is facing');
   act(s, { k: 'stick', x: .7, y: -.7 }); for (let i = 0; i < 1 / DT; i++) step(s);
@@ -319,19 +318,19 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
 // ---- playing together: the rules for several players, and a guest's copy kept in step by the host's pictures ----
 {
   const a = create(77, 1), b = create(77, 4);
-  ok(b.res.cash > a.res.cash && b.np === 4 && create(77, 9).np === 4, 'a bigger crew starts with a little more, and four is the most');
+  ok(b.res.scrap > a.res.scrap && b.np === 4 && create(77, 9).np === 4, 'a bigger crew starts with a little more, and four is the most');
   act(a, { k: 'start' }); act(b, { k: 'start' }); step(a); step(b);
   ok(b.q.length > a.q.length, 'more players bring a bigger wave');
 
   const h = create(31, 2), g = create(31, 2); g.me = 1;
   ok(JSON.stringify(h.pois.map(p => [p.tx, p.ty, [...p.tiles]])) === JSON.stringify(g.pois.map(p => [p.tx, p.ty, [...p.tiles]])), 'both phones lay out the same map from the seed');
-  h.res = { cash: 999, mat: 999, food: 30, gun: 5, med: 2, fuel: 50 };
+  h.res = { scrap: 9999, food: 30, ammo: 999 };
   act(h, { k: 'build', type: 'gun', x: C - 4, y: C - 2 }, 1); act(h, { k: 'buycar' }, 1); act(h, { k: 'go', poi: 3, clear: true }, 1); act(h, { k: 'start' }, 1);
   const sync = () => apply(g, JSON.parse(JSON.stringify(snap(h))));
   for (let i = 0; i < 40 / DT && h.car.at < 0; i++) { step(h); if (i % 3 === 0) sync(); }
   sync();
   ok(h.car.at === 3 && g.car.at === 3 && g.blds.length === h.blds.length && g.zs.length === h.zs.length && g.round === 1, 'the guest sees the truck, the buildings and the zombies the host has');
-  ok(bldAt(g, C - 4, C - 2) && bldAt(g, C - 4, C - 2).type === 'gun' && left(g) === left(h) && g.res.cash === h.res.cash, 'and can read the camp as if it were its own');
+  ok(bldAt(g, C - 4, C - 2) && bldAt(g, C - 4, C - 2).type === 'gun' && left(g) === left(h) && g.res.scrap === h.res.scrap, 'and can read the camp as if it were its own');
   const kept = bldAt(g, C - 4, C - 2); sync();
   ok(bldAt(g, C - 4, C - 2) === kept, 'a building stays the same object from one picture to the next');
   ok(!act(h, { k: 'enter', poi: 3 }, 1) && h.in.by === 1, 'a guest can go inside');
@@ -350,7 +349,7 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
 }
 {
   // walls are solid, a gate is not, and the bunker is in the way
-  const s = create(9); s.timer = 1e9; s.res.mat = 999; const a = s.ps[0], T = 16;
+  const s = create(9); s.timer = 1e9; s.res.scrap = 9999; const a = s.ps[0], T = 16;
   const go = (x, y, secs = 20) => { act(s, { k: 'move', x, y }); for (let i = 0; i < secs / DT && a.gx != null; i++) step(s); };
   for (let x = C - 4; x <= C + 4; x++) act(s, { k: 'build', type: 'wall', x, y: C + 8 });
   a.x = HQX; a.y = (C + 7) * T + 8; a.jx = 0; a.jy = 1;
@@ -386,8 +385,32 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   act(s, { k: 'move', x: GX, y: GY + 10 });
   for (let i = 0; i < 120 / DT && a.bag.length; i++) step(s);
   ok(!a.bag.length && (JSON.stringify(s.res) !== before || s.surv > sv || !n) && (!n || s.ev.some(e => e.k === 'unload')), 'carried to the bunker, it goes into the stores');
-  a.bag = ['mat', 'mat']; a.hp = -1; step(s);
-  ok(a.st === 'down' && !a.bag.length, 'whoever goes down drops what they carry');
+  a.bag = ['scrap', 'scrap']; a.hp = -1; step(s);
+  ok(a.st === 'down' && !a.bag.length && s.coins.some(o => o.bag && o.bag.length === 2), 'whoever goes down drops what they carry, and it lies where they fell');
+  { const o = s.coins.find(o => o.bag); a.st = 'foot'; a.hp = 100; a.x = o.x + 60; a.y = o.y; a.gx = null; const sc = s.res.scrap; act(s, { k: 'move', x: o.x, y: o.y }); for (let i = 0; i < 5 / DT && !a.bag.length; i++) step(s);
+    ok(a.bag.length === 2 && !s.coins.some(o => o.bag), 'walking back over the bag picks it up again'); }
+}
+{
+  // bullets run out: a gun eats ammo, a box in the bag is broken open, and after that there is the knife
+  const s = create(9); s.timer = 1e9; const a = s.ps[0];
+  a.x = HQX + 300; a.y = HQY; a.ammo = 3; act(s, { k: 'aim', x: 1, y: 0 });
+  for (let i = 0; i < 1 / DT; i++) step(s);
+  ok(a.ammo < 3, 'every shot uses a bullet');
+  a.bag = ['ammo']; for (let i = 0; i < 3 / DT && a.bag.length; i++) step(s);
+  ok(!a.bag.length && a.ammo > 3 && s.ev.some(e => e.k === 'reload'), 'out of bullets, a box of ammo in the bag is broken open');
+  a.ammo = 0; s.ev = []; const z = { id: s.id++, type: 'walker', x: a.x + 14, y: a.y, hp: 500, max: 500, spd: 0, cd: 9, hitcd: 0, ox: 0, oy: 0, lit: 0, lurk: 9, hx: a.x, hy: a.y, wx: a.x, wy: a.y, wt: 1e9, chase: false, dir: 1, e: -1 }, far = { ...z, id: s.id++, x: a.x + 50 }; s.zs.push(z, far);
+  for (let i = 0; i < 2 / DT; i++) step(s);
+  ok(a.ammo === 0 && z.hp < 500 && far.hp === 500 && s.ev.some(e => e.k === 'dry'), 'with nothing left there is only the knife, at arm\'s length');
+  act(s, { k: 'arm', w: 'bat' }); s.own.bat = 1; act(s, { k: 'arm', w: 'bat' }); const h = z.hp; for (let i = 0; i < 1 / DT; i++) step(s);
+  ok(z.hp < h && a.ammo === 0, 'the bat never runs out');
+  s.zs = []; act(s, { k: 'aim', x: 0, y: 0 }); act(s, { k: 'arm', w: 'pistol' });
+  ok(/WORKBENCH/.test(act(s, { k: 'craft', what: 'ammo' })) && /WORKBENCH/.test(act(s, { k: 'buythr', t: 'flare' })) && /WORKBENCH/.test(act(s, { k: 'arm', w: 'rifle' })), 'nothing is made away from the workbench');
+  a.x = HQX; a.y = HQY + 40; s.res.ammo = 10; step(s);
+  ok(a.ammo === 10 && s.res.ammo === 0, 'at the bunker the pockets are filled from the stores');
+  const sc = s.res.scrap; ok(act(s, { k: 'craft', what: 'ammo' }) === '' && a.ammo === 30 && s.res.scrap < sc, 'the workbench turns scrap into bullets');
+  const b0 = s.band; ok(act(s, { k: 'craft', what: 'band' }) === '' && s.band === b0 + 1 && act(s, { k: 'band' }) !== '', 'and into bandages, which nobody unhurt needs');
+  a.hp = 30; ok(act(s, { k: 'band' }) === '' && a.hp === 80 && s.band === b0, 'a bandage puts back half your health');
+  s.hq.hp = 100; ok(act(s, { k: 'mend' }) === '' && s.hq.hp === 180, 'scrap patches the bunker');
 }
 {
   // inside a place the sticks work as they do outside, and nothing is fired for you
@@ -421,7 +444,7 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
 }
 {
   // the truck is stopped by walls too
-  const s = create(9); s.timer = 1e9; s.res.mat = 999; s.res.cash = 999; const a = s.ps[0];
+  const s = create(9); s.timer = 1e9; s.res.scrap = 9999; const a = s.ps[0];
   act(s, { k: 'buycar' }); const c = s.car;
   for (let y = C - 3; y <= C + 5; y++) act(s, { k: 'build', type: 'wall', x: C + 4, y });
   a.x = c.x + 8; a.y = c.y + 10; act(s, { k: 'board' }); act(s, { k: 'stick', x: 0, y: -1 });

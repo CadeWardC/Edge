@@ -1,7 +1,7 @@
 // The page: menus, the HUD, touch controls and the game loop. The game itself is in sim.js; this file only
 // turns taps into commands (act) and what happened (s.ev) into pictures, sounds and words.
-import { T, C, HQX, HQY, GX, GY, RES, BUILD, POI, CAR, CARUP, MED_HEAL, ZOM, WEAPON, THROW, THROW_R, RADIO, DAY } from './data.js';
-import { create, step, act, missing, tileFree, bldAt, repairCost, sellValue, left, upkeep, feastCost, rifles, fireMul, todName, bossOf, mine, waveMul, EDGES, DT } from './sim.js';
+import { T, C, HQX, HQY, GX, GY, RES, BUILD, POI, CAR, CARUP, BAND, AMMO, MEND, PLAYER, ZOM, WEAPON, THROW, THROW_R, RADIO, DAY } from './data.js';
+import { create, step, act, missing, tileFree, bldAt, repairCost, sellValue, left, upkeep, feastCost, rifles, fireMul, todName, bossOf, mine, atBench, waveMul, EDGES, DT } from './sim.js';
 import { snap, apply, ease } from './sync.js';
 import { hostRoom, joinRoom, makeCode } from './net.js';
 import { makeChat, clean, tooSoon } from './chat.js';
@@ -44,7 +44,7 @@ function cmd(c, quiet) {
 
 // ---- panels above the bottom bar. Each is built once when opened; `ups` keeps its numbers fresh. ----
 let ups = [], tab = 'arms', thrSel = 'molotov', duskFor = -1;
-const TABS = { arms: 'ITEMS', build: 'BUILD', car: 'TRUCK', camp: 'CAMP' };
+const TABS = { arms: 'ITEMS', bench: 'BENCH', build: 'BUILD', car: 'TRUCK', camp: 'CAMP' };
 const P = $('panel');
 function el(tag, cls, html, parent = P) { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; parent.appendChild(e); return e; }
 function btn(parent, html, fn, fresh) { const b = el('button', '', html, parent); b.onclick = () => { unlock(); sfx('tap'); fn(b); refresh(); }; if (fresh) ups.push(() => fresh(b)); return b; }
@@ -83,14 +83,13 @@ function open(name, keep) {
   } else if (name === 'car') {
     if (!s.car) {
       head('NO TRUCK YET');
-      el('p', '', 'A pickup to send out to the marked places for food, guns, cash, materials, medkits and fuel, and to bring survivors home.');
+      el('p', '', 'A pickup that carries far more than your bag, and brings survivors home. It fills its tank at the bunker.');
       const g = el('div', 'grid two');
-      btn(g, `BUY THE TRUCK<small>${costH(CAR.cost)}</small>`, () => { if (cmd({ k: 'buycar' })) { open('car'); toast('TAP A MARKED PLACE TO SEND THE TRUCK'); } }, x => x.classList.toggle('no', !!missing(s, CAR.cost)));
+      btn(g, `FIX UP THE TRUCK<small>${costH(CAR.cost)}</small>`, () => { if (cmd({ k: 'buycar' })) { open('car'); toast('TAP A MARKED PLACE TO SEND THE TRUCK'); } }, x => x.classList.toggle('no', !!missing(s, CAR.cost)));
     } else {
       const c = s.car, t = head(''), g = el('div', 'grid');
       btn(g, '', () => cmd({ k: c.by === me ? 'exit' : 'board' }), x => { x.innerHTML = c.by === me ? 'GET<br>OUT' : 'GET<br>IN'; x.classList.toggle('no', c.state === 'wreck' || (c.by >= 0 && c.by !== me)); });
       btn(g, 'DRIVE<br>HOME', () => cmd({ k: 'home' }), x => x.classList.toggle('no', c.state !== 'out' || (c.by >= 0 && c.by !== me)));
-      btn(g, `BUY FUEL +${CAR.fuelBuy}<small>${costH(CAR.fuelCost)}</small>`, () => { if (cmd({ k: 'fuel' })) sfx('coin'); }, x => x.classList.toggle('no', !!missing(s, CAR.fuelCost)));
       btn(g, '', () => { garage = !garage; open('car', true); }, x => { x.textContent = garage ? 'CLOSE GARAGE' : 'GARAGE'; x.classList.toggle('on', garage); });
       if (garage) {
         const u = el('div', 'grid two'); u.style.marginTop = '3px';
@@ -107,21 +106,33 @@ function open(name, keep) {
   } else if (name === 'in') {
     const I = mine(s), t = el('h3', '', '<span></span>').firstChild, g = el('div', 'grid two'), p = el('p');
     btn(g, `WALK OUT<em>${I && I.foot ? 'Carry the bag home yourself' : 'The bag goes in the truck'}</em>`, () => cmd({ k: 'leave' }));
-    btn(g, '', () => { if (cmd({ k: 'med' })) sfx('up'); }, x => { x.innerHTML = `MEDKIT FOR THE BUNKER<small>${ic('med')}${s.res.med} LEFT</small>`; x.classList.toggle('no', !s.res.med || s.hq.hp >= s.hq.max); });
+    btn(g, '', () => { if (cmd({ k: 'band' })) sfx('up'); }, x => { x.innerHTML = `BANDAGE<em>+${BAND.heal} health</em><small>${ic('band')}${s.band} LEFT</small>`; x.classList.toggle('no', !s.band || !I || I.me.hp >= I.me.max); });
     p.innerHTML = '<b>Left stick</b> to walk, <b>orange stick</b> to shoot. Stop beside <b>a crate</b> to search it; push down onto <b>the green mat</b> to leave. Hurt too badly, you lose the bag.';
     ups.push(() => { if (mine(s) !== I) return; const room = I.cap; set(t, `${POI[s.pois[I.poi].type].name} · HEALTH ${Math.max(0, Math.ceil(I.me.hp))}/${I.me.max} · BAG ${I.bag.length}/${room}`, 'textContent'); t.style.color = I.me.hp < 25 ? '#ef7d57' : ''; });
   } else if (name === 'arms') {
-    const t = head(''), g = el('div', 'grid two'), a = s.ps[me];
+    const t = head(''), a = s.ps[me], bg = el('p', 'bagrow'), g = el('div', 'grid two');
     for (const k in WEAPON) {
       const d = WEAPON[k], per = d.noise * d.rate, snd = !per ? 'Silent.' : per < .6 ? 'Quiet.' : per < 1.3 ? 'Loud.' : 'Very loud.';
-      btn(g, '', () => { if (cmd({ k: 'arm', w: k })) sfx('build'); }, x => { const own = s.own[k], mine = a.w === k; x.innerHTML = `${d.name}<em>${d.desc} <b>${snd}</b></em><small>${mine ? 'IN YOUR HANDS' : own ? 'TAKE IT' : costH(d.cost)}</small>`; x.classList.toggle('on', mine); x.classList.toggle('no', !own && !!missing(s, d.cost)); });
+      const b = btn(g, '', () => { if (cmd({ k: 'arm', w: k })) sfx('build'); }, x => { const mine = a.w === k; x.hidden = !s.own[k]; x.innerHTML = `${d.name}<em>${d.desc} <b>${snd}</b> ${d.use ? '' : '<b>Needs no ammo.</b>'}</em><small>${mine ? 'IN YOUR HANDS' : 'TAKE IT'}</small>`; x.classList.toggle('on', mine); });
     }
-    const g2 = el('div', 'grid three'); g2.style.marginTop = '3px';
-    for (const k in THROW) { const d = THROW[k]; btn(g2, '', () => { thrSel = k; }, x => { x.innerHTML = `${ic(k)}${d.name} ×${s.thr[k]}<em>${d.desc}</em><small>${thrSel === k ? 'READY TO THROW' : 'TAKE IN HAND'}</small>`; x.classList.toggle('on', thrSel === k); }); }
-    const g3 = el('div', 'grid three'); g3.style.marginTop = '3px';
-    for (const k in THROW) { const d = THROW[k]; btn(g3, '', () => { if (cmd({ k: 'buythr', t: k })) sfx('coin'); }, x => { x.innerHTML = `BUY ONE<small>${costH(d.cost)}</small>`; x.classList.toggle('no', !!missing(s, d.cost)); }); }
-    el('p', '', 'Whatever the camp owns, anyone can take. <b>Loud weapons draw a bigger wave next round.</b> The one in hand sits by the PACK button: drag from it to where it should land, or just tap it.');
-    ups.push(() => set(t, `WEAPONS · ${WEAPON[a.w].name} IN HAND`, 'textContent'));
+    const g2 = el('div', 'grid'); g2.style.marginTop = '3px';
+    for (const k in THROW) { const d = THROW[k]; btn(g2, '', () => { thrSel = k; }, x => { x.innerHTML = `${ic(k)}${d.name} ×${s.thr[k]}<small>${thrSel === k ? 'IN HAND' : 'TAKE'}</small>`; x.classList.toggle('on', thrSel === k); x.classList.toggle('no', !s.thr[k]); }); }
+    btn(g2, '', () => { if (cmd({ k: 'band' })) sfx('up'); }, x => { const I = mine(s), hurt = I ? I.me.hp < I.me.max : a.hp < a.max; x.innerHTML = `${ic('band')}BANDAGE ×${s.band}<small>USE: +${BAND.heal} HEALTH</small>`; x.classList.toggle('no', !s.band || !hurt); });
+    el('p', '', 'Guns eat <b>ammo</b>; with none left you are down to the knife. At the bunker your pockets fill from the stores, and a box of ammo in your bag is broken open when you run dry. What is in the bag only counts once you carry it home.');
+    ups.push(() => {
+      const I = mine(s), bag = I ? [...(I.foot ? a.bag : []), ...I.bag] : a.bag || [], cap = I && !I.foot ? I.cap : PLAYER.bag;
+      set(t, `YOUR PACK · ${WEAPON[a.w].name}`, 'textContent');
+      set(bg, `${ic('ammo')}<b>${Math.floor(a.ammo)}</b> in your pockets &nbsp; ${ic('bag')}<b>${bag.length}/${cap}</b> ${bag.filter(k => k !== '+').map(k => k === 'part' ? ic('radio') : ic(k)).join('') || 'bag empty'}`);
+    });
+  } else if (name === 'bench') {
+    const t = head(''), a = s.ps[me], g = el('div', 'grid three'), near = () => atBench(s, a);
+    const make = (html, c, cost, why) => btn(g, '', () => { if (cmd(c)) sfx('build'); }, x => { const w = why ? why() : ''; x.innerHTML = html() + `<small>${w || costH(cost)}</small>`; x.classList.toggle('no', !near() || !!w || !!missing(s, cost)); });
+    make(() => `${ic('ammo')}${AMMO.n} BULLETS<em>For the stores and your pockets</em>`, { k: 'craft', what: 'ammo' }, AMMO.cost);
+    make(() => `${ic('band')}BANDAGE ×${s.band}<em>+${BAND.heal} health, anywhere</em>`, { k: 'craft', what: 'band' }, BAND.cost, () => s.band >= 9 ? 'PLENTY' : '');
+    for (const k in THROW) { const d = THROW[k]; make(() => `${ic(k)}${d.name} ×${s.thr[k]}<em>${d.desc}</em>`, { k: 'buythr', t: k }, d.cost, () => s.thr[k] >= 9 ? 'PLENTY' : ''); }
+    for (const k in WEAPON) { const d = WEAPON[k]; if (d.cost) make(() => `${d.name}<em>${d.desc}${d.use ? '' : ' Needs no ammo.'}</em>`, { k: 'arm', w: k }, d.cost, () => s.own[k] ? 'MADE' : ''); }
+    const p = el('p');
+    ups.push(() => { const n = near(); set(t, n ? 'WORKBENCH' : 'WORKBENCH · NOT IN REACH', 'textContent'); t.style.color = n ? '' : '#ef7d57'; set(p, n ? 'Everything here is made out of <b>scrap</b>: the dead drop it, and the hardware store is full of it.' : '<b>The workbench is at the bunker.</b> Walk home to make things.'); });
   } else if (name === 'camp') {
     const t = head(''), g = el('div', 'grid two'), p = el('p');
     btn(g, '', () => { if (cmd({ k: 'radio' })) open(''); }, x => {
@@ -131,11 +142,11 @@ function open(name, keep) {
     btn(g, '', () => { if (cmd({ k: 'start' })) open(''); }, x => { x.innerHTML = s.phase === 'build' ? 'WAIT FOR NIGHT<em>Skip what is left of the day</em>' : 'IT IS NIGHT<em>Hold on until morning</em>'; x.classList.toggle('no', s.phase !== 'build'); });
     const fo = el('p', 'fore'); ups.push(() => set(fo, foreText()));
     btn(g, '', () => { if (cmd({ k: 'feast' })) sfx('up'); }, x => { x.innerHTML = s.feast ? 'FEASTING<em>+30% fire rate, repairs x2 this round</em>' : `FEAST<em>+30% fire rate, repairs x2 for a round</em><small>${costH({ food: feastCost(s) })}</small>`; x.classList.toggle('no', s.feast || !!missing(s, { food: feastCost(s) })); });
-    btn(g, '', () => { if (cmd({ k: 'med' })) sfx('up'); }, x => { x.innerHTML = `USE A MEDKIT<em>Heals the bunker by ${MED_HEAL}</em><small>${ic('med')}${s.res.med} LEFT</small>`; x.classList.toggle('no', !s.res.med || s.hq.hp >= s.hq.max); });
+    btn(g, '', () => { if (cmd({ k: 'mend' })) sfx('up'); }, x => { x.innerHTML = `PATCH THE BUNKER<em>Mends it by ${MEND.heal}</em><small>${costH(MEND.cost)}</small>`; x.classList.toggle('no', s.hq.hp >= s.hq.max || !!missing(s, MEND.cost)); });
     ups.push(() => {
       set(t, `CAMP · ${s.surv} SURVIVOR${s.surv === 1 ? '' : 'S'} · ${rifles(s)} RIFLE${rifles(s) === 1 ? '' : 'S'}`, 'textContent');
       const food = s.fed > 0 ? '<b>Well fed:</b> towers fire 15% faster, repairs are half as fast again and the bunker mends itself.' : s.fed < 0 ? '<b>Starving:</b> towers fire 25% slower, repairs crawl and people may leave.' : '<b>Fed.</b> Keep twice a round\'s food in store after the meal to be well fed.';
-      const m = `${food} Each survivor eats 1 food a round (${upkeep(s)} now), fires a rifle from the bunker if there is a gun for them, and repairs what is damaged. Bring more home from the places marked SOS.`;
+      const m = `${food} Each survivor eats 1 food a round (${upkeep(s)} now), fires from the bunker if the camp has a weapon for them, and repairs what is damaged. Bring more home from the places marked SOS.`;
       if (p.innerHTML !== m) p.innerHTML = m;
     });
   }
@@ -162,7 +173,8 @@ function hud() {
   } else set(day, s.kind === 'final' ? `RESCUE IN ${mmss(s.timer)}` : s.kind === 'scav' ? `QUIET NIGHT ${s.round} · ${mmss(s.timer)}` : `NIGHT ${s.round} · ${left(s)} LEFT`, 'textContent');
   day.className = 'chip' + (s.phase !== 'build' ? ' night' : s.timer < DAY.dusk ? ' dusk' : '');
   const h = I ? I.me.hp : a ? a.hp : 0, mx = I ? I.me.max : a ? a.max : 1;
-  set(hp, a && a.st === 'down' && !I ? 'DOWN' : `${ic('med')}${Math.max(0, Math.ceil(h))}`); hp.className = 'chip' + (h < mx * .35 ? ' low' : '');
+  const wp = a && WEAPON[a.w], am = a ? Math.floor(a.ammo) : 0;
+  set(hp, a && a.st === 'down' && !I ? 'DOWN' : `${ic('med')}${Math.max(0, Math.ceil(h))}${wp && wp.use ? ` <span class="${am < 8 ? 'low' : ''}">${ic('ammo')}${am}</span>` : ''}`); hp.className = 'chip' + (h < mx * .35 ? ' low' : '');
   const boss = s.zs.find(z => ZOM[z.type].boss), bb = $('bossBar');
   bb.hidden = !boss;
   if (boss) { bb.firstElementChild.style.width = Math.max(0, boss.hp / boss.max * 100).toFixed(0) + '%'; set($('bossTxt'), ZOM[boss.type].boss, 'textContent'); }
@@ -217,12 +229,16 @@ function events() {
       case 'enter': sfx('build'); break;
       case 'out': sfx('coin'); toast(e.n ? (e.foot ? `OUT WITH ${e.n} IN THE BAG. CARRY IT TO THE BUNKER` : `OUT WITH ${e.n} IN THE BAG. HEADING HOME`) : 'OUT EMPTY-HANDED'); break;
       case 'cant': if (e.by === me) toast(e.why); break;
-      case 'spill': if (e.by === me && e.n) toast('YOU DROPPED WHAT YOU WERE CARRYING'); break;
+      case 'spill': if (e.by === me && e.n) toast('YOUR BAG LIES WHERE YOU FELL. GO BACK FOR IT'); break;
+      case 'pickbag': if (e.by === me) { sfx('loot'); toast('GOT THE BAG BACK'); } break;
+      case 'dry': if (e.by === me) { sfx('err'); toast('OUT OF AMMO: DOWN TO THE KNIFE', true); } break;
+      case 'reload': if (e.by === me) { sfx('loot'); toast('BROKE OPEN A BOX OF AMMO'); } break;
+      case 'band': if (e.by === me) sfx('up'); break;
       case 'ko': sfx('lose'); banner('DRIVEN OUT', e.why === 'truck' ? 'The truck was wrecked' : e.n ? 'The bag was lost. Tap the place to try again.' : 'Tap the place to try again.', true); break;
       case 'wreck': sfx('boom'); if (!demo) banner('TRUCK WRECKED', 'The cargo is lost. It is being towed home.', true); break;
       case 'unload': {
         sfx('coin');
-        const g = e.got, parts = Object.keys(g).filter(k => k !== 'surv').map(k => `+${g[k]} ${k === 'mat' ? 'materials' : k === 'gun' ? 'guns' : k === 'med' ? 'medkits' : k}`);
+        const g = e.got, parts = Object.keys(g).filter(k => k !== 'surv').map(k => `+${g[k]} ${k}`);
         if (g.surv) parts.unshift(`${g.surv} survivor${g.surv > 1 ? 's' : ''} joined`);
         if (g.part && !demo) { sfx('win'); if (s.parts >= RADIO.parts) banner('ALL THREE PARTS', 'Build the radio under CAMP when you are ready for the last night', false, 4.5); else banner(`RADIO PART ${s.parts} OF ${RADIO.parts}`, 'The warden had friends. They know where it went', false, 3); R.pop(GX, GY - 30, '+RADIO PART', '#73eff7'); }
         if (!demo) toast('UNLOADED: ' + parts.join(', '));
@@ -233,14 +249,14 @@ function events() {
         if (demo) break;
         if (e.kind === 'final') { sfx('roar'); banner('THE LAST NIGHT', 'They come from every side. Hold until the helicopter lands', true, 4.5); }
         else if (e.kind === 'boss') { sfx('roar'); banner(`NIGHT ${e.round}: BOSS`, e.boss + ' is coming', true, 3.4); }
-        else if (e.kind === 'scav') { sfx('clear'); banner(`A QUIET NIGHT`, s.car ? 'Few zombies. Take the truck out!' : 'Few zombies. Buy the truck and go look for supplies!', false, 3.4); }
+        else if (e.kind === 'scav') { sfx('clear'); banner(`A QUIET NIGHT`, s.car ? 'Few zombies. Take the truck out!' : 'Few zombies. Go look for supplies!', false, 3.4); }
         else { sfx('horn'); banner(`NIGHT ${e.round}`, e.loud >= 112 ? 'The noise drew more of them' : e.why === 'breach' ? 'They remember the way in' : `${todName(s.night)}${WX[s.wx]}`, e.loud >= 112, 2.2); }
         break;
       case 'boss': sfx('roar'); break;
       case 'clear':
         if (demo) break;
         sfx('clear');
-        toast(`MORNING. YOU LIVED THROUGH NIGHT ${e.round}: +${e.cash} CASH` + (e.left ? ' · A HUNGRY SURVIVOR LEFT' : e.fed < 0 ? ' · THE CAMP IS STARVING' : ''), e.fed < 0);
+        toast(`MORNING. YOU LIVED THROUGH NIGHT ${e.round}: +${e.cash} SCRAP FROM THE WRECKAGE` + (e.left ? ' · A HUNGRY SURVIVOR LEFT' : e.fed < 0 ? ' · THE CAMP IS STARVING' : ''), e.fed < 0);
         break;
       case 'over': if (!demo) end(false); break;
       case 'won': if (!demo) end(true); break;
@@ -262,7 +278,7 @@ function start(seed = (Math.random() * 2 ** 31) | 0, n = 1) { duskFor = -1;
   for (const id of ['menu', 'lobby', 'over', 'pause', 'help']) show(id, false);
   show('hud', true); document.body.classList.add('playing');
   open('');
-  banner('HOLD THE CAMP', (n > 1 ? n + ' of you, one camp. ' : 'Find 3 radio parts to call for rescue. ') + 'First wave from the ' + EDGES[s.next.edges[0]][0].toLowerCase(), false, 4);
+  banner('HOLD THE CAMP', (n > 1 ? n + ' of you, one camp. ' : 'Find 3 radio parts to call for rescue. ') + 'Tonight they come from the ' + EDGES[s.next.edges[0]][0].toLowerCase(), false, 4);
 }
 function end(won) {
   const done = won ? s.round : s.round - 1, b = Math.max(+store.get('best') || 0, done);
@@ -280,7 +296,7 @@ function menu() {
 }
 function backdrop() {                                  // behind the menu, a camp plays by itself
   demo = true; s = create(20261204); paused = false; speed = 1;
-  s.res.cash = 900; s.res.mat = 400; s.res.gun = 6;
+  s.res.scrap = 2000;
   for (const [type, x, y] of [['gun', 26, 21], ['gun', 21, 26], ['sniper', 21, 21], ['flame', 27, 26], ['light', 24, 20], ['gun', 27, 23]]) act(s, { k: 'build', type, x: x + C - 24, y: y + C - 24 });
   for (let i = 19; i <= 28; i++) for (const [x, y] of [[i, 18], [i, 29], [18, i], [29, i]]) act(s, { k: 'build', type: i % 5 === 3 ? 'wire' : 'wall', x: x + C - 24, y: y + C - 24 });
   R.setWorld(s, true);
@@ -506,7 +522,7 @@ $('code').oninput = () => { $('code').value = $('code').value.toUpperCase().repl
 const chat = makeChat({
   active: () => !!(conn || room),
   place: { top: 'calc(env(safe-area-inset-top, 0px) + 122px)', right: 'calc(env(safe-area-inset-right, 0px) + 6px)' },
-  phrases: ['On it', 'Help at the wall!', 'I will take the truck', 'Need cash', 'Start?', 'Nice!', 'Thanks', 'Again?'],
+  phrases: ['On it', 'Help at the wall!', 'I will take the truck', 'Need ammo', 'Start?', 'Nice!', 'Thanks', 'Again?'],
   send: text => { if (conn) conn.send({ k: 'chat', text }); else if (room && lobby[0]) said(lobby[0], text); },
 });
 function said(p, text) {

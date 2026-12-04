@@ -1,7 +1,7 @@
 // The game itself: the camp, the rounds, the zombies, the towers and the truck. No DOM and no network, so the
 // same code runs in the browser and in the headless tests. Everything the player does comes in through act(),
 // and every random number comes from the seed, so a run can be replayed (and later shared between phones).
-import { T, N, C, W, HQX, HQY, GX, GY, BUILD_R, START, BUILD, SELL, ZOM, BOSSES, BOSS_GROW, POI, CRATE, CAR, CARUP, RES_NAME, MED_HEAL, PLAYER, WEAPON, THROW, THROW_R, START_THROW, RADIO, RAGE, COIN, NOISE, DAY } from './data.js';
+import { T, N, C, W, HQX, HQY, GX, GY, BUILD_R, START, BUILD, SELL, ZOM, BOSSES, BOSS_GROW, POI, CRATE, CAR, CARUP, RES_NAME, BAND, AMMO, MEND, BENCH_R, KNIFE, PLAYER, WEAPON, THROW, THROW_R, START_THROW, RADIO, RAGE, COIN, NOISE, DAY } from './data.js';
 
 export const DT = 1 / 30;
 export const IW = 11, IH = 13, DOOR = 5 + (IH - 1) * IW;      // the inside of a place: tiles across and down, and its door
@@ -74,7 +74,7 @@ function weighted(s, w) {
 export function create(seed, players = 1) {
   const np = Math.max(1, Math.min(4, players | 0)), s = {
     seed, np, me: 0, r: seed | 0, t: 0, id: 1, round: 0, phase: 'build', kind: '', timer: DAY.secs, roundT: 0, endless: false,
-    res: { ...START, cash: START.cash + 40 * (np - 1), mat: START.mat + 20 * (np - 1), food: START.food + 2 * (np - 1) }, surv: 2, hq: { hp: 300, max: 300 }, hqcd: 0, fed: 0, feast: false, kills: 0,
+    res: { ...START, scrap: START.scrap + 25 * (np - 1), food: START.food + 2 * (np - 1), ammo: START.ammo + 30 * (np - 1) }, band: BAND.start + np - 1, surv: 2, hq: { hp: 300, max: 300 }, hqcd: 0, fed: 0, feast: false, kills: 0,
     grid: new Array(N * N).fill(null), blds: [], zs: [], q: [], car: null, pois: [], map: new Uint8Array(N * N),
     ps: [], in: null, sol: new Uint8Array(N * N),
     noise: 0, own: { pistol: 1 }, thr: { ...START_THROW }, coins: [], fld: [], parts: 0, radio: 0, breach: [0, 0, 0, 0], scav: [0, 0, 0, 0], mem: -1,
@@ -85,7 +85,7 @@ export function create(seed, players = 1) {
   genMap(s);
   for (let x = C - 3; x <= C + 2; x++) { put(s, 'wall', x, C - 5); put(s, 'wall', x, C + 5); }
   put(s, 'gun', C + 2, C - 3);
-  for (let i = 0; i < np; i++) s.ps.push({ id: i, x: GX + (i - (np - 1) / 2) * 12, y: GY + 16, gx: null, gy: null, hp: PLAYER.hp, max: PLAYER.hp, cd: 0, dir: 1, st: 'foot', t: 0, want: null, bag: [], goin: null, pp: -1, moving: false, w: 'pistol', rage: 0, fury: 0, rt: 0, rv: 0, tcd: 0, ping: 0 });
+  for (let i = 0; i < np; i++) s.ps.push({ id: i, x: GX + (i - (np - 1) / 2) * 12, y: GY + 16, gx: null, gy: null, hp: PLAYER.hp, max: PLAYER.hp, cd: 0, dir: 1, st: 'foot', t: 0, want: null, bag: [], goin: null, pp: -1, moving: false, w: 'pistol', ammo: PLAYER.ammo, rage: 0, fury: 0, rt: 0, rv: 0, tcd: 0, ping: 0 });
   restock(s, 0);
   s.next = forecast(s, 1);
   return s;
@@ -234,7 +234,7 @@ function inside(s) {
     if (me.search >= .7) {
       me.goal = null; me.search = 0;
       const cr = g.surv ? null : p.crates.indexOf(g.crate), k = g.surv ? (p.surv > 0 ? 'surv' : '') : cr >= 0 ? g.crate.k : '';
-      const now = k === 'w' || k === 'thr', wt = k === 'part' ? RADIO.weight : 1;      // weapons and things to throw are taken in hand, not in the bag
+      const now = k === 'w' || k === 'thr' || k === 'band', wt = k === 'part' ? RADIO.weight : 1;      // weapons and things to throw are taken in hand, not in the bag
       if (k && !now && I.bag.length + wt > I.cap) s.ev.push({ k: 'full', in: true, part: k === 'part' });
       else if (k) {
         let kind = k, name = '';
@@ -242,15 +242,16 @@ function inside(s) {
         s.scav[sideOf(p)]++;
         if (k === 'w') {
           const list = Object.keys(WEAPON).filter(w => !s.own[w]), w = list[Math.floor(rnd(s) * list.length)], a = s.ps[I.by];
-          if (!w) { kind = 'gun'; s.res.gun++; } else { s.own[w] = 1; name = WEAPON[w].name; if (a && a.w === 'pistol') a.w = w; }
-        } else if (k === 'thr') { const t = Object.keys(THROW)[Math.floor(rnd(s) * 3)]; s.thr[t] += 2; name = '2 ' + THROW[t].name + 'S'; }
+          if (!w) { kind = 'ammo'; if (a) a.ammo += CRATE.ammo; } else { s.own[w] = 1; name = WEAPON[w].name; if (a && a.w === 'pistol') a.w = w; }
+        } else if (k === 'band') { s.band += 2; name = '2 BANDAGES'; }
+        else if (k === 'thr') { const t = Object.keys(THROW)[Math.floor(rnd(s) * 3)]; s.thr[t] += 2; name = '2 ' + THROW[t].name + 'S'; }
         else if (k === 'part') { p.part = 2; I.bag.push('part', '+', '+', '+'); for (const z of p.zin) z.awake = true; s.ev.push({ k: 'alarm', in: true, guard: p.zin.some(z => z.type === 'warden') }); }
         else I.bag.push(k);
         s.ev.push({ k: 'loot', in: true, x: g.x, y: g.y, kind, name });
       }
     }
   }
-  const av = s.ps[I.by], wp = WEAPON[av && av.w] || WEAPON.pistol;
+  const av = s.ps[I.by], wp = av ? gun(s, av, I.bag) : WEAPON.pistol;
   const ang = av && (av.ax || av.ay) ? Math.atan2(av.ay, av.ax) : null, wide = wp.melee ? 1.1 : wp.flame || wp.cone ? .6 : .42;      // nobody shoots for you in here either
   let near = null, nd = wp.melee ? 26 : 76;
   for (const z of p.zin) {
@@ -265,15 +266,15 @@ function inside(s) {
     if (dl <= mv) { z.x = tx; z.y = ty; z.path.shift(); } else { z.x += dx / dl * mv; z.y += dy / dl * mv; if (Math.abs(dx) > 1) z.dir = dx > 0 ? 1 : -1; }
   }
   if (!near && ang != null && me.cd <= 0) {            // a shot at nothing: heard all the same
-    me.cd = 1 / wp.rate; loud(s, wp.noise * .5); if (Math.abs(av.ax) > .2) me.dir = av.ax > 0 ? 1 : -1;
-    const r = wp.melee ? 14 : 40; s.ev.push({ k: wp.melee ? 'swing' : wp.cone ? 'blast' : wp.flame ? 'flame' : 'shot', in: true, w: av.w, x: me.x, y: me.y - 6, tx: me.x + av.ax * r, ty: me.y - 6 + av.ay * r });
+    me.cd = 1 / wp.rate; spend(av, wp); loud(s, wp.noise * .5); if (Math.abs(av.ax) > .2) me.dir = av.ax > 0 ? 1 : -1;
+    const r = wp.melee ? 14 : 40; s.ev.push({ k: wp.melee ? 'swing' : wp.cone ? 'blast' : wp.flame ? 'flame' : 'shot', in: true, w: wp === KNIFE ? 'bat' : av.w, x: me.x, y: me.y - 6, tx: me.x + av.ax * r, ty: me.y - 6 + av.ay * r });
   }
   if (near && me.cd <= 0) {
-    me.cd = 1 / (wp.rate * (av && av.fury > 0 ? RAGE.rate : 1)); me.dir = near.x > me.x ? 1 : -1; loud(s, wp.noise * .5);
-    s.ev.push({ k: wp.melee ? 'swing' : wp.cone ? 'blast' : wp.flame ? 'flame' : 'shot', in: true, w: av ? av.w : 'pistol', x: me.x, y: me.y - 6, tx: near.x, ty: near.y - 5 });
+    me.cd = 1 / (wp.rate * (av && av.fury > 0 ? RAGE.rate : 1)); me.dir = near.x > me.x ? 1 : -1; if (av) spend(av, wp); loud(s, wp.noise * .5);
+    s.ev.push({ k: wp.melee ? 'swing' : wp.cone ? 'blast' : wp.flame ? 'flame' : 'shot', in: true, w: wp === KNIFE ? 'bat' : av ? av.w : 'pistol', x: me.x, y: me.y - 6, tx: near.x, ty: near.y - 5 });
     for (const z of wp.melee || wp.cone || wp.flame ? p.zin.filter(z => z.awake && hyp(z.x - near.x, z.y - near.y) < 20).slice(0, 3) : [near]) {
       z.hp -= wp.dmg * 1.3;
-      if (z.hp <= 0) { p.zin.splice(p.zin.indexOf(z), 1); s.res.cash += ZOM[z.type].cash; s.kills++; credit(s, I.by); s.ev.push({ k: 'die', in: true, x: z.x, y: z.y, type: z.type, c: ZOM[z.type].cash }); }
+      if (z.hp <= 0) { p.zin.splice(p.zin.indexOf(z), 1); s.res.scrap += ZOM[z.type].drop; s.kills++; credit(s, I.by); s.ev.push({ k: 'die', in: true, x: z.x, y: z.y, type: z.type, c: ZOM[z.type].drop }); }
     }
   }
   if (me.hp <= 0) out('ko', { why: 'hurt', n: I.bag.length });
@@ -355,15 +356,28 @@ function startRound(s) {
 
 export const upkeep = s => s.surv;
 export const feastCost = s => 8 + 2 * s.surv;
-export const rifles = s => Math.max(1, Math.min(s.surv, s.res.gun));
+export const rifles = s => Math.max(1, Math.min(s.surv, Object.keys(s.own).length));
+// The gun in a player's hands, or the knife when there is nothing left to put in it. A box of ammo in the bag is
+// broken open on the spot.
+function gun(s, a, bag = a.bag) {
+  const w = WEAPON[a.w] || WEAPON.pistol;
+  if (!w.use || a.ammo >= w.use) { a.dry = false; return w; }
+  const i = bag.indexOf('ammo');
+  if (i >= 0) { bag.splice(i, 1); a.ammo += CRATE.ammo; a.dry = false; s.ev.push({ k: 'reload', by: a.id }); return w; }
+  if (!a.dry) { a.dry = true; s.ev.push({ k: 'dry', by: a.id }); }
+  return KNIFE;
+}
+const spend = (a, w) => { if (w.use) a.ammo = Math.max(0, a.ammo - w.use); };
+export const atBench = (s, a) => a && ((a.st === 'foot' && hyp(a.x - HQX, a.y - HQY) < BENCH_R) || (a.st === 'car' && s.car && s.car.state === 'home'));
+function refill(s, a) { const n = Math.min(PLAYER.ammo - a.ammo, s.res.ammo); if (n > 0) { a.ammo += n; s.res.ammo -= n; } }
 export const fireMul = s => (s.fed > 0 ? 1.15 : s.fed < 0 ? .75 : 1) * (s.feast ? 1.3 : 1);
 export const repairMul = s => (s.fed > 0 ? 1.5 : s.fed < 0 ? .3 : 1) * (s.feast ? 2 : 1);
 export const visMul = s => Math.max(.5, (1 - .4 * s.night * Math.min(1, Math.max(0, s.round - 1) / 4)) *      // the first nights are kind: eyes get used to the dark
   (s.wx === 'fog' ? .72 : s.wx === 'storm' ? .85 : s.wx === 'rain' ? .92 : 1));
 
 function endRound(s) {
-  const boss = s.kind === 'boss', cash = 12 + s.round * 3 + (boss ? 60 : 0), need = upkeep(s);
-  s.res.cash += cash; s.res.mat += 6; s.feast = false;
+  const boss = s.kind === 'boss', cash = 6 + s.round * 2 + (boss ? 25 : 0), need = upkeep(s);      // what the people at the camp picked out of the wreckage
+  s.res.scrap += cash; s.feast = false;
   let left = false;
   if (s.res.food >= need) { s.res.food -= need; s.fed = s.res.food >= need * 2 ? 1 : 0; }
   else { s.res.food = 0; s.fed = -1; if (s.surv > 1 && rnd(s) < .5) { s.surv--; left = true; } }
@@ -403,14 +417,14 @@ function flow(s) {
   }
 }
 
-// `by` is the player whose hand it was, if it was one. Part of the cash is paid at once; as much again falls to
-// the ground as coins, which somebody has to go out and pick up before they are gone.
+// `by` is the player whose hand it was, if it was one. What it was worth falls to the ground as scrap, which
+// somebody has to go out and pick up before it is gone.
 function hurt(s, z, dmg, by) {
   if (z.hp <= 0) return;
   z.hp -= dmg;
   if (z.hp > 0) return;
-  const d = ZOM[z.type], c = Math.ceil(d.cash * COIN.now), n = d.boss ? 6 : 1;
-  s.res.cash += c; s.kills++;
+  const d = ZOM[z.type], c = d.drop, n = d.boss ? 6 : 1;
+  s.kills++;
   for (let i = 0; i < n; i++) s.coins.push({ id: s.id++, x: clamp(z.x + (n > 1 ? (rnd(s) - .5) * 30 : 0), 4, W - 4), y: clamp(z.y + (n > 1 ? (rnd(s) - .5) * 30 : 0), 4, W - 4), v: Math.ceil(c / n), t: COIN.secs + (n > 1 ? 6 : 0) });
   if (s.coins.length > 140) s.coins.splice(0, s.coins.length - 140);
   if (by != null) credit(s, by, !!d.boss);
@@ -571,8 +585,7 @@ function truck(s) {
   if (c.state === 'wreck') { c.wt -= DT; if (c.wt <= 0) { c.state = 'home'; c.x = GX; c.y = GY; c.a = 0; c.hp = c.max * .3; } return; }
   if (c.state === 'home') {
     c.hp = Math.min(c.max, c.hp + 4 * DT);
-    const f = Math.min(c.tank - c.fuel, s.res.fuel, 40 * DT);
-    if (f > 0) { c.fuel += f; s.res.fuel -= f; }
+    c.fuel = Math.min(c.tank, c.fuel + 40 * DT);          // the bunker has a pump
     if (!c.wp.length) return;
     if (c.wp[0].home) { c.wp.shift(); return; }
     c.state = 'out';
@@ -641,7 +654,7 @@ function board(s, a) {
 // With the aiming stick pushed there may be nothing there: `z` is null and the shot goes where `ang` points.
 function fire(s, a, w, z, ang = Math.atan2(z.y - a.y, z.x - a.x)) {
   const px = z ? z.x : a.x + Math.cos(ang) * w.range, py = z ? z.y : a.y + Math.sin(ang) * w.range;
-  const wet = s.wx === 'rain' || s.wx === 'storm', e = { w: a.w, by: a.id, x: a.x, y: a.y - 7, tx: px, ty: py - 4 };
+  const wet = s.wx === 'rain' || s.wx === 'storm', e = { w: w === KNIFE ? 'bat' : a.w, by: a.id, x: a.x, y: a.y - 7, tx: px, ty: py - 4 };
   const hit = (o, dmg) => {
     if (w.kb && !ZOM[o.type].boss) { const l = hyp(o.x - a.x, o.y - a.y) || 1; o.x = clamp(o.x + (o.x - a.x) / l * w.kb, 4, W - 4); o.y = clamp(o.y + (o.y - a.y) / l * w.kb, 4, W - 4); }
     hurt(s, o, dmg * (o.lit > 0 ? 1.25 : 1), a.id);
@@ -674,7 +687,8 @@ function coins(s) {
     for (const a of who) {
       const dx = a.x - o.x, dy = a.y - o.y, l = hyp(dx, dy);
       if (l > COIN.pull) continue;
-      if (l < COIN.reach) { o.t = 0; s.res.cash += o.v; s.ev.push({ k: 'coin', x: o.x, y: o.y, v: o.v, by: a.id }); break; }
+      if (o.bag) { if (l < COIN.reach && a.st === 'foot' && a.bag.length + o.bag.length <= PLAYER.bag) { o.t = 0; a.bag.push(...o.bag); s.ev.push({ k: 'pickbag', x: o.x, y: o.y, by: a.id }); break; } continue; }
+      if (l < COIN.reach) { o.t = 0; s.res.scrap += o.v; s.ev.push({ k: 'coin', x: o.x, y: o.y, v: o.v, by: a.id }); break; }
       o.x += dx / l * 130 * DT; o.y += dy / l * 130 * DT;
     }
   }
@@ -693,10 +707,12 @@ function fields(s) {
   }
   s.fld = s.fld.filter(o => o.t > 0);
 }
-// Whoever goes down, or leaves, loses what they were carrying; a radio part goes back to where it was found.
+// Whoever goes down, or leaves, drops what they were carrying; a radio part goes back to where it was found.
 function spill(s, a) {
   if (!a.bag.length) return;
   if (a.bag.includes('part') && s.pois[a.pp]) dropPart(s, a.pp);
+  const keep = a.bag.filter(k => k !== 'part' && k !== '+');      // the rest lies where they fell, for whoever comes back for it
+  if (keep.length) s.coins.push({ id: s.id++, x: a.x, y: a.y, v: -keep.length, t: COIN.bag, bag: keep });
   s.ev.push({ k: 'spill', by: a.id, n: a.bag.filter(k => k !== '+').length }); a.bag = [];
 }
 function players(s) {
@@ -733,8 +749,9 @@ function players(s) {
     if (a.st === 'car' && c && c.by === a.id && c.state !== 'wreck') {      // hands on the wheel: the gun fires by itself at what is closest
       a.x = c.x; a.y = c.y; a.cd -= DT;
       if (a.cd <= 0) {
-        const w = WEAPON[a.w] || WEAPON.pistol, z = target(s, c.x, c.y, w.melee ? w.range + 8 : w.range, w.melee ? 1 : visMul(s), false, true);
-        if (!z) a.cd = .1; else { a.cd = 1 / (w.rate * fireMul(s)); fire(s, a, w, z); }
+        if (c.state === 'home') refill(s, a);
+        const w = gun(s, a), z = target(s, c.x, c.y, w.melee ? w.range + 8 : w.range, w.melee ? 1 : visMul(s), false, true);
+        if (!z) a.cd = .1; else { a.cd = 1 / (w.rate * fireMul(s)); spend(a, w); fire(s, a, w, z); }
       }
     }
     if (a.st !== 'foot') { if (c && !(a.st === 'in' && s.in && s.in.foot)) { a.x = c.x; a.y = c.y; } continue; }
@@ -767,10 +784,11 @@ function players(s) {
       }
     }
     if (a.gx == null) a.path = null;
-    if (a.bag.length && hyp(a.x - HQX, a.y - HQY) < 52) unload(s, a.bag.splice(0));      // home with the bag
+    if (a.bag.length && hyp(a.x - HQX, a.y - HQY) < 52) { unload(s, a.bag.splice(0)); }      // home with the bag
+    if (hyp(a.x - HQX, a.y - HQY) < 52) refill(s, a);
     a.cd -= DT;
     if (a.cd <= 0) {
-      const w = WEAPON[a.w] || WEAPON.pistol, vis = w.melee ? 1 : visMul(s), cd = 1 / (w.rate * fireMul(s) * (a.fury > 0 ? RAGE.rate : 1));
+      const w = a.ax || a.ay ? gun(s, a) : WEAPON[a.w] || WEAPON.pistol, vis = w.melee ? 1 : visMul(s), cd = 1 / (w.rate * fireMul(s) * (a.fury > 0 ? RAGE.rate : 1));
       if (a.ax || a.ay) {                                // the aiming stick: shoot that way, at the nearest thing in the line of fire
         const ang = Math.atan2(a.ay, a.ax), wide = w.melee ? 1.1 : w.flame ? .5 : .32;
         let z = null, zd = 1e9;
@@ -780,7 +798,7 @@ function players(s) {
           const da = Math.atan2(o.y - a.y, o.x - a.x) - ang;
           if (l < 10 || Math.abs(Math.atan2(Math.sin(da), Math.cos(da))) < wide) { zd = l; z = o; }
         }
-        a.cd = cd; fire(s, a, w, z, w.cone || !z ? ang : undefined);
+        a.cd = cd; spend(a, w); fire(s, a, w, z, w.cone || !z ? ang : undefined);
       } else a.cd = 0;                                   // hands off it: nobody shoots for you
     }
     if (!a.moving) for (const b of s.blds) if (b.hp < b.max && b.type !== 'wire' && b.type !== 'mine' && hyp(b.x - a.x, b.y - a.y) < 22) { b.hp = Math.min(b.max, b.hp + PLAYER.fix * repairMul(s) * DT); a.fix = s.t; break; }
@@ -831,7 +849,7 @@ export function tileFree(s, tx, ty) {
   return '';
 }
 export const bldAt = (s, tx, ty) => { const b = tx >= 0 && ty >= 0 && tx < N && ty < N ? s.grid[tx + ty * N] : null; return b && BUILD[b.type] ? b : null; };
-export const repairCost = b => ({ mat: Math.max(1, Math.ceil((1 - b.hp / b.max) * ((BUILD[b.type].cost.mat || 6) + b.lv * 8) * .6)) });
+export const repairCost = b => ({ scrap: Math.max(1, Math.ceil((1 - b.hp / b.max) * (Math.min(12, BUILD[b.type].cost.scrap) + b.lv * 8) * .6)) });
 export function sellValue(b) { const c = BUILD[b.type].cost, o = {}; for (const k in c) o[k] = Math.floor(c[k] * SELL); return o; }
 export const left = s => s.q.length + s.zs.reduce((n, z) => n + (z.lurk < 0 ? 1 : 0), 0);
 
@@ -868,12 +886,12 @@ export function act(s, c, who = 0) {
     }
     case 'arm': {                                      // take a weapon the camp has, or buy it first
       const w = WEAPON[c.w]; if (!a || !w) return 'WHAT?';
-      if (!s.own[c.w]) { const e = pay(s, w.cost); if (e) return e; s.own[c.w] = 1; s.ev.push({ k: 'bought', by: who }); }
+      if (!s.own[c.w]) { if (!atBench(s, a)) return 'MAKE IT AT THE WORKBENCH BY THE BUNKER'; const e = pay(s, w.cost); if (e) return e; s.own[c.w] = 1; s.ev.push({ k: 'bought', by: who }); }
       a.w = c.w; a.cd = Math.max(a.cd, .3); return '';
     }
     case 'buythr': {
       const d = THROW[c.t]; if (!d) return 'WHAT?';
-      if (s.thr[c.t] >= 9) return 'THAT IS PLENTY';
+      if (s.thr[c.t] >= 9) return 'THAT IS PLENTY'; if (!atBench(s, a)) return 'MAKE IT AT THE WORKBENCH BY THE BUNKER';
       const e = pay(s, d.cost); if (e) return e;
       s.thr[c.t]++; s.ev.push({ k: 'bought', by: who }); return '';
     }
@@ -919,9 +937,25 @@ export function act(s, c, who = 0) {
       } else { const v = sellValue(b); for (const k in v) s.res[k] += v[k]; unput(s, b); s.ev.push({ k: 'sold', x: b.x, y: b.y }); }
       return '';
     }
-    case 'med':
-      if (s.res.med < 1) return 'NO MEDKITS'; if (s.hq.hp >= s.hq.max) return 'THE CAMP IS HEALTHY';
-      s.res.med--; s.hq.hp = Math.min(s.hq.max, s.hq.hp + MED_HEAL); s.ev.push({ k: 'heal' }); return '';
+    case 'mend': {                                     // scrap into the bunker's walls
+      if (s.hq.hp >= s.hq.max) return 'THE BUNKER IS WHOLE';
+      const e = pay(s, MEND.cost); if (e) return e;
+      s.hq.hp = Math.min(s.hq.max, s.hq.hp + MEND.heal); s.ev.push({ k: 'heal' }); return '';
+    }
+    case 'craft': {                                    // the workbench: bandages and bullets out of scrap
+      const d = c.what === 'band' ? BAND : c.what === 'ammo' ? AMMO : null; if (!a || !d) return 'WHAT?';
+      if (!atBench(s, a)) return 'MAKE IT AT THE WORKBENCH BY THE BUNKER';
+      if (d === BAND && s.band >= 9) return 'THAT IS PLENTY';
+      const e = pay(s, d.cost); if (e) return e;
+      if (d === BAND) s.band++; else { s.res.ammo += AMMO.n; refill(s, a); }
+      s.ev.push({ k: 'bought', by: who }); return '';
+    }
+    case 'band': {                                     // a bandage on yourself, wherever you are
+      if (!a) return 'WHAT?'; if (a.st === 'down') return 'YOU ARE DOWN';
+      const me = s.in && s.in.by === who ? s.in.me : a, max = me.max;
+      if (me.hp >= max) return 'YOU ARE NOT HURT'; if (s.band < 1) return 'NO BANDAGES';
+      s.band--; me.hp = Math.min(max, me.hp + BAND.heal); s.ev.push({ k: 'band', by: who }); return '';
+    }
     case 'feast': {
       if (s.feast) return 'ALREADY FEASTING';
       const e = pay(s, { food: feastCost(s) }); if (e) return e;
@@ -933,7 +967,6 @@ export function act(s, c, who = 0) {
       s.car = { x: GX, y: GY, a: 0, hp: CAR.hp, max: CAR.hp, fuel: CAR.tank, tank: CAR.tank, cap: CAR.cap, cargo: [], wp: [], at: -1, lt: 0, gcd: 0, cd: 0, slow: 0, wt: 0, by: -1, state: 'home', up: { ram: 0, armor: 0, lights: 0, cargo: 0, tank: 0 } };
       s.ev.push({ k: 'up', x: GX, y: GY }); return '';
     }
-    case 'fuel': { if (!car) return 'NO TRUCK'; const e = pay(s, CAR.fuelCost); if (e) return e; s.res.fuel += CAR.fuelBuy; return ''; }
     case 'carup': {
       const d = CARUP[c.u]; if (!car || !d) return 'NO TRUCK';
       if (car.state !== 'home') return 'BRING THE TRUCK HOME FIRST';
@@ -955,7 +988,6 @@ export function act(s, c, who = 0) {
       if (!home && !(isFinite(c.x) && isFinite(c.y)) && poi < 0) return 'WHERE?';
       if (home || c.clear) { car.wp = []; car.at = -1; }
       if (car.wp.length >= 8) return 'TOO MANY WAYPOINTS';
-      if (!home && car.fuel <= 0 && !s.res.fuel) return 'OUT OF FUEL';
       car.wp.push(home ? { x: GX, y: GY, poi: -1, home: true } : poi >= 0 ? { x: s.pois[poi].x, y: s.pois[poi].y + 16, poi, home: false } : { x: clamp(c.x, 6, W - 6), y: clamp(c.y, 6, W - 6), poi: -1, home: false });
       return '';
     }

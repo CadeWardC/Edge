@@ -31,6 +31,10 @@ function block(g, x, y, w, h, d, top, front, r = 2) {
 
 // ---- icons: 8 units across, drawn large and shrunk by whoever shows them ----
 const ICONS = {
+  scrap(g) { g.beginPath(); for (let i = 0; i < 6; i++) g.lineTo(4 + Math.cos(i * 1.0472) * 3.3, 4 + Math.sin(i * 1.0472) * 3.3); g.closePath(); fs(g, '#94b0c2'); disc(g, 4, 4, 1.3); fs(g, '#566c86'); },
+  ammo(g) { for (const x of [1.3, 4.3]) { g.beginPath(); g.moveTo(x, 7.2); g.lineTo(x, 3); g.quadraticCurveTo(x + 1.2, .2, x + 2.4, 3); g.lineTo(x + 2.4, 7.2); g.closePath(); fs(g, '#ffcd75'); g.fillStyle = '#c98f3a'; g.fillRect(x + .4, 5.6, 1.6, 1.2); } },
+  band(g) { g.save(); g.translate(4, 4); g.rotate(-.6); rr(g, -3.6, -1.5, 7.2, 3, 1.4); fs(g, '#f0c8a0'); g.fillStyle = '#f4f4f4'; g.fillRect(-1.3, -1, 2.6, 2); g.restore(); },
+  bag(g) { rr(g, 1.2, 2, 5.6, 5.4, 1.6); fs(g, '#c28a52'); g.strokeStyle = INK; g.lineWidth = .7; g.beginPath(); g.arc(4, 2.2, 1.5, Math.PI, 0); g.stroke(); g.fillStyle = '#8a5a34'; g.fillRect(1.6, 4, 4.8, 1); },
   cash(g) { disc(g, 4, 4, 3.2); fs(g, '#ffcd75'); g.strokeStyle = '#c98f3a'; g.lineWidth = .7; disc(g, 4, 4, 1.9); g.stroke(); },
   mat(g) { for (const [y, c] of [[1, '#c28a52'], [3.2, '#a8733f'], [5.4, '#c28a52']]) { rr(g, .8, y, 6.4, 1.8, .6); fs(g, c); } },
   food(g) { rr(g, 1.4, 1, 5.2, 6, 1); fs(g, '#b13e53'); g.fillStyle = '#f4f4f4'; g.fillRect(1.8, 3, 4.4, 1.6); g.fillStyle = '#94b0c2'; g.fillRect(1.8, 1.4, 4.4, .8); },

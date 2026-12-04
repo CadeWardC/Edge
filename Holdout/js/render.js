@@ -89,8 +89,8 @@ function burst(x, y, color, n, speed, life = .5) {
   if (parts.length > 500) parts.splice(0, parts.length - 500);
 }
 export function pop(x, y, text, color = PAL.w) { pops.push({ x, y, text, color, life: 1.1 }); }
-const LOOT_COL = { cash: PAL.y, mat: PAL.d, food: PAL.o, gun: PAL.l, med: PAL.r, fuel: PAL.o, surv: PAL.c, part: PAL.c, w: PAL.g, thr: PAL.o };
-const LOOT_TXT = { cash: 'cash', mat: 'materials', food: 'food', gun: 'gun', med: 'medkit', fuel: 'fuel', surv: 'survivor', part: 'RADIO PART' };
+const LOOT_COL = { scrap: PAL.l, food: PAL.o, ammo: PAL.y, band: PAL.r, surv: PAL.c, part: PAL.c, w: PAL.g, thr: PAL.o };
+const LOOT_TXT = { scrap: 'scrap', food: 'food', ammo: 'ammo', surv: 'survivor', part: 'RADIO PART' };
 const SHOT = { sniper: [.12, '#ffffff', 1], crossbow: [.16, '#dfe5ea', 1.2], rifle: [.06, '#fff3c4', 1.2], pistol: [.07, '#ffe9a8', 1] };
 
 // What happened in the simulation, turned into sparks, smoke and floating words.
@@ -106,7 +106,7 @@ export function fx(s, e) {
     case 'shot': { const [life, color, wide] = SHOT[e.w] || SHOT.pistol; shots.push({ x: e.x, y: e.y, tx: e.tx, ty: e.ty, life, color, wide }); if (e.by != null) parts.push({ x: e.x + (e.tx > e.x ? 6 : -6), y: e.y, vx: 0, vy: 0, life: .05, color: '#fff3c4', r: e.w === 'rifle' ? 2.6 : 1.8 }); break; }
     case 'swing': rings.push({ x: e.x, y: e.y, a: Math.atan2(e.ty - e.y, e.tx - e.x), arc: 1.1, r: 24, life: .14, max: .14, color: '#f4f4f4' }); burst(e.tx, e.ty, PAL.w, 3, 50, .2); break;
     case 'blast': { const a = Math.atan2(e.ty - e.y, e.tx - e.x); rings.push({ x: e.x, y: e.y, a, arc: .6, r: 54, life: .1, max: .1, color: '#fff3c4', fill: true }); for (let i = 0; i < 7; i++) { const d = a + (Math.random() - .5) * 1.2, v = 180 + Math.random() * 120; parts.push({ x: e.x, y: e.y, vx: Math.cos(d) * v, vy: Math.sin(d) * v, life: .16, color: '#ffe9a8', r: 1 }); } if (e.by === s.me) kick(1.6, .1); break; }
-    case 'coin': pop(e.x, e.y - 8, '+' + e.v, PAL.y); burst(e.x, e.y, PAL.y, 4, 34, .3); break;
+    case 'coin': pop(e.x, e.y - 8, '+' + e.v + ' scrap', PAL.l); burst(e.x, e.y, PAL.l, 4, 34, .3); break;
     case 'throw': burst(e.x, e.y - 8, PAL.w, 3, 30, .2); break;
     case 'land':
       if (e.w === 'molotov') { burst(e.x, e.y, PAL.o, 26, 90); burst(e.x, e.y, PAL.y, 12, 50); splats.push({ x: e.x, y: e.y, r: 12, life: 16, c: 'rgba(26,28,44,.45)' }); kick(1.2, .12); }
@@ -119,7 +119,7 @@ export function fx(s, e) {
     case 'flame': for (let i = 0; i < 3; i++) { const t = Math.random(); parts.push({ x: e.x + (e.tx - e.x) * t, y: e.y + (e.ty - e.y) * t, vx: (Math.random() - .5) * 20, vy: -10 - Math.random() * 20, life: .25 + Math.random() * .2, color: Math.random() < .5 ? PAL.o : PAL.y, r: 1.8 }); } break;
     case 'die': {
       burst(e.x, e.y - 4, PAL.r, e.boss ? 40 : 6, e.boss ? 90 : 40); splats.push({ x: e.x, y: e.y, r: e.boss ? 7 : 2.4 + Math.random() * 1.6, life: e.in ? 6 : 14, in: !!e.in }); if (splats.length > 90) splats.shift();
-      pop(e.x, e.y - 10, '+' + (e.c ?? ZOM[e.type].cash), PAL.y);
+      if (e.in) pop(e.x, e.y - 10, '+' + e.c + ' scrap', PAL.l);
       // the body is thrown back from whoever did it, and tumbles
       const k = e.by != null && s.ps[e.by] && !e.in ? s.ps[e.by] : null, a = k ? Math.atan2(e.y - k.y, e.x - k.x) : Math.random() * 6.283, v = e.boss ? 20 : 70;
       bodies.push({ type: e.type, x: e.x, y: e.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, rot: 0, sp: (Math.random() < .5 ? -1 : 1) * (e.boss ? 2 : 9), life: e.boss ? .9 : .4, max: e.boss ? .9 : .4, in: !!e.in });
@@ -263,11 +263,15 @@ export function draw(g, s, ui) {
       g.globalAlpha = 1; g.drawImage(S.icon.decoy, o.x - 5, o.y - 6, 10, 10);
     } else { g.fillStyle = '#fff3c4'; disc(g, o.x, o.y, 2 + Math.sin(ui.time * 30) * .6); g.fillStyle = PAL.r; disc(g, o.x, o.y, 1); if (dt && Math.random() < .5) parts.push({ x: o.x, y: o.y, vx: (Math.random() - .5) * 26, vy: -30 - Math.random() * 30, life: .4, color: Math.random() < .5 ? '#fff3c4' : PAL.r, r: 1 }); }
   }
-  for (const o of s.coins) {                             // coins: they blink before they go
+  for (const o of s.coins) {                             // scrap on the ground: it blinks before it goes
     if (!sees(o.x, o.y) || (o.t < 3 && (ui.time * 8 | 0) % 2)) continue;
     const by = Math.abs(Math.sin(ui.time * 5 + o.id)) * 1.6;
     g.fillStyle = 'rgba(0,0,0,.25)'; g.beginPath(); g.ellipse(o.x, o.y + 1.6, 2.4, 1, 0, 0, 7); g.fill();
-    g.fillStyle = INK; disc(g, o.x, o.y - 1 - by, 2.7); g.fillStyle = PAL.y; disc(g, o.x, o.y - 1 - by, 2); g.fillStyle = '#fff3c4'; disc(g, o.x - .6, o.y - 1.7 - by, .7);
+    if (o.v < 0) {                                       // a bag somebody dropped
+      g.fillStyle = INK; rr(g, o.x - 4.2, o.y - 7.2 - by * .4, 8.4, 8.4, 2.4); g.fill(); g.fillStyle = '#c28a52'; rr(g, o.x - 3.2, o.y - 6.2 - by * .4, 6.4, 6.4, 1.8); g.fill(); g.fillStyle = '#8a5a34'; g.fillRect(o.x - 3.2, o.y - 4 - by * .4, 6.4, 1.2);
+      continue;
+    }
+    g.fillStyle = INK; disc(g, o.x, o.y - 1 - by, 2.7); g.fillStyle = '#94b0c2'; disc(g, o.x, o.y - 1 - by, 2); g.fillStyle = INK; disc(g, o.x, o.y - 1 - by, .8);
   }
   if (meA && meA.st === 'foot' && meA.gx != null && !meA.stick) { g.strokeStyle = 'rgba(244,244,244,.7)'; g.lineWidth = 1; g.setLineDash([2, 3]); seg(g, meA.x, meA.y, meA.gx, meA.gy); g.setLineDash([]); g.beginPath(); g.arc(meA.gx, meA.gy, 3, 0, 7); g.stroke(); }
 

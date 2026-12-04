@@ -23,8 +23,13 @@ or with up to three friends holding the same camp, each on their own phone.
 - **A bare screen.** The clock (tap to pause), your health, one throw button and the PACK. Weapons and
   throwables, building, the truck, the camp and the map are tabs inside the pack, with the stores listed once at
   the top. The bunker shows a bar over itself when it is hurt.
-- **Coins.** A kill pays part of its cash at once and drops the rest on the ground, where it fades in a few
-  seconds: go out and get it. Kills in quick succession fill a **rage** bar that makes you faster for a while.
+- **Scrap, food and ammo.** Three things, no money. Scrap builds and makes everything, food feeds the camp, ammo
+  goes in the guns. What you find goes in your bag and counts once it is carried home; a bag dropped by someone who
+  went down lies there to be fetched. A kill leaves scrap on the ground, which fades.
+- **Bullets run out.** Each player carries their own; pockets fill from the stores at the bunker, a box of ammo in
+  the bag is broken open in the field, and after that there is the knife. The bat needs none.
+- **The workbench** (BENCH in the pack) works only at the bunker: bullets, bandages, things to throw and weapons,
+  all out of scrap. A bandage gives back half your health anywhere.
 - **Down is not out.** A downed player can crawl, throw and call out targets (which lights them up for the
   towers), and a friend who stands over them gets them up on the spot.
 - **Every fifth round is a boss**, and each is tougher than the last: the Butcher, the Alpha Hound and its pack of
@@ -51,9 +56,9 @@ or with up to three friends holding the same camp, each on their own phone.
   truck has room for. Each place has
   its own rooms, dark until you have looked into them. The sticks work as they do outside; stop beside a crate to search it, push down onto
   the green mat to walk out. Zombies wait in the rooms; you shoot them with the aiming stick. Get hurt too badly and you are driven out without it. The waves outside do not wait.
-- **Places**: clinic (medkits), gun shop (guns), hardware store (materials), military checkpoint (a bit of
-  everything, well guarded), gas station (fuel), market (food). **SOS** over a place is a survivor to bring home.
-- **Survivors and food**: each survivor fires a rifle from the bunker if there is a gun for them, repairs what is
+- **Places**: clinic (bandages), gun shop (ammo and a weapon), hardware store (scrap), military checkpoint
+  (ammo, well guarded), gas station (scrap and food), market (food). **SOS** over a place is a survivor to bring home.
+- **Survivors and food**: each survivor fires from the bunker if the camp has a weapon for them, repairs what is
   damaged, and eats 1 food a round. A full larder makes towers fire faster, repairs quicker and mends the bunker;
   an empty one slows everything down and people leave. Food also buys a feast (a round of faster fire and repairs).
 - **Night, fog, rain and storms** come more often as the rounds climb. Towers see less far in them; a searchlight
