@@ -1,7 +1,10 @@
 // The page: menus, the HUD, touch controls and the game loop. The game itself is in sim.js; this file only
 // turns taps into commands (act) and what happened (s.ev) into pictures, sounds and words.
 import { T, HQX, HQY, GX, GY, FINAL, RES, BUILD, POI, CAR, CARUP, MED_HEAL, ZOM } from './data.js';
-import { create, step, act, missing, tileFree, bldAt, repairCost, sellValue, left, upkeep, feastCost, rifles, fireMul, todName, bossOf, EDGES, DT } from './sim.js';
+import { create, step, act, missing, tileFree, bldAt, repairCost, sellValue, left, upkeep, feastCost, rifles, fireMul, todName, bossOf, mine, EDGES, DT } from './sim.js';
+import { snap, apply, ease } from './sync.js';
+import { hostRoom, joinRoom, makeCode } from './net.js';
+import { makeChat, clean, tooSoon } from './chat.js';
 import { S as SPR, bldIcon, initSprites } from './sprites.js';
 import * as R from './render.js';
 import { sfx, unlock, setSound } from './audio.js';
@@ -10,6 +13,9 @@ const $ = id => document.getElementById(id), cv = $('c'), ctx = cv.getContext('2
 const store = { get: k => { try { return localStorage.getItem('holdout-' + k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem('holdout-' + k, v); } catch { } } };
 let s = null, paused = true, speed = 1, acc = 0, last = 0, time = 0, flash = 0, nextFlash = 5;
 let panel = '', build = '', sel = null, drive = false, follow = false, garage = false, hover = null, demo = null;
+// Playing together: net is '' alone, 'host' on the phone that runs the game, 'guest' on the others.
+let names = [];
+let net = '', room = null, conn = null, code = '', lobby = [], players = [], nextId = 1, me = 0, started = false, evOut = [], lastSnap = 0, inBy = 0;
 let sound = store.get('sound') !== '0';
 setSound(sound);
 
@@ -27,7 +33,14 @@ function set(el, html, prop = 'innerHTML') { if (cache.get(el) !== html) { cache
 let toastT = 0, bannerT = 0;
 function toast(msg, bad) { const t = $('toast'); t.textContent = msg; t.className = bad ? 'bad' : ''; t.hidden = false; toastT = 2.2; }
 function banner(title, sub, bad, secs = 2.6) { const b = $('banner'); b.firstElementChild.textContent = title; b.lastElementChild.textContent = sub || ''; b.className = bad ? 'bad' : ''; b.hidden = true; void b.offsetWidth; b.hidden = false; bannerT = secs; }
-function cmd(c, quiet) { const e = act(s, c); if (e && !quiet) { toast(e, true); sfx('err'); } return !e; }
+// Everything a player does goes through here. A guest tries it on their own copy first, so a plain "no" is
+// instant, and then asks the host, whose word is final.
+function cmd(c, quiet) {
+  const e = act(s, c, me);
+  if (net === 'guest') { s.ev.length = 0; if (!e && conn) conn.send({ k: 'c', c }); }
+  if (e && !quiet) { toast(e, true); sfx('err'); }
+  return !e;
+}
 
 // ---- panels above the bottom bar. Each is built once when opened; `ups` keeps its numbers fresh. ----
 let ups = [];
@@ -37,11 +50,11 @@ function btn(parent, html, fn, fresh) { const b = el('button', '', html, parent)
 function head(title) { const h = el('h3', '', `<span>${title}</span>`); btn(h, 'X', () => open('')); return h.firstChild; }
 function refresh() { for (const f of ups) f(); }
 function open(name, keep) {
-  if (s.in && name !== 'in') { if (name) toast('COME OUT OF THE BUILDING FIRST'); return; }
+  if (mine(s) && name !== 'in') { if (name) toast('COME OUT OF THE BUILDING FIRST'); return; }
   panel = name; ups = []; P.innerHTML = ''; P.hidden = !name;
   if (name !== 'build') build = '';
   if (name !== 'sel') sel = null;
-  if (name !== 'car') { drive = false; garage = false; } else if (s.car) { drive = true; if (!keep) follow = true; }
+  if (name !== 'car') garage = false;
   hover = null;
   $('bBuild').classList.toggle('on', name === 'build'); $('bCar').classList.toggle('on', name === 'car'); $('bCamp').classList.toggle('on', name === 'camp');
   if (name === 'build') {
@@ -66,8 +79,9 @@ function open(name, keep) {
       const g = el('div', 'grid two');
       btn(g, `BUY THE TRUCK<small>${costH(CAR.cost)}</small>`, () => { if (cmd({ k: 'buycar' })) { open('car'); toast('TAP A MARKED PLACE TO SEND THE TRUCK'); } }, x => x.classList.toggle('no', !!missing(s, CAR.cost)));
     } else {
-      const c = s.car, t = head(''), g = el('div', 'grid three');
-      btn(g, 'RETURN<br>HOME', () => cmd({ k: 'home' }), x => x.classList.toggle('no', c.state !== 'out'));
+      const c = s.car, t = head(''), g = el('div', 'grid');
+      btn(g, '', () => cmd({ k: c.by === me ? 'exit' : 'board' }), x => { x.innerHTML = c.by === me ? 'GET<br>OUT' : 'GET<br>IN'; x.classList.toggle('no', c.state === 'wreck' || (c.by >= 0 && c.by !== me)); });
+      btn(g, 'DRIVE<br>HOME', () => cmd({ k: 'home' }), x => x.classList.toggle('no', c.state !== 'out' || (c.by >= 0 && c.by !== me)));
       btn(g, `BUY FUEL +${CAR.fuelBuy}<small>${costH(CAR.fuelCost)}</small>`, () => { if (cmd({ k: 'fuel' })) sfx('coin'); }, x => x.classList.toggle('no', !!missing(s, CAR.fuelCost)));
       btn(g, '', () => { garage = !garage; open('car', true); }, x => { x.textContent = garage ? 'CLOSE GARAGE' : 'GARAGE'; x.classList.toggle('on', garage); });
       if (garage) {
@@ -77,16 +91,17 @@ function open(name, keep) {
       const p = el('p');
       ups.push(() => {
         set(t, `TRUCK · HULL ${Math.ceil(c.hp)}/${c.max} · FUEL ${Math.round(c.fuel)}/${c.tank} · CARGO ${c.cargo.length}/${c.cap}`, 'textContent');
-        const m = c.state === 'wreck' ? '<b>Wrecked.</b> It is being towed home; the cargo is lost.' : c.at >= 0 ? `<b>Parked at the ${POI[s.pois[c.at].type].name.toLowerCase()}.</b> Tap the place to go inside.` : c.state === 'out' ? (c.wp.length && c.wp[0].home ? '<b>Heading home.</b>' : '<b>On the road.</b>') + ' Tap a place or the ground to change course.' : garage ? 'Upgrades are fitted while the truck is at camp.' : '<b>Tap a marked place</b> to send the truck there, then go inside to search it. Tap the ground to lay waypoints.';
+        const other = c.by >= 0 && c.by !== me;
+        const m = c.state === 'wreck' ? '<b>Wrecked.</b> It is being towed home; the cargo is lost.' : other ? `<b>${nameOf(c.by)} is driving.</b> One driver at a time.` : c.by !== me ? (garage ? 'Upgrades are fitted while the truck is at camp.' : '<b>Nobody is in it.</b> Tap GET IN, or tap a place you have found and you will walk to the truck and drive there.') : c.at >= 0 ? `<b>Parked at the ${POI[s.pois[c.at].type].name.toLowerCase()}.</b> Tap the place to go inside.` : c.state === 'out' ? (c.wp.length && c.wp[0].home ? '<b>Heading home.</b>' : '<b>You are driving.</b>') + ' Tap a place or the ground to steer; GET OUT to go on foot.' : '<b>You are at the wheel.</b> Tap a place you have found, or the ground to drive into the dark and look for one.';
         if (p.innerHTML !== m) p.innerHTML = m;
       });
     }
   } else if (name === 'in') {
-    const I = s.in, t = el('h3', '', '<span></span>').firstChild, g = el('div', 'grid two'), p = el('p');
+    const I = mine(s), t = el('h3', '', '<span></span>').firstChild, g = el('div', 'grid two'), p = el('p');
     btn(g, 'WALK OUT<em>The bag goes in the truck</em>', () => cmd({ k: 'leave' }));
     btn(g, '', () => { if (cmd({ k: 'med' })) sfx('up'); }, x => { x.innerHTML = `MEDKIT FOR THE BUNKER<small>${ic('med')}${s.res.med} LEFT</small>`; x.classList.toggle('no', !s.res.med || s.hq.hp >= s.hq.max); });
     p.innerHTML = '<b>Tap the floor</b> to walk, <b>a crate</b> to search it, <b>the green mat</b> to leave. Hurt too badly, you lose the bag.';
-    ups.push(() => { if (s.in !== I) return; const room = s.car.cap - s.car.cargo.length; set(t, `${POI[s.pois[I.poi].type].name} · HEALTH ${Math.max(0, Math.ceil(I.me.hp))}/${I.me.max} · BAG ${I.bag.length}/${room}`, 'textContent'); t.style.color = I.me.hp < 25 ? '#ef7d57' : ''; });
+    ups.push(() => { if (mine(s) !== I) return; const room = s.car.cap - s.car.cargo.length; set(t, `${POI[s.pois[I.poi].type].name} · HEALTH ${Math.max(0, Math.ceil(I.me.hp))}/${I.me.max} · BAG ${I.bag.length}/${room}`, 'textContent'); t.style.color = I.me.hp < 25 ? '#ef7d57' : ''; });
   } else if (name === 'camp') {
     const t = head(''), g = el('div', 'grid two'), p = el('p');
     btn(g, '', () => { if (cmd({ k: 'feast' })) sfx('up'); }, x => { x.innerHTML = s.feast ? 'FEASTING<em>+30% fire rate, repairs x2 this round</em>' : `FEAST<em>+30% fire rate, repairs x2 for a round</em><small>${costH({ food: feastCost(s) })}</small>`; x.classList.toggle('no', s.feast || !!missing(s, { food: feastCost(s) })); });
@@ -130,7 +145,16 @@ function hud() {
 
 // ---- what the simulation said happened ----
 function events() {
+  if (net === 'host') for (const e of s.ev) { const o = {}; for (const k in e) o[k] = typeof e[k] === 'number' ? Math.round(e[k]) : e[k]; evOut.push(o); }
   for (const e of s.ev) {
+    if (e.k === 'enter') inBy = e.by || 0;
+    if (e.in && (e.by ?? inBy) !== me) {                           // somebody else is in a building: only the news of it
+      const who = nameOf(e.by ?? inBy), place = e.poi != null && s.pois[e.poi] ? POI[s.pois[e.poi].type].name : '';
+      if (e.k === 'enter') toast(`${who} WENT INTO THE ${place}`);
+      else if (e.k === 'out') toast(e.n ? `${who} IS OUT WITH ${e.n} IN THE BAG` : `${who} CAME OUT EMPTY-HANDED`);
+      else if (e.k === 'ko') toast(`${who} WAS DRIVEN OUT OF THE ${place}`, true);
+      continue;
+    }
     R.fx(s, e);
     switch (e.k) {
       case 'shot': sfx(e.w); break;
@@ -147,6 +171,9 @@ function events() {
       case 'loot': sfx('loot'); break;
       case 'full': toast('THE BAG IS FULL: WALK OUT'); sfx('err'); break;
       case 'ihit': sfx('hurt'); break;
+      case 'phit': if (e.by === me) sfx('hurt'); break;
+      case 'pdown': sfx('lose'); if (demo) break; if (e.by === me) banner('YOU ARE DOWN', 'Back on your feet at the camp in a moment', true); else toast(`${nameOf(e.by)} IS DOWN`, true); break;
+      case 'pup': if (e.by === me && !demo) { sfx('up'); follow = true; } break;
       case 'growl': sfx('die'); break;
       case 'parked': if (!demo) { toast(`AT THE ${POI[s.pois[e.poi].type].name}: TAP IT TO GO INSIDE`); sfx('up'); } break;
       case 'enter': sfx('build'); break;
@@ -184,14 +211,15 @@ function events() {
 const show = (id, v) => { $(id).hidden = !v; };
 function soundLabel() { for (const id of ['mSound', 'pSound']) $(id).textContent = sound ? 'Sound on' : 'Sound off'; }
 function best() { const b = +store.get('best') || 0; $('mBest').innerHTML = b ? `Best: held out <b>${b}</b> round${b === 1 ? '' : 's'}.` : 'A run is 15 rounds, about 20 minutes.'; }
-function start() {
-  demo = null; s = create((Math.random() * 2 ** 31) | 0);
-  R.setWorld(s); R.cam.sc = R.cam.def;
+function start(seed = (Math.random() * 2 ** 31) | 0, n = 1) {
+  demo = null; s = create(seed, n); s.me = me; inBy = 0; evOut = []; sent = { x: 0, y: 0, at: 0 };
+  $('bSpeed').hidden = net === 'guest'; $('oAgain').hidden = net === 'guest';
+  R.setWorld(s); R.cam.sc = R.cam.def; follow = true;
   speed = 1; $('bSpeed').textContent = '1X'; acc = 0; paused = false; cache = new WeakMap();
-  for (const id of ['menu', 'over', 'pause', 'help']) show(id, false);
+  for (const id of ['menu', 'lobby', 'over', 'pause', 'help']) show(id, false);
   show('hud', true); document.body.classList.add('playing');
   open('');
-  banner('HOLD THE CAMP', 'Build, then tap START. First wave from the ' + EDGES[s.next.edges[0]][0].toLowerCase(), false, 4);
+  banner('HOLD THE CAMP', (n > 1 ? n + ' of you, one camp. ' : 'Build, then tap START. ') + 'First wave from the ' + EDGES[s.next.edges[0]][0].toLowerCase(), false, 4);
 }
 function end(won) {
   const done = won ? s.round : s.round - 1, b = Math.max(+store.get('best') || 0, done);
@@ -199,36 +227,45 @@ function end(won) {
   sfx(won ? 'win' : 'lose');
   $('oTitle').textContent = won ? 'You held out!' : 'The camp fell';
   $('oText').innerHTML = won ? `All <b>${FINAL}</b> rounds, <b>${s.kills}</b> zombies down, <b>${s.surv}</b> survivors alive. You can keep going for as long as the walls stand.` : `In round <b>${s.round}</b>, after <b>${s.kills}</b> zombies. Best: <b>${b}</b> rounds held.`;
-  show('oMore', won); show('over', true); paused = true;
+  show('oMore', won); show('over', true); paused = true; open('');
 }
 function menu() {
-  show('hud', false); for (const id of ['over', 'pause', 'help']) show(id, false);
+  leave();
+  show('hud', false); for (const id of ['over', 'pause', 'help', 'lobby']) show(id, false);
   show('menu', true); document.body.classList.remove('playing'); best(); soundLabel();
-  // behind the menu, a camp plays by itself
+  backdrop();
+}
+function backdrop() {                                  // behind the menu, a camp plays by itself
   demo = true; s = create(20261204); paused = false; speed = 1;
   s.res.cash = 900; s.res.mat = 400; s.res.gun = 6;
   for (const [type, x, y] of [['gun', 26, 21], ['gun', 21, 26], ['sniper', 21, 21], ['flame', 27, 26], ['light', 24, 20], ['gun', 27, 23]]) act(s, { k: 'build', type, x, y });
   for (let i = 19; i <= 28; i++) for (const [x, y] of [[i, 18], [i, 29], [18, i], [29, i]]) act(s, { k: 'build', type: i % 5 === 3 ? 'wire' : 'wall', x, y });
-  R.setWorld(s);
+  R.setWorld(s, true);
 }
 const click = (id, fn) => { $(id).onclick = () => { unlock(); sfx('tap'); fn(); }; };
-click('mPlay', start); click('oAgain', start); click('oMenu', menu);
-click('oMore', () => { act(s, { k: 'endless' }); show('over', false); paused = false; });
+click('mPlay', () => start()); click('oAgain', () => net === 'host' ? hostStart() : start()); click('oMenu', menu);
+click('oMore', () => { cmd({ k: 'endless' }); show('over', false); paused = false; });
 let helpFrom = 'menu';
 click('mHelp', () => { helpFrom = 'menu'; show('menu', false); show('help', true); });
 click('pHelp', () => { helpFrom = 'pause'; show('pause', false); show('help', true); });
 click('hClose', () => { show('help', false); show(helpFrom, true); });
 const toggleSound = () => { sound = !sound; setSound(sound); store.set('sound', sound ? '1' : '0'); soundLabel(); };
 click('mSound', toggleSound); click('pSound', toggleSound);
-function pause() { if (demo || paused) return; paused = true; soundLabel(); show('pause', true); }
+// With others in the game the clock does not stop for anybody: the menu just lies over the camp.
+function pause() {
+  if (demo || paused || !$('pause').hidden || !$('over').hidden) return;
+  paused = !net; soundLabel(); show('pause', true);
+  $('pTitle').textContent = net ? 'The fight goes on' : 'Paused'; $('pQuit').textContent = net ? 'Leave the game' : 'Give up the run';
+}
 click('bPause', pause); click('pResume', () => { show('pause', false); paused = false; }); click('pQuit', menu);
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 click('bSpeed', () => { speed = speed === 1 ? 2 : 1; $('bSpeed').textContent = speed + 'X'; });
-click('bMap', () => { const c = R.cam; c.sc = c.sc > c.min ? c.min : c.def; if (c.sc === c.min) { c.x = HQX; c.y = HQY; follow = false; } });
+click('bMap', () => { const c = R.cam; c.sc = c.sc > c.min * 1.05 ? c.min : c.def; if (c.sc === c.min) { c.x = HQX; c.y = HQY; follow = false; } else follow = true; });
+click('bMe', () => { follow = true; if (R.cam.sc < R.cam.def * .7) R.cam.sc = R.cam.def; });
 click('bBuild', () => open(panel === 'build' ? '' : 'build'));
 click('bCar', () => open(panel === 'car' ? '' : 'car'));
 click('bCamp', () => open(panel === 'camp' ? '' : 'camp'));
-click('bGo', () => { if (s.in) toast('COME OUT OF THE BUILDING FIRST'); else if (s.phase === 'build') cmd({ k: 'start' }); else toast(s.kind === 'scav' ? 'SCAVENGE WHILE IT IS QUIET' : 'CLEAR THE ROUND FIRST'); });
+click('bGo', () => { if (mine(s)) toast('COME OUT OF THE BUILDING FIRST'); else if (s.phase === 'build') cmd({ k: 'start' }); else toast(s.kind === 'scav' ? 'SCAVENGE WHILE IT IS QUIET' : 'CLEAR THE ROUND FIRST'); });
 
 // ---- touch: drag to look around, pinch to zoom, tap to do things ----
 const pts = new Map();
@@ -242,7 +279,7 @@ cv.addEventListener('pointerdown', e => {
 });
 cv.addEventListener('pointermove', e => {
   if (pts.has(e.pointerId)) pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (pinch && pts.size === 2) { const [a, b] = [...pts.values()]; R.cam.sc = Math.max(R.cam.min, Math.min(R.cam.max, Math.round(pinch.sc * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d))); follow = false; return; }
+  if (pinch && pts.size === 2) { const [a, b] = [...pts.values()]; R.cam.sc = Math.max(R.cam.min, Math.min(R.cam.max, pinch.sc * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d)); follow = false; return; }
   if (drag && drag.id === e.pointerId) {
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (!drag.moved && Math.hypot(dx, dy) > 9) { drag.moved = true; follow = false; }
@@ -255,11 +292,36 @@ const up = e => {
   if (drag && drag.id === e.pointerId) { if (!drag.moved && e.type === 'pointerup' && !demo && !paused) tap(e.clientX, e.clientY, e.pointerType); drag = null; }
 };
 cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
-cv.addEventListener('wheel', e => { e.preventDefault(); R.cam.sc = Math.max(R.cam.min, Math.min(R.cam.max, R.cam.sc + (e.deltaY < 0 ? 1 : -1))); }, { passive: false });
+cv.addEventListener('wheel', e => { e.preventDefault(); R.cam.sc = Math.max(R.cam.min, Math.min(R.cam.max, R.cam.sc * (e.deltaY < 0 ? 1.12 : 1 / 1.12))); }, { passive: false });
 addEventListener('keydown', e => { if (e.key === 'Escape') { if (panel) open(''); else pause(); } if (e.key === ' ' && s && !demo && s.phase === 'build') cmd({ k: 'start' }); });
 
+// ---- the stick: push it to walk, or to drive when you are at the wheel. Arrow keys and WASD do the same. ----
+const stickEl = $('stick'), knob = stickEl.firstElementChild, keys = new Set();
+let stick = { id: null, x: 0, y: 0 }, sent = { x: 0, y: 0, at: 0 };
+function push(x, y) {
+  const l = Math.hypot(x, y);
+  if (l < .18) x = y = 0; else if (l > 1) { x /= l; y /= l; }
+  stick.x = x; stick.y = y; knob.style.transform = `translate(${x * 34}px, ${y * 34}px)`;
+  if (x || y) follow = true;
+}
+function stickAt(e) { const r = stickEl.getBoundingClientRect(); push((e.clientX - r.left - r.width / 2) / 44, (e.clientY - r.top - r.height / 2) / 44); }
+stickEl.addEventListener('pointerdown', e => { unlock(); e.preventDefault(); stick.id = e.pointerId; try { stickEl.setPointerCapture(e.pointerId); } catch { } stickAt(e); });
+stickEl.addEventListener('pointermove', e => { if (e.pointerId === stick.id) stickAt(e); });
+for (const t of ['pointerup', 'pointercancel', 'lostpointercapture']) stickEl.addEventListener(t, e => { if (e.pointerId === stick.id) { stick.id = null; push(0, 0); } });
+const KEY = { ArrowLeft: [-1, 0], a: [-1, 0], ArrowRight: [1, 0], d: [1, 0], ArrowUp: [0, -1], w: [0, -1], ArrowDown: [0, 1], s: [0, 1] };
+function keyStick() { let x = 0, y = 0; for (const k of keys) { x += KEY[k][0]; y += KEY[k][1]; } push(x, y); }
+addEventListener('keydown', e => { const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; if (KEY[k] && !e.repeat && s && !demo) { keys.add(k); keyStick(); e.preventDefault(); } });
+addEventListener('keyup', e => { const k = e.key.length === 1 ? e.key.toLowerCase() : e.key; if (keys.delete(k)) keyStick(); });
+addEventListener('blur', () => { keys.clear(); if (stick.id == null) push(0, 0); });
+// Tell the game where the stick is: at once when it stops or starts, a few times a second while it turns.
+function sendStick(now) {
+  const { x, y } = stick, moved = Math.hypot(x - sent.x, y - sent.y);
+  if (!moved || (moved < .5 && (x || y) && (sent.x || sent.y) && now - sent.at < 90)) return;
+  sent = { x, y, at: now }; cmd({ k: 'stick', x, y }, true);
+}
+
 function tap(cx, cy, kind) {
-  if (s.in) { const [x, y] = R.inTile(cx, cy), e = act(s, { k: 'walk', x, y }); if (e) sfx('err'); else sfx('tap'); return; }
+  if (mine(s)) { const [x, y] = R.inTile(cx, cy); if (cmd({ k: 'walk', x, y }, true)) sfx('tap'); else sfx('err'); return; }
   const [wx, wy] = R.toWorld(cx, cy), tx = Math.floor(wx / T), ty = Math.floor(wy / T), c = s.car;
   const finger = Math.max(14, 24 * R.cam.dpr / R.cam.sc);                     // a fingertip, in world pixels
   if (build) {
@@ -268,25 +330,26 @@ function tap(cx, cy, kind) {
     return;
   }
   let pi = -1, pd = finger + 14;
-  s.pois.forEach((p, i) => { const d = Math.hypot(p.x - wx, p.y - 2 - wy); if (d < pd) { pd = d; pi = i; } });
+  s.pois.forEach((p, i) => { const d = Math.hypot(p.x - wx, p.y - 2 - wy); if (d < pd && R.known(p.tx, p.ty)) { pd = d; pi = i; } });
   if (pi >= 0) {
     const p = s.pois[pi], name = POI[p.type].name;
     if (!c) return toast(`${name}: BUY THE TRUCK TO LOOT IT`);
-    if (c.at === pi) { cmd({ k: 'enter', poi: pi }); return; }
+    if (c.at === pi && c.by === me) { cmd({ k: 'enter', poi: pi }); return; }
     if (!p.crates.length && !p.surv) return toast(`${name}: EMPTY UNTIL THE NEXT BOSS FALLS`);
-    if (cmd({ k: 'go', poi: pi, clear: !drive || !c.wp.length || c.wp[0].home })) { toast(`TRUCK TO THE ${name}`); sfx('engine'); if (panel !== 'car') open('car', true); }
+    if (cmd({ k: 'go', poi: pi, clear: !drive || !c.wp.length || c.wp[0].home })) { toast(drive ? `TRUCK TO THE ${name}` : `TO THE TRUCK, THEN THE ${name}`); sfx('engine'); follow = true; if (panel !== 'car') open('car', true); }
     return;
   }
-  if (c && c.state !== 'wreck' && Math.hypot(c.x - wx, c.y - wy) < finger) return open('car');
+  if (c && c.state !== 'wreck' && Math.hypot(c.x - wx, c.y - wy) < finger) { if (!drive && c.by < 0) cmd({ k: 'board' }, true); return open('car'); }
   if (drive && c) {
     if (Math.abs(wx - HQX) < 20 && Math.abs(wy - HQY - 6) < 28) { cmd({ k: 'home' }); return; }
     if (cmd({ k: 'go', x: wx, y: wy, clear: c.wp.length && c.wp[0].home })) sfx('engine');
     return;
   }
   const b = bldAt(s, tx, ty);
-  if (b) { sel = b; return open('sel'); }
-  if (Math.abs(wx - HQX) < 18 && Math.abs(wy - HQY) < 18) return open('camp');
+  if (b && panel !== 'sel') { sel = b; return open('sel'); }
+  if (!b && Math.abs(wx - HQX) < 16 && Math.abs(wy - HQY) < 16 && panel !== 'camp') return open('camp');
   if (panel) open('');
+  cmd({ k: 'move', x: wx, y: wy });                                           // anywhere else: walk there
 }
 
 // ---- the loop ----
@@ -294,26 +357,143 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(.1, (now - last) / 1000 || 0); last = now; time += dt;
   R.fit(cv);
-  if (!paused) {
+  if (net === 'guest' && !demo) ease(s, dt);
+  else if (!paused) {
     acc += dt * speed;
     let n = 0;
     while (acc >= DT && n++ < 8) { step(s); acc -= DT; events(); if (paused) break; }
-    if (demo && (s.phase === 'over' || s.round > 9)) menu();
+    if (acc > DT * 4) acc = 0;                          // a slow phone drops time rather than falling ever further behind
+    if (demo && (s.phase === 'over' || s.round > 9)) backdrop();
+  }
+  if (net === 'host' && !demo && now - lastSnap >= 100) {
+    lastSnap = now;
+    const m = { k: 's', s: snap(s), ev: evOut }; evOut = [];
+    for (const p of lobby) if (p.conn) p.conn.send(m);
   }
   if (!demo) {
-    if (s.in ? panel !== 'in' : panel === 'in') { const was = panel; panel = ''; open(s.in ? 'in' : was === 'in' && s.car ? 'car' : '', true); }
+    // somebody chose to keep holding out after the win
+    if (net && !$('over').hidden && (s.phase === 'build' || s.phase === 'wave')) { show('over', false); paused = false; }
+    if (mine(s) ? panel !== 'in' : panel === 'in') { const was = panel; panel = ''; open(mine(s) ? 'in' : was === 'in' && s.car ? 'car' : '', true); }
     hud();
     if (panel && (now / 250 | 0) !== ((now - dt * 1000) / 250 | 0)) refresh();
     if (toastT > 0 && (toastT -= dt) <= 0) $('toast').hidden = true;
     if (bannerT > 0 && (bannerT -= dt) <= 0) $('banner').hidden = true;
-    if (follow && s.car && s.car.state === 'out') { R.cam.x += (s.car.x - R.cam.x) * Math.min(1, dt * 3); R.cam.y += (s.car.y + 20 - R.cam.y) * Math.min(1, dt * 3); }
+    const a = s.ps[me];
+    drive = !!(a && a.st === 'car' && s.car && s.car.by === me);
+    if (follow && a && a.st !== 'in') { R.cam.x += (a.x - R.cam.x) * Math.min(1, dt * 4); R.cam.y += (a.y - R.cam.y) * Math.min(1, dt * 4); }
+    $('bMe').classList.toggle('on', !follow);
+    const noStick = !!panel || paused || !a || a.st === 'in' || a.st === 'down' || !$('pause').hidden || !$('over').hidden;
+    if (noStick && (stick.x || stick.y)) { stick.id = null; keys.clear(); push(0, 0); }
+    stickEl.hidden = noStick; stickEl.classList.toggle('drive', drive);
+    sendStick(now);
     if (s.wx === 'storm' && !paused && (nextFlash -= dt) <= 0) { nextFlash = 4 + Math.random() * 7; flash = .22; sfx('thunder'); }
   } else { R.cam.x = HQX; R.cam.y = HQY - 20; }
   flash = Math.max(0, flash - dt);
   const top = demo ? 0 : $('top').offsetHeight, bottom = demo ? 0 : $('bottom').offsetHeight;
   R.cam.top += (top - R.cam.top) * Math.min(1, dt * 10); R.cam.bot += (bottom - R.cam.bot) * Math.min(1, dt * 10);
-  R.draw(ctx, s, { dt: paused ? 0 : dt, time, build: demo ? '' : build, hover, hoverOk: !!(hover && build && !tileFree(s, hover[0], hover[1])), sel: demo ? null : sel, drive, flash, top, bottom });
+  R.draw(ctx, s, { dt: paused ? 0 : dt, time, build: demo ? '' : build, hover, hoverOk: !!(hover && build && !tileFree(s, hover[0], hover[1])), sel: demo ? null : sel, drive, flash, top, bottom, nome: !!demo, names: net ? names : null });
 }
-if (/[?&]debug/.test(location.search)) window.holdout = { get s() { return s; }, act: c => act(s, c), cam: R.cam };
+
+// ---- playing together: one phone hosts and runs the game, up to three more join with its four letters ----
+const myName = () => (clean($('name').value, 12) || 'Player');
+const nameOf = id => ((players.find(p => p.id === id) || {}).name || 'A FRIEND').toUpperCase();
+const COLORS = ['#ffcd75', '#73eff7', '#a7f070', '#ef7d57'];
+$('name').value = store.get('name') || '';
+$('name').onchange = () => store.set('name', myName());
+$('code').oninput = () => { $('code').value = $('code').value.toUpperCase().replace(/[^A-Z]/g, ''); };
+const chat = makeChat({
+  active: () => !!(conn || room),
+  place: { top: 'calc(env(safe-area-inset-top, 0px) + 122px)', right: 'calc(env(safe-area-inset-right, 0px) + 6px)' },
+  phrases: ['On it', 'Help at the wall!', 'I will take the truck', 'Need cash', 'Start?', 'Nice!', 'Thanks', 'Again?'],
+  send: text => { if (conn) conn.send({ k: 'chat', text }); else if (room && lobby[0]) said(lobby[0], text); },
+});
+function said(p, text) {
+  text = clean(text);
+  if (!text || tooSoon(p)) return;
+  const m = { k: 'chat', name: p.name, c: COLORS[p.id % 4], text };
+  for (const o of lobby) if (o.conn) o.conn.send(m);
+  chat.got(m);
+}
+function leave() {
+  if (conn) { const c = conn; conn = null; c.close(); }
+  if (room) { for (const p of lobby) if (p.conn) p.conn.close(); room.close(); room = null; }
+  net = ''; lobby = []; players = []; me = 0; started = false; chat.sync();
+  $('bSpeed').hidden = false; $('oAgain').hidden = false;
+}
+async function host() {
+  $('mMsg').textContent = 'Opening a room…';
+  const c = makeCode();
+  let r;
+  try { r = await hostRoom(c); } catch (e) { $('mMsg').textContent = 'Could not open a room: ' + (e.message || e.type || e); return; }
+  $('mMsg').textContent = '';
+  room = r; code = c; net = 'host'; me = 0; started = false; nextId = 1;
+  lobby = [{ id: 0, name: myName(), conn: null }];
+  room.onconn = c => {
+    if (started || lobby.length >= 4) { c.send({ k: 'no', why: started ? 'That run has already started.' : 'That camp is full.' }); setTimeout(() => c.close(), 300); return; }
+    const p = { id: nextId++, name: 'Player', conn: c };
+    lobby.push(p);
+    c.ondata = m => fromPlayer(p, m);
+    c.onclose = () => {
+      if (!lobby.includes(p)) return;
+      lobby = lobby.filter(o => o !== p);
+      if (started && s && !demo) { act(s, { k: 'bail' }, p.id); toast(p.name.toUpperCase() + ' LEFT THE CAMP'); }
+      sendLobby();
+    };
+    sendLobby();
+  };
+  sendLobby(); show('menu', false); show('lobby', true);
+}
+function fromPlayer(p, m) {
+  if (!m || typeof m !== 'object') return;
+  if (m.k === 'name') { p.name = clean(m.name, 12) || 'Player'; sendLobby(); return; }
+  if (m.k === 'chat') { said(p, m.text); return; }
+  if (m.k === 'c' && started && s && !demo) { const e = act(s, m.c, p.id); if (e) p.conn.send({ k: 'e', msg: e }); }
+}
+function sendLobby() {
+  players = lobby.map(({ id, name }) => ({ id, name })); names = []; for (const p of players) names[p.id] = p.name;
+  for (const p of lobby) if (p.conn) p.conn.send({ k: 'lobby', players, you: p.id, code });
+  if (!started) drawLobby(true);
+}
+function drawLobby(hosting) {
+  $('lCode').textContent = code;
+  $('lHint').textContent = hosting ? (players.length < 2 ? 'Share this code. Up to four can hold one camp.' : 'One camp, one truck, one purse. More of you, more of them.') : 'Waiting for the host to start.';
+  $('lStart').hidden = !hosting;
+  const box = $('lPlayers'); box.textContent = '';
+  for (const p of players) {
+    const d = document.createElement('div'), dot = document.createElement('i'), w = document.createElement('small');
+    dot.style.background = COLORS[p.id % 4]; d.append(dot, p.name); w.textContent = p.id === 0 ? 'host' : p.id === me ? 'you' : ''; d.append(w); box.append(d);
+  }
+}
+function hostStart() {
+  const seed = (Math.random() * 2 ** 31) | 0, n = lobby.length;
+  started = true;
+  for (const p of lobby) if (p.conn) p.conn.send({ k: 'start', seed, n, you: p.id });
+  start(seed, n);
+}
+async function join() {
+  const c4 = $('code').value.trim().toUpperCase();
+  if (c4.length !== 4) { $('mMsg').textContent = 'Type the 4-letter code from the host.'; return; }
+  $('mMsg').textContent = 'Looking for room ' + c4 + '…';
+  let c;
+  try { c = await joinRoom(c4); } catch (e) { $('mMsg').textContent = e.message || 'Could not join.'; return; }
+  $('mMsg').textContent = '';
+  conn = c; code = c4; net = 'guest';
+  c.ondata = m => {
+    if (!m || typeof m !== 'object' || conn !== c) return;
+    if (m.k === 'lobby') { me = m.you; players = m.players; names = []; for (const p of players) names[p.id] = clean(p.name, 12); if (demo) { drawLobby(false); show('menu', false); show('lobby', true); } }
+    else if (m.k === 'no') { conn = null; c.close(); leave(); show('lobby', false); show('menu', true); $('mMsg').textContent = m.why; }
+    else if (m.k === 'chat') chat.got(m);
+    else if (m.k === 'start') { me = m.you; start(m.seed, m.n); }
+    else if (m.k === 'e') { toast(String(m.msg).slice(0, 60), true); sfx('err'); }
+    else if (m.k === 's' && s && !demo) { apply(s, m.s); s.ev = Array.isArray(m.ev) ? m.ev : []; events(); }
+  };
+  c.onclose = () => { if (conn === c) { conn = null; menu(); $('mMsg').textContent = 'The host left the game.'; } };
+  c.send({ k: 'name', name: myName() });
+}
+click('mHost', host); click('mJoin', join); click('lStart', hostStart);
+click('lBack', () => { leave(); show('lobby', false); show('menu', true); });
+addEventListener('pagehide', () => { if (conn) conn.close(); if (room) room.close(); });
+
+if (/[?&]debug/.test(location.search)) window.holdout = { get s() { return s; }, get net() { return net; }, act: c => cmd(c, true), cam: R.cam };
 menu();
 requestAnimationFrame(frame);

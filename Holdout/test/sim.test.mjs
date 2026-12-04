@@ -1,8 +1,9 @@
 // node Holdout/test/sim.test.mjs
 // Plays whole runs without a browser: a boss every fifth round and a scavenging round after it, the same seed
 // gives the same run, a camp nobody tends falls, a tended one holds, and nonsense commands are refused.
-import { create, step, act, left, bldAt, DT, IW, IH, DOOR } from '../js/sim.js';
-import { C, N, W, FINAL, BUILD, CARUP, ZOM } from '../js/data.js';
+import { create, step, act, left, bldAt, mine, DT, IW, IH, DOOR } from '../js/sim.js';
+import { snap, apply, ease } from '../js/sync.js';
+import { C, N, W, GY, FINAL, BUILD, CARUP, ZOM } from '../js/data.js';
 
 let failed = 0;
 const ok = (cond, msg) => { if (!cond) { failed++; console.error('FAIL', msg); } else console.log('ok  ', msg); };
@@ -126,6 +127,98 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   s.res.food = 0;
   for (let i = 0; i < 300 / DT && s.round < 2; i++) { if (s.phase === 'build') act(s, { k: 'start' }); step(s); }
   ok(s.fed === -1, 'a camp with no food goes hungry');
+}
+
+// ---- building must never stall the game: every wall redraws the zombies' paths ----
+{
+  const s = create(1); s.res.mat = 9999; s.res.cash = 9999;
+  let worst = 0, n = 0;
+  for (let y = 16; y < 33; y++) for (let x = 16; x < 33; x++) { if (act(s, { k: 'build', type: (x + y) % 3 ? 'wall' : 'wire', x, y })) continue; n++; const t = performance.now(); step(s); worst = Math.max(worst, performance.now() - t); }
+  ok(n > 150 && worst < 60, `working out the paths again after a wall goes up is quick (${worst.toFixed(1)} ms at worst)`);
+}
+
+// ---- the players themselves: on foot at the camp, in the truck, down and up again ----
+{
+  const s = create(5, 2), a = s.ps[0], b = s.ps[1];
+  ok(s.ps.length === 2 && a.st === 'foot' && Math.hypot(a.x - b.x, a.y - b.y) > 4, 'every player has somebody standing at the camp');
+  act(s, { k: 'move', x: a.x + 60, y: a.y + 40 }, 0);
+  const x0 = a.x; for (let i = 0; i < 5 / DT; i++) step(s);
+  ok(Math.abs(a.x - x0 - 60) < 2 && b.gx == null, 'a tap sends your own player walking, and nobody else');
+  s.res = { cash: 999, mat: 999, food: 30, gun: 5, med: 2, fuel: 50 };
+  act(s, { k: 'buycar' }, 0);
+  ok(!act(s, { k: 'go', poi: 0, clear: true }, 0) && a.want && s.car.by < 0, 'sent off from a distance, the player walks to the truck first');
+  for (let i = 0; i < 8 / DT && s.car.by < 0; i++) step(s);
+  ok(s.car.by === 0 && a.st === 'car' && s.car.wp.length === 1, 'then climbs in and drives');
+  ok(act(s, { k: 'go', poi: 1 }, 1) === 'SOMEBODY ELSE IS DRIVING' && act(s, { k: 'board' }, 1) === 'SOMEBODY ELSE IS DRIVING', 'one driver at a time');
+  for (let i = 0; i < 3 / DT; i++) step(s);
+  ok(Math.hypot(a.x - s.car.x, a.y - s.car.y) < 1, 'the driver goes where the truck goes');
+  ok(!act(s, { k: 'exit' }, 0) && a.st === 'foot' && s.car.by < 0, 'and can get out anywhere');
+  const cx = s.car.x; for (let i = 0; i < 2 / DT; i++) step(s);
+  ok(s.car.x === cx && s.car.state === 'out', 'the truck waits where it was left');
+  ok(!act(s, { k: 'board' }, 1), 'somebody else can take it');
+  for (let i = 0; i < 60 / DT && s.car.by < 0; i++) step(s);
+  ok(s.car.by === 1, 'by walking over to it');
+  act(s, { k: 'home' }, 1); for (let i = 0; i < 60 / DT && s.car.state !== 'home'; i++) step(s);
+  ok(s.car.state === 'home' && b.st === 'foot' && s.car.by < 0, 'back at camp the driver gets out');
+  const z = { id: 9999, type: 'brute', x: b.x + 4, y: b.y, hp: 1e6, max: 1e6, spd: 10, cd: 0, hitcd: 0, ox: 0, oy: 0, lit: 0, lurk: -1, hx: 0, hy: 0, wx: 0, wy: 0, wt: 0, chase: false, dir: 1 };
+  s.zs.push(z); s.phase = 'wave'; s.kind = 'scav'; s.timer = 999; b.hp = 20;
+  const hp = z.hp; for (let i = 0; i < 20 / DT && b.st !== 'down'; i++) step(s);
+  ok(z.hp < hp && b.st === 'down', 'on foot a player shoots what is near, and goes down when hurt too badly');
+  ok(act(s, { k: 'move', x: 100, y: 100 }, 1) === 'YOU ARE DOWN', 'down means out of it for a moment');
+  s.zs = []; for (let i = 0; i < 10 / DT && b.st === 'down'; i++) step(s);
+  ok(b.st === 'foot' && b.hp === b.max, 'then they are back on their feet at the camp');
+  const w = bldAt(s, C, C - 5); w.hp = 5; act(s, { k: 'move', x: w.x, y: w.y + 14 }, 0);
+  for (let i = 0; i < 12 / DT; i++) step(s);
+  ok(a.fix > 0 && w.hp > 60, 'standing by something damaged, a player mends it');
+}
+
+// ---- the stick: a direction held until it changes, for walking and for driving ----
+{
+  const s = create(5), a = s.ps[0];
+  act(s, { k: 'stick', x: 1, y: 0 }); const x0 = a.x, y0 = a.y; for (let i = 0; i < 2 / DT; i++) step(s);
+  ok(a.x - x0 > 80 && Math.abs(a.y - y0) < 1, 'pushing the stick walks the player that way');
+  act(s, { k: 'stick', x: 0, y: 0 }); step(s); const x1 = a.x; for (let i = 0; i < 30; i++) step(s);
+  ok(a.x === x1 && a.gx == null, 'and letting go stops them');
+  s.res.cash = 999; s.res.mat = 999; act(s, { k: 'buycar' }); act(s, { k: 'move', x: s.car.x, y: s.car.y + 10 }); for (let i = 0; i < 6 / DT; i++) step(s);
+  act(s, { k: 'board' }); act(s, { k: 'stick', x: 0, y: 1 }); for (let i = 0; i < 2 / DT; i++) step(s);
+  ok(a.st === 'car' && s.car.state === 'out' && s.car.y - GY > 60, 'at the wheel, the stick drives the truck');
+  act(s, { k: 'stick', x: 0, y: 0 }); step(s); step(s); const cy = s.car.y; for (let i = 0; i < 60; i++) step(s);
+  ok(s.car.y === cy && !s.car.wp.length, 'which stops where the stick is let go');
+  const p = s.pois[0]; s.car.x = p.x - 30; s.car.y = p.y + 16; act(s, { k: 'stick', x: 1, y: 0 }); for (let i = 0; i < 12; i++) step(s);
+  act(s, { k: 'stick', x: 0, y: 0 }); step(s);
+  ok(s.car.at === 0 && !act(s, { k: 'enter', poi: 0 }), 'let go beside a place and the truck is parked there, ready to go in');
+}
+
+// ---- playing together: the rules for several players, and a guest's copy kept in step by the host's pictures ----
+{
+  const a = create(77, 1), b = create(77, 4);
+  ok(b.res.cash > a.res.cash && b.np === 4 && create(77, 9).np === 4, 'a bigger crew starts with a little more, and four is the most');
+  act(a, { k: 'start' }); act(b, { k: 'start' }); step(a); step(b);
+  ok(b.q.length > a.q.length, 'more players bring a bigger wave');
+
+  const h = create(31, 2), g = create(31, 2); g.me = 1;
+  ok(JSON.stringify(h.pois.map(p => [p.tx, p.ty, [...p.tiles]])) === JSON.stringify(g.pois.map(p => [p.tx, p.ty, [...p.tiles]])), 'both phones lay out the same map from the seed');
+  h.res = { cash: 999, mat: 999, food: 30, gun: 5, med: 2, fuel: 50 };
+  act(h, { k: 'build', type: 'gun', x: 20, y: 22 }, 1); act(h, { k: 'buycar' }, 1); act(h, { k: 'go', poi: 3, clear: true }, 1); act(h, { k: 'start' }, 1);
+  const sync = () => apply(g, JSON.parse(JSON.stringify(snap(h))));
+  for (let i = 0; i < 40 / DT && h.car.at < 0; i++) { step(h); if (i % 3 === 0) sync(); }
+  sync();
+  ok(h.car.at === 3 && g.car.at === 3 && g.blds.length === h.blds.length && g.zs.length === h.zs.length && g.round === 1, 'the guest sees the truck, the buildings and the zombies the host has');
+  ok(bldAt(g, 20, 22) && bldAt(g, 20, 22).type === 'gun' && left(g) === left(h) && g.res.cash === h.res.cash, 'and can read the camp as if it were its own');
+  const kept = bldAt(g, 20, 22); sync();
+  ok(bldAt(g, 20, 22) === kept, 'a building stays the same object from one picture to the next');
+  ok(!act(h, { k: 'enter', poi: 3 }, 1) && h.in.by === 1, 'a guest can go inside');
+  ok(act(h, { k: 'enter', poi: 3 }, 0) === 'SOMEBODY IS ALREADY INSIDE' && act(h, { k: 'walk', x: 5, y: 10 }, 0) === 'NOT INSIDE', 'nobody else can go in or walk for them');
+  ok(!act(h, { k: 'walk', x: DOOR % IW, y: IH - 2 }, 1), 'the one inside walks');
+  for (let i = 0; i < 30; i++) step(h);
+  sync();
+  ok(mine(g) && !mine(h) && g.in.me.hp === h.in.me.hp && g.pois[3].zin.length === h.pois[3].zin.length && g.pois[3].seen.some(v => v), 'the guest sees the rooms; the host stays at the camp');
+  ease(g, .1);
+  ok(Math.abs(g.in.me.x - h.in.me.x) < 2 && Math.abs(g.in.me.y - h.in.me.y) < 2, 'and stands where the host says');
+  ok(JSON.stringify(snap(h)).length < 20000, 'a picture of the camp is small enough to send ten times a second');
+  ok(g.ps[1].st === 'in' && g.ps[0].st === 'foot', 'and knows who is where');
+  ok(!act(h, { k: 'bail' }, 1) && !h.in && h.ev.some(e => e.k === 'ko' && e.by === 1) && h.car.by < 0 && h.ps[1].gone, 'a player who drops out while inside leaves the place and the truck empty');
+  sync(); ok(!g.in, 'and the guest is told');
 }
 if (failed) { console.error(failed + ' failed'); process.exit(1); }
 console.log('all good');
