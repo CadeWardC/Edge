@@ -61,3 +61,4 @@ jobs:
           WAIT=9 shot talk -debugSeed YES -debugTalk YES
           shot gate -debugSeed YES -debugZ -19
           echo "crash logs:"; ls ~/Library/Logs/DiagnosticReports 2>/dev/null | grep -i shuo || echo none
+# rerun
