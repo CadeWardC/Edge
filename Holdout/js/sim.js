@@ -205,7 +205,24 @@ function inside(s) {
   const mt = itile(me.x, me.y);
   for (let i = 0; i < IW * IH; i++) if (!p.seen[i] && hyp(i % IW - mt % IW, (i / IW | 0) - (mt / IW | 0)) < 4.6 && los(p, mt, i)) p.seen[i] = 1;
   me.cd -= DT;
+  const pl = s.ps[I.by], push = pl ? Math.min(1, hyp(pl.jx || 0, pl.jy || 0)) : 0;
+  me.mv = 0;
+  if (push > .2) {                                       // the stick works in here as it does outside: walls and crates are in the way
+    me.path = []; me.goal = null; me.search = 0; me.auto = true; me.mv = 1;
+    const wall = (x, y) => { const tx = x / T | 0, ty = y / T | 0, i = tx + ty * IW; return x < 0 || y < 0 || tx >= IW || ty >= IH || !!p.tiles[i] || !!crateAt(p, i); };
+    const hit = (x, y) => wall(x - 3, y - 3) || wall(x + 3, y - 3) || wall(x - 3, y + 3) || wall(x + 3, y + 3);
+    const k = 46 * (I.bag.includes('part') ? .72 : 1) * DT, nx = me.x + pl.jx * k, ny = me.y + pl.jy * k;
+    if (hit(me.x, me.y) || !hit(nx, ny)) { me.x = nx; me.y = ny; } else if (!hit(nx, me.y)) me.x = nx; else if (!hit(me.x, ny)) me.y = ny;
+    if (Math.abs(pl.jx) > .2) me.dir = pl.jx > 0 ? 1 : -1;
+    if (itile(me.x, me.y) === DOOR && pl.jy > .3) me.goal = { exit: true };      // down onto the mat: out
+  } else if (me.auto && !me.path.length && !me.goal) {   // stopped beside a crate or somebody waiting: see to it
+    me.auto = false;
+    const cr = p.crates.find(c => hyp(c.x * T + 8 - me.x, c.y * T + 8 - me.y) < 23);
+    if (cr) me.goal = { crate: cr, x: cr.x * T + 8, y: cr.y * T + 8 };
+    else if (p.surv > 0 && hyp((p.sv % IW) * T + 8 - me.x, (p.sv / IW | 0) * T + 8 - me.y) < 23) me.goal = { surv: true, x: (p.sv % IW) * T + 8, y: (p.sv / IW | 0) * T + 8 };
+  }
   if (me.path.length) {
+    me.mv = 1;
     const n = me.path[0], tx = (n % IW) * T + 8, ty = (n / IW | 0) * T + 8, dx = tx - me.x, dy = ty - me.y, l = hyp(dx, dy), mv = 46 * (I.bag.includes('part') ? .72 : 1) * DT;      // a radio part is heavy
     if (l <= mv) { me.x = tx; me.y = ty; me.path.shift(); } else { me.x += dx / l * mv; me.y += dy / l * mv; if (Math.abs(dx) > 1) me.dir = dx > 0 ? 1 : -1; }
   } else if (me.goal) {
@@ -233,17 +250,22 @@ function inside(s) {
     }
   }
   const av = s.ps[I.by], wp = WEAPON[av && av.w] || WEAPON.pistol;
+  const ang = av && (av.ax || av.ay) ? Math.atan2(av.ay, av.ax) : null, wide = wp.melee ? 1.1 : wp.flame || wp.cone ? .6 : .42;      // nobody shoots for you in here either
   let near = null, nd = wp.melee ? 26 : 76;
   for (const z of p.zin) {
     const d = ZOM[z.type], l = hyp(z.x - me.x, z.y - me.y), zt = itile(z.x, z.y), sees = l < 84 && los(p, zt, mt);
     z.cd -= DT; z.rp -= DT;
     if (!z.awake && sees) { z.awake = true; s.ev.push({ k: 'growl', in: true, x: z.x, y: z.y }); }
     if (!z.awake) continue;
-    if (sees && l < nd) { nd = l; near = z; }
+    if (sees && l < nd && ang != null) { const da = Math.atan2(z.y - me.y, z.x - me.x) - ang; if (l < 10 || Math.abs(Math.atan2(Math.sin(da), Math.cos(da))) < wide) { nd = l; near = z; } }
     if (l < 13) { if (z.cd <= 0) { z.cd = 1 / d.rate; me.hp -= d.dmg * .7; s.ev.push({ k: 'ihit', in: true, x: me.x, y: me.y }); } continue; }
     if (z.rp <= 0) { z.rp = .35; z.path = zt === mt ? [] : reach(p, zt, i => i === mt) || []; }
     const n = z.path[0], tx = n == null ? me.x : (n % IW) * T + 8, ty = n == null ? me.y : (n / IW | 0) * T + 8, dx = tx - z.x, dy = ty - z.y, dl = hyp(dx, dy), mv = Math.min(40, d.spd * 1.3) * DT;
     if (dl <= mv) { z.x = tx; z.y = ty; z.path.shift(); } else { z.x += dx / dl * mv; z.y += dy / dl * mv; if (Math.abs(dx) > 1) z.dir = dx > 0 ? 1 : -1; }
+  }
+  if (!near && ang != null && me.cd <= 0) {            // a shot at nothing: heard all the same
+    me.cd = 1 / wp.rate; loud(s, wp.noise * .5); if (Math.abs(av.ax) > .2) me.dir = av.ax > 0 ? 1 : -1;
+    const r = wp.melee ? 14 : 40; s.ev.push({ k: wp.melee ? 'swing' : wp.cone ? 'blast' : wp.flame ? 'flame' : 'shot', in: true, w: av.w, x: me.x, y: me.y - 6, tx: me.x + av.ax * r, ty: me.y - 6 + av.ay * r });
   }
   if (near && me.cd <= 0) {
     me.cd = 1 / (wp.rate * (av && av.fury > 0 ? RAGE.rate : 1)); me.dir = near.x > me.x ? 1 : -1; loud(s, wp.noise * .5);

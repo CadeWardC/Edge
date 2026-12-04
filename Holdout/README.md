@@ -42,8 +42,8 @@ or with up to three friends holding the same camp, each on their own phone.
 - **Going inside**: tap a place and you walk there and go in; no truck needed. On foot the bag holds four crates
   and you carry it home yourself (slower, and lost if you go down). With the truck parked there, it holds what the
   truck has room for. Each place has
-  its own rooms, dark until you have looked into them. Tap the floor to walk, a crate to search it, the green mat
-  to walk out. Zombies wait in the rooms and are shot at when they are in sight. Get hurt too badly and you are driven out without it. The waves outside do not wait.
+  its own rooms, dark until you have looked into them. The sticks work as they do outside; stop beside a crate to search it, push down onto
+  the green mat to walk out. Zombies wait in the rooms; you shoot them with the aiming stick. Get hurt too badly and you are driven out without it. The waves outside do not wait.
 - **Places**: clinic (medkits), gun shop (guns), hardware store (materials), military checkpoint (a bit of
   everything, well guarded), gas station (fuel), market (food). **SOS** over a place is a survivor to bring home.
 - **Survivors and food**: each survivor fires a rifle from the bunker if there is a gun for them, repairs what is

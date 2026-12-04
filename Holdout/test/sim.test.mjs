@@ -17,7 +17,7 @@ function bot(s, o) {
   if (s.hq.hp < s.hq.max - 90) act(s, { k: 'med' });
   const keep = s.car && !s.radio && !s.endless ? RADIO.cost.mat : 0, save = s.res.mat < keep + 30;     // once there is a truck, some materials are put by for the radio
   if (s.parts >= RADIO.parts && s.phase === 'build' && s.round >= (o.call || 9)) act(s, { k: 'radio' });
-  { const a = s.ps[0], z = a.st === 'foot' && s.zs.filter(z => z.lurk < 0 && z.hp > 0).sort((p, q) => Math.hypot(p.x - a.x, p.y - a.y) - Math.hypot(q.x - a.x, q.y - a.y))[0];      // nobody shoots for you: aim at the nearest one
+  { const I = s.in, a = I ? I.me : s.ps[0], z = I ? s.pois[I.poi].zin.filter(z => z.awake) .sort((p, q) => Math.hypot(p.x - a.x, p.y - a.y) - Math.hypot(q.x - a.x, q.y - a.y))[0] : a.st === 'foot' && s.zs.filter(z => z.lurk < 0 && z.hp > 0).sort((p, q) => Math.hypot(p.x - a.x, p.y - a.y) - Math.hypot(q.x - a.x, q.y - a.y))[0];      // nobody shoots for you: aim at the nearest one
     if (Math.round(s.t / DT) % 6 === 0) act(s, { k: 'aim', x: z && Math.hypot(z.x - a.x, z.y - a.y) < 110 ? z.x - a.x : 0, y: z && Math.hypot(z.x - a.x, z.y - a.y) < 110 ? z.y - a.y : 0 }); }
   if (Math.round(s.t / DT) % 30) return;
   if (o.truck && s.round >= (o.car || 3) && (s.phase === 'build' || s.kind === 'scav') && !s.car) { if (act(s, { k: 'buycar' })) return; }
@@ -379,6 +379,29 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   ok(!a.bag.length && (JSON.stringify(s.res) !== before || s.surv > sv || !n) && (!n || s.ev.some(e => e.k === 'unload')), 'carried to the bunker, it goes into the stores');
   a.bag = ['mat', 'mat']; a.hp = -1; step(s);
   ok(a.st === 'down' && !a.bag.length, 'whoever goes down drops what they carry');
+}
+{
+  // inside a place the sticks work as they do outside, and nothing is fired for you
+  const s = create(9); s.timer = 1e9; const a = s.ps[0], pi = s.pois.findIndex(p => p.part !== 1 && p.crates.length >= 2), p = s.pois[pi];
+  a.x = p.x; a.y = p.y + 18; act(s, { k: 'enter', poi: pi }); p.zin.length = 0; p.surv = 0;
+  for (let i = 0; i < 2 / DT; i++) step(s);
+  const me = s.in.me, y0 = me.y; act(s, { k: 'stick', x: 0, y: -1 });
+  for (let i = 0; i < 10; i++) step(s);
+  ok(me.y < y0 - 10 && me.mv, 'the stick walks you about inside');
+  for (let i = 0; i < 20 / DT; i++) step(s);
+  const tile = (me.x / 16 | 0) + (me.y / 16 | 0) * IW;
+  ok(!p.tiles[tile] && me.y > 3 && !p.crates.some(c => c.x + c.y * IW === tile), 'walls and crates stop you there too');
+  const cr = p.crates[0], side = [[0, 1], [0, -1], [1, 0], [-1, 0]].map(([dx, dy]) => [cr.x + dx, cr.y + dy]).find(([x, y]) => x >= 0 && y >= 0 && x < IW && y < IH && !p.tiles[x + y * IW] && !p.crates.some(c => c.x === x && c.y === y));
+  me.x = side[0] * 16 + 8; me.y = side[1] * 16 + 8; act(s, { k: 'stick', x: cr.x - side[0], y: cr.y - side[1] }); step(s); step(s); act(s, { k: 'stick', x: 0, y: 0 });
+  const n = p.crates.length; for (let i = 0; i < 2 / DT; i++) step(s);
+  ok(p.crates.length === n - 1, 'stopping beside a crate searches it');
+  const z = { id: 999, type: 'walker', x: me.x + 20, y: me.y, hp: 500, max: 500, cd: 9, rp: 9, awake: true, path: [], dir: 1 }; p.zin.push(z); p.tiles.fill(0);
+  for (let i = 0; i < 1 / DT; i++) { z.x = me.x + 20; z.y = me.y; step(s); }
+  ok(z.hp === 500, 'a zombie in the room is not shot at until you aim');
+  act(s, { k: 'aim', x: 1, y: 0 }); for (let i = 0; i < 1 / DT; i++) { z.x = me.x + 20; z.y = me.y; step(s); }
+  ok(z.hp < 500, 'push the aiming stick its way and it is');
+  act(s, { k: 'aim', x: 0, y: 0 }); p.zin.length = 0; me.x = (DOOR % IW) * 16 + 8; me.y = (IH - 1) * 16 + 4; act(s, { k: 'stick', x: 0, y: 1 }); step(s); step(s);
+  ok(!s.in && a.st === 'foot', 'pushing down onto the mat walks you out');
 }
 if (failed) { console.error(failed + ' failed'); process.exit(1); }
 console.log('all good');

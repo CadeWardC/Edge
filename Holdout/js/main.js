@@ -11,7 +11,7 @@ import { sfx, unlock, setSound } from './audio.js';
 
 const $ = id => document.getElementById(id), cv = $('c'), ctx = cv.getContext('2d');
 const store = { get: k => { try { return localStorage.getItem('holdout-' + k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem('holdout-' + k, v); } catch { } } };
-let s = null, paused = true, speed = 1, acc = 0, last = 0, time = 0, flash = 0, nextFlash = 5;
+let s = null, paused = true, speed = 2, acc = 0, last = 0, time = 0, flash = 0, nextFlash = 5;
 let panel = '', build = '', sel = null, drive = false, follow = false, garage = false, hover = null, demo = null, aim = null, slow = 0;
 // Playing together: net is '' alone, 'host' on the phone that runs the game, 'guest' on the others.
 let names = [];
@@ -100,7 +100,7 @@ function open(name, keep) {
     const I = mine(s), t = el('h3', '', '<span></span>').firstChild, g = el('div', 'grid two'), p = el('p');
     btn(g, `WALK OUT<em>${I && I.foot ? 'Carry the bag home yourself' : 'The bag goes in the truck'}</em>`, () => cmd({ k: 'leave' }));
     btn(g, '', () => { if (cmd({ k: 'med' })) sfx('up'); }, x => { x.innerHTML = `MEDKIT FOR THE BUNKER<small>${ic('med')}${s.res.med} LEFT</small>`; x.classList.toggle('no', !s.res.med || s.hq.hp >= s.hq.max); });
-    p.innerHTML = '<b>Tap the floor</b> to walk, <b>a crate</b> to search it, <b>the green mat</b> to leave. Hurt too badly, you lose the bag.';
+    p.innerHTML = '<b>Left stick</b> to walk, <b>orange stick</b> to shoot. Stop beside <b>a crate</b> to search it; push down onto <b>the green mat</b> to leave. Hurt too badly, you lose the bag.';
     ups.push(() => { if (mine(s) !== I) return; const room = I.cap; set(t, `${POI[s.pois[I.poi].type].name} · HEALTH ${Math.max(0, Math.ceil(I.me.hp))}/${I.me.max} · BAG ${I.bag.length}/${room}`, 'textContent'); t.style.color = I.me.hp < 25 ? '#ef7d57' : ''; });
   } else if (name === 'arms') {
     const t = head(''), g = el('div', 'grid two'), a = s.ps[me];
@@ -251,9 +251,9 @@ const buzz = ms => { try { if (navigator.vibrate) navigator.vibrate(ms); } catch
 function best() { const b = +store.get('best') || 0, w = +store.get('wins') || 0; $('mBest').innerHTML = w ? `Flown out <b>${w}</b> time${w === 1 ? '' : 's'}. Longest stand: <b>${b}</b> rounds.` : b ? `Longest stand: <b>${b}</b> round${b === 1 ? '' : 's'}. Nobody has been flown out yet.` : 'Find three radio parts, call the helicopter, hold the last night. About 20 minutes.'; }
 function start(seed = (Math.random() * 2 ** 31) | 0, n = 1) {
   demo = null; s = create(seed, n); s.me = me; inBy = 0; evOut = []; sent = { x: 0, y: 0, at: 0 }; shot = { x: 0, y: 0, at: 0 }; aim = null; slow = 0;
-  $('bSpeed').hidden = net === 'guest'; $('oAgain').hidden = net === 'guest';
+  $('oAgain').hidden = net === 'guest';
   R.setWorld(s); R.cam.sc = R.cam.def; follow = true;
-  speed = 1; $('bSpeed').textContent = '1X'; acc = 0; paused = false; cache = new WeakMap();
+  speed = 2; acc = 0; paused = false; cache = new WeakMap();
   for (const id of ['menu', 'lobby', 'over', 'pause', 'help']) show(id, false);
   show('hud', true); document.body.classList.add('playing');
   open('');
@@ -297,7 +297,6 @@ function pause() {
 }
 click('bPause', pause); click('pResume', () => { show('pause', false); paused = false; }); click('pQuit', menu);
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
-click('bSpeed', () => { speed = speed === 1 ? 2 : 1; $('bSpeed').textContent = speed + 'X'; });
 click('bMap', () => { const c = R.cam; c.sc = c.sc > c.min * 1.05 ? c.min : c.def; if (c.sc === c.min) { c.x = HQX; c.y = HQY; follow = false; } else follow = true; });
 click('bMe', () => { follow = true; if (R.cam.sc < R.cam.def * .7) R.cam.sc = R.cam.def; });
 click('bArm', () => open(panel === 'arms' ? '' : 'arms'));
@@ -435,7 +434,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(.1, (now - last) / 1000 || 0); last = now; time += dt;
   R.fit(cv);
-  if (net === 'guest' && !demo) ease(s, dt);
+  if (net === 'guest' && !demo) ease(s, dt * speed);
   else if (!paused) {
     slow = Math.max(0, slow - dt);
     acc += dt * speed * (slow > 0 ? .3 : 1);            // the world holds its breath when a boss falls
@@ -463,12 +462,14 @@ function frame(now) {
     if (follow && a && a.st !== 'in') { R.cam.x += (a.x - R.cam.x) * Math.min(1, dt * 4); R.cam.y += (a.y - R.cam.y) * Math.min(1, dt * 4); }
     $('bMe').classList.toggle('on', !follow);
     const noStick = !!panel || paused || !a || a.st === 'in' || !$('pause').hidden || !$('over').hidden;
-    if (noStick && (stick.x || stick.y)) { stick.id = null; keys.clear(); push(0, 0); }
-    stickEl.hidden = noStick; stickEl.classList.toggle('drive', drive);
+    const inAim = !!mine(s) && panel === 'in' && !paused && $('pause').hidden && $('over').hidden, up = inAim ? Math.round(innerHeight - $('panel').getBoundingClientRect().top + 8) + 'px' : '';      // inside a place both sticks sit just above the panel
+    if (noStick && !inAim && (stick.x || stick.y)) { stick.id = null; keys.clear(); push(0, 0); }
+    stickEl.hidden = noStick && !inAim; stickEl.style.bottom = up; stickEl.classList.toggle('drive', drive);
     $('acts').hidden = noStick; $('thr').hidden = !a || a.st === 'car';
     if (aim && (noStick || !a || a.st === 'car')) aim = null;
-    if (noStick || a.st !== 'foot') { if (shoot.x || shoot.y) { shoot.id = null; aimAt(0, 0); } }
-    aimEl.hidden = noStick || a.st !== 'foot';
+    const noAim = inAim ? false : noStick || a.st !== 'foot';
+    if (noAim) { if (shoot.x || shoot.y) { shoot.id = null; aimAt(0, 0); } }
+    aimEl.hidden = noAim; aimEl.style.bottom = up;
     sendStick(now); sendAim(now);
     if (s.wx === 'storm' && !paused && (nextFlash -= dt) <= 0) { nextFlash = 4 + Math.random() * 7; flash = .22; sfx('thunder'); }
   } else { R.cam.x = HQX; R.cam.y = HQY - 20; }
@@ -502,7 +503,7 @@ function leave() {
   if (conn) { const c = conn; conn = null; c.close(); }
   if (room) { for (const p of lobby) if (p.conn) p.conn.close(); room.close(); room = null; }
   net = ''; lobby = []; players = []; me = 0; started = false; chat.sync();
-  $('bSpeed').hidden = false; $('oAgain').hidden = false;
+  $('oAgain').hidden = false;
 }
 async function host() {
   $('mMsg').textContent = 'Opening a room…';
