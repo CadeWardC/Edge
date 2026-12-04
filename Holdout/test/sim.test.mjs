@@ -129,6 +129,14 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   ok(s.fed === -1, 'a camp with no food goes hungry');
 }
 
+// ---- building must never stall the game: every wall redraws the zombies' paths ----
+{
+  const s = create(1); s.res.mat = 9999; s.res.cash = 9999;
+  let worst = 0, n = 0;
+  for (let y = 16; y < 33; y++) for (let x = 16; x < 33; x++) { if (act(s, { k: 'build', type: (x + y) % 3 ? 'wall' : 'wire', x, y })) continue; n++; const t = performance.now(); step(s); worst = Math.max(worst, performance.now() - t); }
+  ok(n > 150 && worst < 60, `working out the paths again after a wall goes up is quick (${worst.toFixed(1)} ms at worst)`);
+}
+
 // ---- playing together: the rules for several players, and a guest's copy kept in step by the host's pictures ----
 {
   const a = create(77, 1), b = create(77, 4);

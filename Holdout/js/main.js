@@ -329,6 +329,7 @@ function frame(now) {
     acc += dt * speed;
     let n = 0;
     while (acc >= DT && n++ < 8) { step(s); acc -= DT; events(); if (paused) break; }
+    if (acc > DT * 4) acc = 0;                          // a slow phone drops time rather than falling ever further behind
     if (demo && (s.phase === 'over' || s.round > 9)) backdrop();
   }
   if (net === 'host' && !demo && now - lastSnap >= 100) {

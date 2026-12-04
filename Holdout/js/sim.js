@@ -210,7 +210,7 @@ export const bossOf = round => BOSSES[(round / 5 - 1) % BOSSES.length];
 function startRound(s) {
   const f = s.next, round = ++s.round, mul = 1 + .08 * (round - 1), q = s.q;
   s.kind = f.kind; s.night = f.night; s.wx = f.wx; s.edges = f.edges; s.phase = 'wave'; s.roundT = s.t;
-  let n = 6 + round * 3 + Math.floor(round * round * .12), dur = 16 + round * 1.4;
+  let n = 6 + round * 3 + Math.floor(round * round * .09), dur = 16 + round * 1.4;
   if (f.kind === 'scav') { n = Math.ceil(n * .3); dur = 60; s.timer = 90; }
   if (f.kind === 'boss') n = Math.ceil(n * .6);
   n = Math.ceil(n * (1 + .35 * (s.np - 1)));                    // more hands at the camp, more mouths at the wire
@@ -273,7 +273,8 @@ function flow(s) {
       if (nx < 0 || ny < 0 || nx >= N || ny >= N) continue;
       if (dx && dy && (blocks(g[nx + y * N]) || blocks(g[x + ny * N]))) continue;
       const j = nx + ny * N, b = g[j], c = (dx && dy ? 1.41 : 1) + (blocks(b) ? 4 + b.hp / 8 : b && b.type === 'wire' ? 1.5 : 0);
-      if (d + c < dist[j]) { dist[j] = d + c; nxt[j] = i; push(d + c, j); }
+      const nd = Math.fround(d + c);                   // dist holds 32-bit numbers: compare like with like, or a tile is queued again and again
+      if (nd < dist[j]) { dist[j] = nd; nxt[j] = i; push(nd, j); }
     }
   }
 }
