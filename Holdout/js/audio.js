@@ -11,7 +11,7 @@ export function unlock() {
     buf = ac.createBuffer(1, ac.sampleRate, ac.sampleRate);
     const d = buf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
   }
-  if (ac.state === 'suspended') ac.resume();
+  if (ac.state === 'suspended') ac.resume().catch(() => { });
 }
 function tone(type, f0, f1, dur, vol, at = 0) {
   const t = ac.currentTime + at, o = ac.createOscillator(), g = ac.createGain();
