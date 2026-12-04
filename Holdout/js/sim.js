@@ -24,10 +24,10 @@ function weighted(s, w) {
   return Object.keys(w)[0];
 }
 
-export function create(seed) {
-  const s = {
-    seed, r: seed | 0, t: 0, id: 1, round: 0, phase: 'build', kind: '', timer: 45, roundT: 0, endless: false,
-    res: { ...START }, surv: 2, hq: { hp: 300, max: 300 }, hqcd: 0, fed: 0, feast: false, kills: 0,
+export function create(seed, players = 1) {
+  const np = Math.max(1, Math.min(4, players | 0)), s = {
+    seed, np, me: 0, r: seed | 0, t: 0, id: 1, round: 0, phase: 'build', kind: '', timer: 45, roundT: 0, endless: false,
+    res: { ...START, cash: START.cash + 40 * (np - 1), mat: START.mat + 20 * (np - 1), food: START.food + 2 * (np - 1) }, surv: 2, hq: { hp: 300, max: 300 }, hqcd: 0, fed: 0, feast: false, kills: 0,
     grid: new Array(N * N).fill(null), blds: [], zs: [], q: [], car: null, pois: [], map: new Uint8Array(N * N),
     in: null, wx: 'clear', night: 0, edges: [], next: null, ev: [], dirty: true, flow: new Float32Array(N * N), nxt: new Int16Array(N * N),
   };
@@ -127,7 +127,7 @@ function restock(s, tier) {
 // what they can see. Meanwhile the world outside carries on.
 function inside(s) {
   const I = s.in; if (!I) return;
-  const p = s.pois[I.poi], me = I.me, c = s.car, out = (k, extra) => { s.in = null; s.ev.push({ k, in: true, poi: I.poi, ...extra }); };
+  const p = s.pois[I.poi], me = I.me, c = s.car, out = (k, extra) => { s.in = null; s.ev.push({ k, in: true, by: I.by, poi: I.poi, ...extra }); };
   if (!c || c.state !== 'out' || c.at !== I.poi) return out('ko', { why: 'truck' });
   const mt = itile(me.x, me.y);
   for (let i = 0; i < IW * IH; i++) if (!p.seen[i] && hyp(i % IW - mt % IW, (i / IW | 0) - (mt / IW | 0)) < 4.6 && los(p, mt, i)) p.seen[i] = 1;
@@ -213,13 +213,14 @@ function startRound(s) {
   let n = 6 + round * 3 + Math.floor(round * round * .12), dur = 16 + round * 1.4;
   if (f.kind === 'scav') { n = Math.ceil(n * .3); dur = 60; s.timer = 90; }
   if (f.kind === 'boss') n = Math.ceil(n * .6);
+  n = Math.ceil(n * (1 + .35 * (s.np - 1)));                    // more hands at the camp, more mouths at the wire
   const w = { walker: 10 };
   if (round >= 2) w.runner = 2 + round * .4;
   if (round >= 4) w.dog = 1 + round * .35;
   if (round >= 6) w.brute = .5 + round * .15;
   for (let i = 0; i < n; i++) q.push({ t: s.t + 2 + i / n * dur + rnd(s) * 1.5, type: weighted(s, w), e: f.edges[Math.floor(rnd(s) * f.edges.length)], lat: (rnd(s) - .5) * 14, mul });
   if (f.kind === 'boss') {
-    const tier = round / 5, type = bossOf(round), bm = Math.pow(BOSS_GROW, tier - 1), e = f.edges[0], lat = (rnd(s) - .5) * 6, t = s.t + 7;
+    const tier = round / 5, type = bossOf(round), bm = Math.pow(BOSS_GROW, tier - 1) * (1 + .3 * (s.np - 1)), e = f.edges[0], lat = (rnd(s) - .5) * 6, t = s.t + 7;
     q.push({ t, type, e, lat, mul: bm });
     const pack = type === 'alpha' ? ['dog', 6 + 2 * tier] : type === 'colossus' ? ['brute', 2 + tier] : ['walker', 4 + 2 * tier];
     for (let i = 0; i < pack[1]; i++) q.push({ t: t + .4 + i * .35, type: pack[0], e, lat: lat + (rnd(s) - .5) * 5, mul });
@@ -499,7 +500,10 @@ export function sellValue(b) { const c = BUILD[b.type].cost, o = {}; for (const 
 export const left = s => s.q.length + s.zs.reduce((n, z) => n + (z.lurk < 0 ? 1 : 0), 0);
 
 // Returns '' when it is done, or a few words on why not.
-export function act(s, c) {
+// The player whose screen this is, if they are the one inside a place. Everybody else stays at the camp.
+export const mine = s => s.in && s.in.by === s.me ? s.in : null;
+
+export function act(s, c, who = 0) {
   if (!c || typeof c !== 'object') return 'WHAT?';
   if (s.phase === 'over') return 'THE CAMP HAS FALLEN';
   if (s.phase === 'won') { if (c.k !== 'endless') return 'YOU MADE IT'; s.endless = true; s.phase = 'build'; s.timer = 25; return ''; }
@@ -561,15 +565,18 @@ export function act(s, c) {
     }
     case 'enter': {
       if (!car || car.state !== 'out' || car.at < 0 || car.at !== c.poi) return 'THE TRUCK IS NOT THERE';
-      if (s.in) return '';
+      if (s.in) return s.in.by === who ? '' : 'SOMEBODY IS ALREADY INSIDE';
       const p = s.pois[car.at];
       if (car.cargo.length >= car.cap) return 'THE TRUCK IS FULL';
       for (const z of p.zin) { z.awake = false; z.path = []; }
-      s.in = { poi: car.at, bag: [], me: { x: (DOOR % IW) * T + 8, y: (IH - 1) * T + 8, hp: 70, max: 70, path: [DOOR - IW], goal: null, search: 0, cd: .5, dir: 1 } };
-      s.ev.push({ k: 'enter', in: true, poi: car.at }); return '';
+      s.in = { by: who, poi: car.at, bag: [], me: { x: (DOOR % IW) * T + 8, y: (IH - 1) * T + 8, hp: 70, max: 70, path: [DOOR - IW], goal: null, search: 0, cd: .5, dir: 1 } };
+      s.ev.push({ k: 'enter', in: true, by: who, poi: car.at }); return '';
     }
-    case 'walk': return s.in ? walk(s, c.x | 0, c.y | 0) : 'NOT INSIDE';
-    case 'leave': return s.in ? walk(s, DOOR % IW, IH - 1) : 'NOT INSIDE';
+    case 'walk': return s.in && s.in.by === who ? walk(s, c.x | 0, c.y | 0) : 'NOT INSIDE';
+    case 'leave': return s.in && s.in.by === who ? walk(s, DOOR % IW, IH - 1) : 'NOT INSIDE';
+    case 'bail':                                       // the player inside has left the game: nobody is in there any more
+      if (!s.in || s.in.by !== who) return 'NOT INSIDE';
+      s.ev.push({ k: 'ko', in: true, by: who, poi: s.in.poi, why: 'left', n: s.in.bag.length }); s.in = null; return '';
   }
   return 'WHAT?';
 }

@@ -1,7 +1,7 @@
 // Drawing. The world is drawn at a whole number of screen pixels per world pixel with smoothing off, so every
 // sprite stays crisp at any zoom. Markers and words are drawn at their own fixed size so they read when zoomed out.
 import { T, N, C, W, HQX, HQY, GX, GY, BUILD_R, BUILD, ZOM, POI } from './data.js';
-import { EDGES, IW, IH, DOOR, los } from './sim.js';
+import { EDGES, IW, IH, DOOR, los, mine } from './sim.js';
 import { S, PAL, carSprite, initSprites } from './sprites.js';
 
 export const cam = { x: HQX, y: HQY, sc: 4, def: 4, min: 1, max: 8, us: 4, w: 0, h: 0, dpr: 1, ox: 0, oy: 0, top: 0, bot: 0 };
@@ -61,8 +61,8 @@ const LOOT_TXT = { cash: 'CASH', mat: 'MATERIALS', food: 'FOOD', gun: 'GUN', med
 // What happened in the simulation, turned into sparks, smoke and floating words.
 export function fx(s, e) {
   if (e.k === 'hqhit') { shake = Math.max(shake, .12); hurtT = .25; return; }
-  if (e.k === 'enter' || e.k === 'out' || e.k === 'ko') { parts.length = shots.length = pops.length = 0; return; }   // another place, another set of sparks
-  if (!!s.in !== !!e.in) return;                                // what happens outside is not seen from inside
+  if (e.k === 'enter' || e.k === 'out' || e.k === 'ko') { if ((e.by || 0) !== s.me) return; parts.length = shots.length = pops.length = 0; return; }   // another place, another set of sparks
+  if (!!mine(s) !== !!e.in) return;                                // what happens outside is not seen from inside
   if (e.k === 'ihit') { burst(e.x, e.y - 5, PAL.r, 5, 40); hurtT = .2; return; }
   if (e.k === 'growl') { pop(e.x, e.y - 14, '!', PAL.o); return; }
   switch (e.k) {
@@ -107,7 +107,7 @@ const TURRET = { gun: [6, PAL.l], sniper: [9, PAL.w], flame: [5, PAL.o] };
 const room = { sc: 4, x: 0, y: 0 };
 export function inTile(cx, cy) { return [Math.floor((cx * cam.dpr - room.x) / room.sc / T), Math.floor((cy * cam.dpr - room.y) / room.sc / T)]; }
 function drawInside(ctx, s, ui) {
-  const I = s.in, p = s.pois[I.poi], me = I.me, dt = ui.dt, us = cam.us, top = ui.top * cam.dpr, free = cam.h - (ui.top + ui.bottom) * cam.dpr;
+  const I = mine(s), p = s.pois[I.poi], me = I.me, dt = ui.dt, us = cam.us, top = ui.top * cam.dpr, free = cam.h - (ui.top + ui.bottom) * cam.dpr;
   const sc = room.sc = Math.max(1, Math.floor(Math.min(cam.w / (IW * T + 6), free / (IH * T + 6))));
   room.x = Math.round((cam.w - IW * T * sc) / 2); room.y = Math.round(top + (free - IH * T * sc) / 2);
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = false; ctx.fillStyle = '#0d0e18'; ctx.fillRect(0, 0, cam.w, cam.h);
@@ -160,7 +160,7 @@ function drawInside(ctx, s, ui) {
 export function draw(ctx, s, ui) {
   const dt = ui.dt, sc = cam.sc, us = cam.us;
   shake = Math.max(0, shake - dt); hurtT = Math.max(0, hurtT - dt);
-  if (s.in) return drawInside(ctx, s, ui);
+  if (mine(s)) return drawInside(ctx, s, ui);
   place();
   const kx = shake > 0 ? Math.round((Math.random() - .5) * 2) * sc : 0, ox = cam.ox + kx, oy = cam.oy;
   ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = false;

@@ -71,3 +71,15 @@ button.go.wait { background: var(--panel); color: var(--ink); }
 .card ul b { color: var(--gold); }
 button.big { background: var(--go); color: var(--k); min-height: 52px; font-size: 16px; }
 @media (min-width: 700px) { #top, #bottom { max-width: 560px; width: 100%; } #bottom { align-self: center; } }
+
+/* playing together: the code to join by, the name, the list of who is in the camp */
+input { font: inherit; text-transform: none; letter-spacing: 0; color: var(--ink); background: #262b44; border: 2px solid var(--line); border-radius: 0; min-height: 44px; padding: 4px 8px; min-width: 0; font-size: 16px; -webkit-user-select: text; user-select: text; }
+input:focus { outline: 2px solid var(--gold); outline-offset: -2px; }
+.join { display: flex; gap: 6px; } .join > * { flex: 1; min-width: 0; }
+#code { text-align: center; letter-spacing: .3em; text-transform: uppercase; font-weight: 700; }
+.as { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--dim); white-space: nowrap; } .as input { flex: 1; }
+.msg { margin: 0; color: #ef7d57; font-size: 12px; text-transform: none; letter-spacing: 0; } .msg:empty { display: none; }
+.code { margin: 0; font-size: 44px; letter-spacing: .25em; margin-right: -.25em; color: var(--gold); -webkit-user-select: text; user-select: text; }
+#lPlayers { display: flex; flex-direction: column; gap: 3px; }
+#lPlayers div { display: flex; align-items: center; gap: 8px; background: var(--panel); padding: 8px 10px; font-size: 14px; text-transform: none; letter-spacing: 0; }
+#lPlayers i { width: 10px; height: 10px; flex: none; } #lPlayers small { margin-left: auto; color: var(--dim); font-size: 11px; text-transform: uppercase; }

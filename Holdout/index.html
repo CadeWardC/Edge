@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Holdout</title>
-<meta name="description" content="Hold a camp against the horde: build walls and towers, send the truck out for supplies, and survive the boss every fifth round. Works offline, plays on phones.">
+<meta name="description" content="Hold a camp against the horde, alone or with up to three friends: build walls and towers, send the truck out for supplies, and survive the boss every fifth round. Works offline, plays on phones.">
 <meta name="theme-color" content="#1a1c2c">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -44,11 +44,31 @@
   <div class="card">
     <h1>HOLDOUT</h1>
     <p class="tag">Hold the camp. Raid the ruins. Outlast the horde.</p>
-    <button id="mPlay" class="big">New run</button>
+    <button id="mPlay" class="big">Play alone</button>
+    <button id="mHost">Host a camp for friends</button>
+    <div class="join">
+      <input id="code" maxlength="4" placeholder="CODE" aria-label="Room code" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      <button id="mJoin">Join</button>
+    </div>
+    <p id="mMsg" class="msg"></p>
+    <label class="as">Playing as <input id="name" maxlength="12" autocomplete="off" spellcheck="false" placeholder="Player"></label>
     <button id="mHelp">How to play</button>
     <button id="mSound">Sound on</button>
     <p id="mBest" class="hint"></p>
     <a href="../">All games</a>
+  </div>
+</div>
+
+<div id="lobby" class="screen" hidden>
+  <div class="card">
+    <h2>The camp</h2>
+    <p id="lCode" class="code"></p>
+    <p class="hint" id="lHint"></p>
+    <div id="lPlayers"></div>
+    <div class="join">
+      <button id="lBack">Leave</button>
+      <button id="lStart" class="big">Start the run</button>
+    </div>
   </div>
 </div>
 
@@ -65,6 +85,7 @@
       <li><b>Places:</b> clinic (medkits), gun shop (guns), hardware (materials), checkpoint (a bit of everything, well guarded), gas station (fuel), market (food). <b>SOS</b> means a survivor to bring home.</li>
       <li><b>Food:</b> each survivor eats 1 a round. A full larder speeds up shooting and repairs and heals the bunker; an empty one slows everything and people leave. Under CAMP you can spend food on a feast or use a medkit.</li>
       <li><b>Night, fog and storms</b> shorten how far towers see. Searchlights fix that for whatever is in the beam.</li>
+      <li><b>With friends:</b> one of you hosts and gives the others the four letters. Up to four hold the same camp, with one purse and one truck; anyone can build, start the round or drive, and one of you at a time goes inside a place while the rest keep the walls up. More players bring bigger waves. Nobody can pause.</li>
       <li><b>Moving around:</b> drag to look around, pinch or tap MAP to zoom.</li>
     </ul>
     <button id="hClose" class="big">Got it</button>
@@ -73,7 +94,7 @@
 
 <div id="pause" class="screen clear" hidden>
   <div class="card">
-    <h2>Paused</h2>
+    <h2 id="pTitle">Paused</h2>
     <button id="pResume" class="big">Back to camp</button>
     <button id="pHelp">How to play</button>
     <button id="pSound">Sound on</button>
@@ -91,10 +112,11 @@
   </div>
 </div>
 
+<script src="lib/peerjs.min.js"></script>
 <script type="module" src="js/main.js"></script>
 <script>
 (function () {
-  if ('serviceWorker' in navigator && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) && !/[?&]nosw/.test(location.search)) {
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) && !/[?&](nosw|net=local)/.test(location.search)) {
     var had = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.register('sw.js').catch(function () {});
     // A new release takes over at once; reload to run it, unless a run is under way.

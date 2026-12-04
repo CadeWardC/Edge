@@ -1,7 +1,8 @@
 // node Holdout/test/sim.test.mjs
 // Plays whole runs without a browser: a boss every fifth round and a scavenging round after it, the same seed
 // gives the same run, a camp nobody tends falls, a tended one holds, and nonsense commands are refused.
-import { create, step, act, left, bldAt, DT, IW, IH, DOOR } from '../js/sim.js';
+import { create, step, act, left, bldAt, mine, DT, IW, IH, DOOR } from '../js/sim.js';
+import { snap, apply, ease } from '../js/sync.js';
 import { C, N, W, FINAL, BUILD, CARUP, ZOM } from '../js/data.js';
 
 let failed = 0;
@@ -126,6 +127,37 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   s.res.food = 0;
   for (let i = 0; i < 300 / DT && s.round < 2; i++) { if (s.phase === 'build') act(s, { k: 'start' }); step(s); }
   ok(s.fed === -1, 'a camp with no food goes hungry');
+}
+
+// ---- playing together: the rules for several players, and a guest's copy kept in step by the host's pictures ----
+{
+  const a = create(77, 1), b = create(77, 4);
+  ok(b.res.cash > a.res.cash && b.np === 4 && create(77, 9).np === 4, 'a bigger crew starts with a little more, and four is the most');
+  act(a, { k: 'start' }); act(b, { k: 'start' }); step(a); step(b);
+  ok(b.q.length > a.q.length, 'more players bring a bigger wave');
+
+  const h = create(31, 2), g = create(31, 2); g.me = 1;
+  ok(JSON.stringify(h.pois.map(p => [p.tx, p.ty, [...p.tiles]])) === JSON.stringify(g.pois.map(p => [p.tx, p.ty, [...p.tiles]])), 'both phones lay out the same map from the seed');
+  h.res = { cash: 999, mat: 999, food: 30, gun: 5, med: 2, fuel: 50 };
+  act(h, { k: 'build', type: 'gun', x: 20, y: 22 }, 1); act(h, { k: 'buycar' }, 1); act(h, { k: 'go', poi: 3, clear: true }, 0); act(h, { k: 'start' }, 1);
+  const sync = () => apply(g, JSON.parse(JSON.stringify(snap(h))));
+  for (let i = 0; i < 40 / DT && h.car.at < 0; i++) { step(h); if (i % 3 === 0) sync(); }
+  sync();
+  ok(h.car.at === 3 && g.car.at === 3 && g.blds.length === h.blds.length && g.zs.length === h.zs.length && g.round === 1, 'the guest sees the truck, the buildings and the zombies the host has');
+  ok(bldAt(g, 20, 22) && bldAt(g, 20, 22).type === 'gun' && left(g) === left(h) && g.res.cash === h.res.cash, 'and can read the camp as if it were its own');
+  const kept = bldAt(g, 20, 22); sync();
+  ok(bldAt(g, 20, 22) === kept, 'a building stays the same object from one picture to the next');
+  ok(!act(h, { k: 'enter', poi: 3 }, 1) && h.in.by === 1, 'a guest can go inside');
+  ok(act(h, { k: 'enter', poi: 3 }, 0) === 'SOMEBODY IS ALREADY INSIDE' && act(h, { k: 'walk', x: 5, y: 10 }, 0) === 'NOT INSIDE', 'nobody else can go in or walk for them');
+  ok(!act(h, { k: 'walk', x: DOOR % IW, y: IH - 2 }, 1), 'the one inside walks');
+  for (let i = 0; i < 30; i++) step(h);
+  sync();
+  ok(mine(g) && !mine(h) && g.in.me.hp === h.in.me.hp && g.pois[3].zin.length === h.pois[3].zin.length && g.pois[3].seen.some(v => v), 'the guest sees the rooms; the host stays at the camp');
+  ease(g, .1);
+  ok(Math.abs(g.in.me.x - h.in.me.x) < 2 && Math.abs(g.in.me.y - h.in.me.y) < 2, 'and stands where the host says');
+  ok(JSON.stringify(snap(h)).length < 20000, 'a picture of the camp is small enough to send ten times a second');
+  ok(!act(h, { k: 'bail' }, 1) && !h.in && h.ev.some(e => e.k === 'ko' && e.by === 1), 'a player who drops out while inside leaves the place empty');
+  sync(); ok(!g.in, 'and the guest is told');
 }
 if (failed) { console.error(failed + ' failed'); process.exit(1); }
 console.log('all good');

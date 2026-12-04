@@ -1,7 +1,8 @@
 # Holdout
 
 A pixel-art base defense and scavenging game that runs in the browser and installs as an app (PWA). Zombies come at
-a bunker in waves; you wall it in, put towers up, and send a truck out to the ruins for what the camp needs.
+a bunker in waves; you wall it in, put towers up, and send a truck out to the ruins for what the camp needs. Alone,
+or with up to three friends holding the same camp, each on their own phone.
 
 ![Holdout on a phone](docs/screenshot.png) ![Inside a gun shop](docs/inside.png)
 
@@ -9,6 +10,9 @@ a bunker in waves; you wall it in, put towers up, and send a truck out to the ru
   come from all come from the run's seed. After round 15 you can keep going for as long as the walls stand.
 - **Every fifth round is a boss**, and each is tougher than the last: the Butcher, the Alpha Hound and its pack of
   dogs, the Colossus, then the same three again half as tough again each time.
+- **Together**: one player hosts and gives the others a four-letter code. Everybody shares one camp, one purse and
+  one truck; anyone can build, start the round or drive, and one at a time goes inside a place while the rest keep
+  the walls up. Waves and bosses grow with the number of players, nobody can pause, and there is a chat.
 - **The round after a boss is for scavenging**: few zombies, and every place on the map is full of crates again.
 - **Build** inside the ring around the bunker: walls (wood, then metal, then concrete), gun towers, sniper nests,
   flamers, searchlights, barbed wire (dogs all but stop on it) and landmines. Tap anything you built to upgrade,
@@ -53,7 +57,9 @@ sound made with the Web Audio API.
 | `js/sprites.js` | The pictures. Characters and icons are rows of letters (one letter, one pixel); buildings are stacked rectangles. |
 | `js/render.js` | Drawing: the world at a whole number of screen pixels per pixel, the night and fog sheet with holes cut for lights, weather, markers. |
 | `js/audio.js` | Sound effects. |
-| `js/main.js` | Menus, the HUD, panels, touch controls and the game loop. |
+| `js/main.js` | Menus, the lobby, the HUD, panels, touch controls and the game loop. |
+| `js/sync.js` | Playing together: the host's game written down small (`snap`), laid over a guest's copy (`apply`) and smoothed between pictures (`ease`). No DOM. |
+| `js/net.js`, `js/chat.js`, `lib/peerjs.min.js` | The room and the chat, the same as in the other games: phones talk to the host directly over WebRTC (PeerJS), so there is no game server. `?net=local` connects tabs of one browser instead, for testing. |
 | `sw.js`, `manifest.webmanifest` | Offline cache and install. Add new files to the list in `sw.js`. |
 
 Adding things, step by step:
@@ -63,9 +69,9 @@ Adding things, step by step:
 - **A zombie or boss**: an entry in `ZOM` (and `BOSSES`), a sprite in `initSprites()`, and its place in the waves in
   `startRound()`.
 - **A place to loot or a truck upgrade**: an entry in `POI` or `CARUP`.
-- **Playing together**: the simulation takes commands and a seed and never touches the page, the same shape as
-  Warcamp's and Belay's, so their `net.js` (a host that runs the game and sends it to the other phones) can be put
-  in front of it.
+- **Playing together**: the host's phone runs `sim.js` and sends a picture of it ten times a second. A guest's taps
+  go to the host as the same commands `act` takes, with who sent them (`act(s, command, who)`). Anything new in the
+  game's state that a guest should see has to be added to `snap` and `apply` in `sync.js`.
 
 Open the page with `?debug` to get `holdout.s` (the live game) and `holdout.act(...)` in the console.
 
