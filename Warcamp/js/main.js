@@ -5,6 +5,7 @@ import { Sim } from './sim.js';
 import { AI } from './ai.js';
 import { View, Renderer, icon } from './render.js';
 import { hostRoom, joinRoom, makeCode } from './net.js';
+import { makeChat, clean as cleanChat, tooSoon } from './chat.js';
 
 const $ = id => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -141,10 +142,28 @@ function session() {
 }
 $('mRejoin').onclick = () => { const s = session(); if (!s) return; if (s.token) { TOKEN = s.token; tab.set('warcamp-token', TOKEN); } join(s.code); };
 
+// Chat. A line goes to the host, who passes it on to everybody with the name and colour of whoever said it.
+const chat = makeChat({
+  place: { top: 'calc(var(--pt, 0px) + max(8px, env(safe-area-inset-top)) + 96px)', left: 'max(8px, env(safe-area-inset-left))' },
+  active: () => !!(G.conn || G.room || G.rc),
+  send: text => { if (G.conn) G.conn.send({ t: 'chat', text }); else if (G.room) said(G.view ? G.view.me : L ? L.you : 0, text, chat); },
+});
+// i: the speaker's seat in the lobby, or their player number once the game is on. who: what their haste is counted on.
+function said(i, text, who) {
+  text = cleanChat(text);
+  const p = G.view && G.cfg ? G.cfg.players[i] : L && L.slots && L.slots[i];
+  if (!text || !p || tooSoon(who)) return;
+  const m = { t: 'chat', name: p.name || 'Player', c: COLORS[p.color] || COLORS[0], text };
+  if (G.view && G.conns) { for (const c of G.conns) c && c.send(m); }
+  else if (L && L.slots) for (const s of L.slots) s.conn && s.conn.send && s.conn.send(m);
+  chat.got(m);
+}
+
 // Host side: someone connected to the room.
 function onJoin(c) {
   c.ondata = m => {
     if (!m) return;
+    if (m.t === 'chat') { const i = G.view ? -1 : L.slots.findIndex(s => s.conn === c); if (i >= 0) said(i, m.text, c); return; }
     if (m.t === 'pick' && !G.view) {
       const s = L.slots.find(s => s.conn === c);
       if (!s) return;
@@ -300,6 +319,7 @@ function clientMsg(m) {
     if (back || m.resume) toast('You are back in the game');
   }
   else if (m.t === 'snap') { G.lastSnap = performance.now(); if (G.view) G.view.apply(m.s); }
+  else if (m.t === 'chat') chat.got(m);
   else if (m.t === 'takeover') takeover(m.state);
   else if (m.t === 'moved' && typeof m.code === 'string') { // the game has a new host: go and knock there
     L.code = m.code;
@@ -544,6 +564,7 @@ function startGame(cfg, me, conns, save) {
       c.ondata = m => {
         if (m && m.t === 'cmd') { try { sim.command(i, m.c); } catch { /* ignore bad input */ } }
         else if (m && m.t === 'ready' && G.onReady) G.onReady(i, m);
+        else if (m && m.t === 'chat') said(i, m.text, c);
       };
       c.onclose = () => {
         if (conns[i] !== c || G.moving) return; // while the game is being handed over, players leaving this host is expected
