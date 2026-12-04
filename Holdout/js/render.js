@@ -207,7 +207,8 @@ function drawInside(g, s, ui) {
     if (z.hp < z.max) bar(g, z.x - 5, z.y - A.zTall(z.type) - 1, 10, z.hp / z.max, PAL.r);
   }]);
   list.push([me.y, () => {
-    A.person(g, me.x, me.y + 3, me.dir, me.path.length ? ui.time * 12 : 0, PCOL[I.by % 4], { w: (s.ps[I.by] || {}).w, carry: I.bag.includes('part') });
+    A.person(g, me.x, me.y + 3, me.dir, me.path.length || me.mv ? ui.time * 12 : 0, PCOL[I.by % 4], { w: (s.ps[I.by] || {}).w, carry: I.bag.includes('part') });
+    if (ui.shoot && I.by === s.me) { g.strokeStyle = 'rgba(239,125,87,.75)'; g.lineWidth = 1; g.setLineDash([2, 4]); seg(g, me.x + ui.shoot.x * 10, me.y - 4 + ui.shoot.y * 10, me.x + ui.shoot.x * 60, me.y - 4 + ui.shoot.y * 60); g.setLineDash([]); }
     if (me.goal && !me.path.length && !me.goal.exit) bar(g, me.x - 6, me.y - 17, 12, Math.min(1, me.search / .7), PAL.y);
   }]);
   list.sort((a, b) => a[0] - b[0]);

@@ -22,7 +22,7 @@ export function snap(s) {
     a: s.ps.map(a => [r1(a.x), r1(a.y), r1(a.hp), a.st, a.dir, a.moving ? 1 : 0, a.gone ? 1 : 0, a.gx == null ? null : Math.round(a.gx), a.gx == null ? null : Math.round(a.gy), r1(a.t), a.fix ? r1(a.fix) : 0, a.stick ? 1 : 0, a.w, r2(a.rage), r1(Math.max(0, a.fury)), r1(a.rv), a.bag]),
     in: I && {
       by: I.by, poi: I.poi, cap: I.cap, foot: !!I.foot, bag: I.bag, seen: Array.from(s.pois[I.poi].seen),
-      me: { x: r1(I.me.x), y: r1(I.me.y), hp: r1(I.me.hp), max: I.me.max, dir: I.me.dir, search: r2(I.me.search), path: I.me.path, goal: I.me.goal && { exit: !!I.me.goal.exit } },
+      me: { x: r1(I.me.x), y: r1(I.me.y), hp: r1(I.me.hp), max: I.me.max, dir: I.me.dir, search: r2(I.me.search), mv: I.me.mv ? 1 : 0, path: I.me.path, goal: I.me.goal && { exit: !!I.me.goal.exit } },
       z: s.pois[I.poi].zin.map(z => [z.id, z.type, r1(z.x), r1(z.y), r1(z.hp), r1(z.max), z.dir, z.awake ? 1 : 0]),
     },
   };
