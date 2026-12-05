@@ -17,7 +17,7 @@ export function snap(s) {
     fi: s.finds.map(o => [o.id, r1(o.x), r1(o.y), o.k]), fo: s.fol.map(f => [f.id, r1(f.x), r1(f.y), f.to, f.ride, f.dir, f.moving ? 1 : 0]),
     c: s.coins.map(o => [o.id, r1(o.x), r1(o.y), o.v, r1(o.t)]),
     f: s.fld.map(o => [o.k, r1(o.x), r1(o.y), r2(o.t), o.w || 0, o.x0 == null ? 0 : r1(o.x0), o.y0 == null ? 0 : r1(o.y0)]),
-    b: s.blds.map(b => [b.type, b.lv, r1(b.hp), b.max, b.tx, b.ty, r2(b.a), b.fire > 0 ? r2(b.fire) : 0]),
+    b: s.blds.map(b => [b.type, b.lv, r1(b.hp), b.max, b.tx, b.ty, r2(b.a), b.fire > 0 ? r2(b.fire) : 0, b.site ? r1(b.site) : 0, b.upw ? r1(b.upw) : 0]),
     z: s.zs.map(z => [z.id, z.type, r1(z.x), r1(z.y), r1(z.hp), r1(z.max), z.dir, z.lit > 0 ? 1 : 0, z.lurk < 0 ? -1 : 0]),
     car: c && { ...c, x: r1(c.x), y: r1(c.y), a: r2(c.a), hp: r1(c.hp), fuel: r1(c.fuel), up: { ...c.up } },
     p: s.pois.map(p => [p.surv, p.crates, p.part, p.zin.filter(z => z.hp > 0).map(z => [z.id, z.type, r1(z.x), r1(z.y), r1(z.hp), r1(z.max), z.dir, z.awake ? 1 : 0])]),
@@ -51,9 +51,9 @@ export function apply(s, m) {
   // buildings: keep the ones already known as the same objects, so a panel open on one stays on it
   const g = s.grid, old = new Map();
   for (const b of s.blds) { old.set(b.type + ',' + b.tx + ',' + b.ty, b); g[b.tx + b.ty * N] = null; }
-  s.blds = m.b.map(([type, lv, hp, max, tx, ty, a, fire]) => {
+  s.blds = m.b.map(([type, lv, hp, max, tx, ty, a, fire, site, upw]) => {
     const b = old.get(type + ',' + tx + ',' + ty) || { type, tx, ty, x: tx * T + 8, y: ty * T + 8, cd: 0 };
-    b.lv = lv; b.hp = hp; b.max = max; b.a = a; b.fire = fire;
+    b.lv = lv; b.hp = hp; b.max = max; b.a = a; b.fire = fire; b.site = site || 0; b.upw = upw || 0;
     if (BUILD[type]) g[tx + ty * N] = b;
     return b;
   });

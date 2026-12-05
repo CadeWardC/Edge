@@ -1,10 +1,12 @@
 // node Holdout/test/sim.test.mjs
 // Plays whole runs without a browser: a boss every fifth round and a scavenging round after it, the same seed
 // gives the same run, a camp nobody tends falls, a tended one holds, and nonsense commands are refused.
-import { create, step, act, left, bldAt, forecast, room, within, DT, IW, IH, DOOR } from '../js/sim.js';
+import { create as make, step, act, left, bldAt, forecast, room, within, DT, IW, IH, DOOR } from '../js/sim.js';
 import { snap, apply, ease } from '../js/sync.js';
 import { C, N, W, GX, GY, HQX, HQY, PLAYER, BUILD, CARUP, ZOM, WEAPON, THROW, RADIO, COIN, CRATE } from '../js/data.js';
 
+// Most of these build things to see what they then do, so they are put up at once; the whole runs below build them by hand.
+const create = (...a) => { const s = make(...a); s.quick = true; return s; };
 let failed = 0;
 const ok = (cond, msg) => { if (!cond) { failed++; console.error('FAIL', msg); } else console.log('ok  ', msg); };
 
@@ -68,7 +70,8 @@ function bot(s, o) {
   for (const b of s.blds) if ((b.type === 'wall' || b.type === 'gate') && s.res.scrap > 90 + keep) act(s, { k: 'up', x: b.tx, y: b.ty });
   const me = s.ps[0];                                    // on foot, go and pick up what the dead dropped, never far from the bunker
   if (me.st === 'foot' && !(TRIP.get(s) || {}).k) {
-    const near = s.coins.filter(q => Math.hypot(q.x - HQX, q.y - HQY) < 130).sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y))[0];
+    const job = s.blds.filter(b => b.site || b.upw).sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y))[0];      // what has been placed is built first
+    const near = job ? { x: job.x, y: job.y + 14 } : s.coins.filter(q => Math.hypot(q.x - HQX, q.y - HQY) < 130).sort((a, b) => Math.hypot(a.x - me.x, a.y - me.y) - Math.hypot(b.x - me.x, b.y - me.y))[0];
     act(s, { k: 'move', x: near ? near.x : HQX, y: near ? near.y : GY + 24 });
   }
   const c = s.car;
@@ -78,8 +81,8 @@ function bot(s, o) {
   }
 }
 function run(seed, o = {}) {
-  const s = create(seed), kinds = [], log = { loot: 0, joined: 0, ko: 0, visits: 0, bosses: [], wx: new Set(), night: 0, parts: 0, final: 0, loud: [] };
-  for (let i = 0; i < (o.minutes || 40) * 60 / DT && s.phase !== 'over' && (s.phase !== 'won' || o.endless); i++) {
+  const s = make(seed), kinds = [], log = { loot: 0, joined: 0, ko: 0, visits: 0, bosses: [], wx: new Set(), night: 0, parts: 0, final: 0, loud: [] };
+  for (let i = 0; i < (o.minutes || 55) * 60 / DT && s.phase !== 'over' && (s.phase !== 'won' || o.endless); i++) {
     if (s.phase === 'won') act(s, { k: 'endless' });
     if (!o.idle) bot(s, { truck: o.truck !== false });
     step(s);
@@ -100,7 +103,7 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
 {
   const { s, kinds, log } = run(4);
   ok(s.phase === 'won' && log.parts === RADIO.parts && s.radio === 2, `a tended camp brings the radio home and is flown out (seed 4: last night was round ${log.final}, ${s.kills} kills, ${(s.t / 60).toFixed(1)} minutes, bunker ${s.hq.hp | 0}/${s.hq.max})`);
-  ok(s.t / 60 <= 25, `a whole run takes no more than 25 minutes (${(s.t / 60).toFixed(1)})`);
+  ok(s.t / 60 <= 40, `a whole run takes no more than 40 minutes (${(s.t / 60).toFixed(1)})`);
   ok(kinds[5] === 'boss' && kinds[1] === 'wave' && (log.final <= 6 || kinds[6] === 'scav'), 'round 5 is a boss round and the one after it is for scavenging');
   ok(log.loot >= 3, `the truck came home with supplies ${log.loot} times and ${log.joined} survivor(s), after ${log.visits} trips inside (${log.ko} of them driven out)`);
   ok(Math.max(...log.loud) > Math.min(...log.loud), `noise made the waves bigger or smaller: ${Math.min(...log.loud)}% to ${Math.max(...log.loud)}%`);
@@ -108,8 +111,8 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
 {
   const runs = [1, 2, 3, 5, 6, 7].map(seed => run(seed)), wins = runs.filter(r => r.s.phase === 'won').length;
   ok(wins >= 2 && wins <= 6, `the plain player is flown out of ${wins} of 6 other maps (rounds ${runs.map(r => r.s.round).join(', ')}; minutes ${runs.map(r => (r.s.t / 60).toFixed(0)).join(', ')}; parts ${runs.map(r => r.s.parts).join(', ')}; end ${runs.map(r => r.s.kind + "/radio" + r.s.radio + "/blds" + r.s.blds.length + "/car" + (r.s.car ? r.s.car.state : "-")).join(", ")}; trips ${runs.map(r => r.log.loot + '/' + r.log.visits + '/' + r.log.ko).join(', ')})`);
-  ok(runs.every(r => r.s.phase !== 'build' && r.s.phase !== 'wave' || r.s.t / 60 >= 39), 'every run ends one way or the other');
-  const far = [1, 2, 3].map(seed => run(seed, { truck: false }).s);
+  ok(runs.every(r => r.s.phase !== 'build' && r.s.phase !== 'wave' || r.s.t / 60 >= 54), 'every run ends one way or the other');
+  const far = [1, 2, 3].map(seed => run(seed, { truck: false, minutes: 80 }).s);
   ok(far.every(s => s.phase === 'over'), `without a truck there is no radio and no way out: the same player falls in rounds ${far.map(s => s.round).join(', ')}`);
 }
 {
@@ -244,9 +247,9 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   for (let i = 0; i < 9; i++) { const q = mk(s, a.x + 40, a.y, 1); a.cd = 0; step(s); }
   ok(a.fury > 0 && s.ev.some(e => e.k === 'rage'), 'kills in a row set a player raging');
   const x0 = a.x; act(s, { k: 'stick', x: 1, y: 0 }); for (let i = 0; i < 30; i++) step(s); act(s, { k: 'stick', x: 0, y: 0 });
-  ok(a.x - x0 > 50 * 1.2, 'which makes them faster on their feet');
+  ok(a.x - x0 > PLAYER.spd * 1.2, 'which makes them faster on their feet');
   // the aiming stick
-  s.zs = []; s.coins = []; a.fury = 0; a.rage = 0; a.w = 'pistol'; a.cd = 0;
+  a.x += 40; s.zs = []; s.coins = []; a.fury = 0; a.rage = 0; a.w = 'pistol'; a.cd = 0;
   const east = mk(s, a.x + 50, a.y, 500), west = mk(s, a.x - 20, a.y, 500);
   act(s, { k: 'aim', x: 1, y: 0 }); for (let i = 0; i < 40; i++) step(s);
   ok(east.hp < 500 && west.hp === 500 && a.dir === 1, 'the aiming stick shoots the way it is pushed, not at whatever is closest');
@@ -315,7 +318,7 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
 {
   const s = create(5), a = s.ps[0];
   act(s, { k: 'stick', x: 1, y: 0 }); const x0 = a.x, y0 = a.y; for (let i = 0; i < 2 / DT; i++) step(s);
-  ok(a.x - x0 > 80 && Math.abs(a.y - y0) < 1, 'pushing the stick walks the player that way');
+  ok(a.x - x0 > PLAYER.spd * 1.6 && Math.abs(a.y - y0) < 1, 'pushing the stick walks the player that way');
   act(s, { k: 'stick', x: 0, y: 0 }); step(s); const x1 = a.x; for (let i = 0; i < 30; i++) step(s);
   ok(a.x === x1 && a.gx == null, 'and letting go stops them');
   s.res.scrap = 9999; act(s, { k: 'buycar' }); act(s, { k: 'move', x: s.car.x, y: s.car.y + 10 }); for (let i = 0; i < 6 / DT; i++) step(s);
@@ -506,6 +509,24 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   s.night = .8; const z = { id: s.id++, type: 'walker', x: f.x + 30, y: f.y + 30, hp: 500, max: 500, spd: 0, cd: 9, hitcd: 0, ox: 0, oy: 0, lit: 0, lurk: 9, hx: f.x, hy: f.y, wx: f.x + 30, wy: f.y + 30, wt: 1e9, chase: false, dir: 1, e: -1 }; s.zs.push(z); step(s);
   ok(z.lit > 0, 'and at night it lights up what comes near');
   const h = create(31); a.bleed = 1; apply(h, JSON.parse(JSON.stringify(snap(s)))); ok(h.ps[0].bleed === 1, 'the other phones see who is bleeding');
+}
+{
+  // nothing puts itself up: somebody has to stand by it; roads end at the doors; every kind of place is laid out its own way
+  const s = make(41); s.timer = 1e9; s.zs = []; const a = s.ps[0]; s.res.scrap = 500;
+  ok(act(s, { k: 'build', type: 'gun', x: C + 5, y: C }) === '', 'a tower is placed');
+  const b = s.blds[0]; a.x = HQX - 150; a.y = HQY; wait(s, 12);
+  ok(b.site === BUILD.gun.secs, 'left alone it does not build itself');
+  const z = { id: s.id++, type: 'walker', x: b.x + 30, y: b.y, hp: 500, max: 500, spd: 0, cd: 9, hitcd: 0, ox: 0, oy: 0, lit: 0, lurk: 9, hx: b.x, hy: b.y, wx: b.x + 30, wy: b.y, wt: 1e9, chase: false, dir: 1, e: -1 }; s.zs.push(z); wait(s, 2);
+  ok(z.hp === 500, 'and does not shoot');
+  s.zs = []; a.x = b.x - 20; a.y = b.y; wait(s, BUILD.gun.secs - 1); ok(b.site > 0 && b.site < 2, 'with somebody beside it, it goes up');
+  wait(s, 1.2); ok(b.site === 0 && s.ev.some(e => e.k === 'done'), 'and is finished in the time it takes');
+  const g = create(41); apply(g, JSON.parse(JSON.stringify(snap(s)))); ok(g.blds[0].site === 0, 'the other phones see it built');
+  ok(act(s, { k: 'up', x: b.tx, y: b.ty }) === '' && b.lv === 0 && b.upw > 0, 'an upgrade is paid for and waits for work too');
+  wait(s, BUILD.gun.secs + .3); ok(b.lv === 1 && !b.upw, 'which somebody standing there does');
+  let bad = 0, kinds = new Set();
+  for (let seed = 1; seed <= 12; seed++) { const q = make(seed); for (const p of q.pois) { if (q.map[p.tx + (p.ty + 1) * N] !== 2) bad++; for (let y = 0; y < IH; y++) for (let x = 0; x < IW; x++) if (q.map[p.ox + x + (p.oy + y) * N] === 2) bad++; kinds.add(p.type + ':' + p.tiles.join('').replace(/[^2]/g, '').length); } }
+  ok(bad === 0, 'every road ends in front of a door and none runs under a house');
+  ok(kinds.size > 12, 'the places are furnished each in their own way');
 }
 if (failed) { console.error(failed + ' failed'); process.exit(1); }
 console.log('all good');

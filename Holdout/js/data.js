@@ -4,7 +4,7 @@ export const T = 16, N = 96, C = N / 2, W = N * T;          // tile size in pixe
 export const HQX = C * T, HQY = C * T;                      // the bunker sits on the four centre tiles
 export const GX = HQX, GY = (C + 1) * T + 8;                // where the truck parks
 export const BUILD_R = 9;                                   // how far from the bunker you can build, in tiles
-export const DAY = { secs: 70, dusk: 20 };                 // how long daylight lasts, and how long before dark the sky starts to turn
+export const DAY = { secs: 150, dusk: 30 };                 // how long daylight lasts, and how long before dark the sky starts to turn
 
 
 // Three things, and that is all: scrap builds and makes, food feeds, ammo shoots.
@@ -14,15 +14,15 @@ export const START = { scrap: 150, food: 14, ammo: 60 };
 
 // Levels are arrays: [level 1, level 2, ...]. `up` is the price of going to the next level.
 export const BUILD = {
-  wall: { name: 'WALL', names: ['WOOD WALL', 'METAL WALL', 'CONCRETE WALL'], desc: 'Blocks the way. Reinforce it twice.', cost: { scrap: 5 }, up: [{ scrap: 12 }, { scrap: 26 }], hp: [70, 180, 360], block: true },
-  gate: { name: 'GATE', desc: 'A wall your own people walk straight through. Zombies have to break it.', cost: { scrap: 8 }, up: [{ scrap: 14 }, { scrap: 28 }], hp: [60, 150, 300], block: true, gate: true },
-  gun: { name: 'GUN TOWER', desc: 'Fast, all-round.', cost: { scrap: 25 }, up: [{ scrap: 32 }, { scrap: 60 }], hp: [90, 120, 150], range: [72, 80, 90], dmg: [7, 11, 16], rate: [2.2, 2.8, 3.4], block: true },
-  sniper: { name: 'SNIPER NEST', desc: 'Long range, picks the toughest.', cost: { scrap: 42 }, up: [{ scrap: 44 }, { scrap: 75 }], hp: [80, 100, 120], range: [125, 145, 165], dmg: [42, 75, 120], rate: [.45, .5, .6], block: true },
-  flame: { name: 'FLAMER', desc: 'Burns packs up close. Weak in rain.', cost: { scrap: 44 }, up: [{ scrap: 52 }, { scrap: 90 }], hp: [100, 130, 160], range: [40, 44, 50], dmg: [16, 24, 34], block: true },
-  light: { name: 'SEARCHLIGHT', desc: 'Lit zombies are seen at full range and take +25%.', cost: { scrap: 20 }, up: [{ scrap: 30 }], hp: [60, 80], range: [110, 150], arc: [.3, .42], block: true },
-  fire: { name: 'CAMPFIRE', desc: 'Light in the dark: what comes near is seen. Sit by it and wounds close.', cost: { scrap: 10 }, up: [], hp: [40], light: 64, warm: 40, heal: 3 },
-  wire: { name: 'BARBED WIRE', names: ['BARBED WIRE', 'RAZOR WIRE'], desc: 'Slows and cuts. Stops dogs dead.', cost: { scrap: 4 }, up: [{ scrap: 9 }], hp: [45, 110] },
-  mine: { name: 'LANDMINE', desc: 'One big bang.', cost: { scrap: 6 }, up: [], hp: [1], dmg: 75, rad: 26 },
+  wall: { secs: 3, name: 'WALL', names: ['WOOD WALL', 'METAL WALL', 'CONCRETE WALL'], desc: 'Blocks the way. Reinforce it twice.', cost: { scrap: 5 }, up: [{ scrap: 12 }, { scrap: 26 }], hp: [70, 180, 360], block: true },
+  gate: { secs: 4, name: 'GATE', desc: 'A wall your own people walk straight through. Zombies have to break it.', cost: { scrap: 8 }, up: [{ scrap: 14 }, { scrap: 28 }], hp: [60, 150, 300], block: true, gate: true },
+  gun: { secs: 8, name: 'GUN TOWER', desc: 'Fast, all-round.', cost: { scrap: 25 }, up: [{ scrap: 32 }, { scrap: 60 }], hp: [90, 120, 150], range: [72, 80, 90], dmg: [7, 11, 16], rate: [2.2, 2.8, 3.4], block: true },
+  sniper: { secs: 10, name: 'SNIPER NEST', desc: 'Long range, picks the toughest.', cost: { scrap: 42 }, up: [{ scrap: 44 }, { scrap: 75 }], hp: [80, 100, 120], range: [125, 145, 165], dmg: [42, 75, 120], rate: [.45, .5, .6], block: true },
+  flame: { secs: 10, name: 'FLAMER', desc: 'Burns packs up close. Weak in rain.', cost: { scrap: 44 }, up: [{ scrap: 52 }, { scrap: 90 }], hp: [100, 130, 160], range: [40, 44, 50], dmg: [16, 24, 34], block: true },
+  light: { secs: 6, name: 'SEARCHLIGHT', desc: 'Lit zombies are seen at full range and take +25%.', cost: { scrap: 20 }, up: [{ scrap: 30 }], hp: [60, 80], range: [110, 150], arc: [.3, .42], block: true },
+  fire: { secs: 3, name: 'CAMPFIRE', desc: 'Light in the dark: what comes near is seen. Sit by it and wounds close.', cost: { scrap: 10 }, up: [], hp: [40], light: 64, warm: 40, heal: 3 },
+  wire: { secs: 2, name: 'BARBED WIRE', names: ['BARBED WIRE', 'RAZOR WIRE'], desc: 'Slows and cuts. Stops dogs dead.', cost: { scrap: 4 }, up: [{ scrap: 9 }], hp: [45, 110] },
+  mine: { secs: 2, name: 'LANDMINE', desc: 'One big bang.', cost: { scrap: 6 }, up: [], hp: [1], dmg: 75, rad: 26 },
 };
 export const SELL = .75;
 
@@ -52,7 +52,7 @@ export const POI = {
 };
 export const CRATE = { scrap: 14, food: 6, ammo: 24 };   // what one crate is worth at camp
 
-export const CAR = { cost: { scrap: 60 }, hp: 100, tank: 100, cap: 6, spd: 100, burn: .04 };
+export const CAR = { cost: { scrap: 60 }, hp: 100, tank: 100, cap: 6, spd: 62, turn: 1.3, burn: .04 };
 export const CARUP = {
   ram: { name: 'RAM PLOW', desc: 'Smash through zombies unharmed.', cost: [{ scrap: 50 }] },
   armor: { name: 'ARMOR PLATING', desc: '+50 hull, 25% less damage.', cost: [{ scrap: 50 }, { scrap: 85 }] },
@@ -68,7 +68,7 @@ export const BENCH_R = 60;                                  // how close to the 
 
 // A player on foot: how fast they walk, how far and how hard they shoot, how quickly they patch up what they stand
 // next to, how close they must be to climb into the truck, and how long they lie there when they go down (longer with friends, who can get them up), and how fast they crawl.
-export const PLAYER = { hp: 100, spd: 50, fix: 9, reach: 26, down: 8, downMp: 14, crawl: 14, revive: 2.5, bag: 4, ammo: 60 };
+export const PLAYER = { hp: 100, spd: 36, work: 34, fix: 9, reach: 26, down: 8, downMp: 14, crawl: 14, revive: 2.5, bag: 4, ammo: 60 };
 
 
 // What a player carries, one at a time. dmg is per hit, rate in hits a second, noise is what each one adds to the

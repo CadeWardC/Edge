@@ -225,7 +225,8 @@ export function draw(g, s, ui) {
   const meIn = s.ps[s.me] ? within(s, s.ps[s.me].x, s.ps[s.me].y) : -1;
   s.pois.forEach((p, i) => { p.ra = Math.max(0, Math.min(1, (p.ra ?? 1) + (i === meIn ? -1 : 1) * (dt || 0) * 4)); if (on(p.x, p.y - IH * T / 2, IH * T)) rooms(g, p); });
   A.pad(g, GX, GY);
-  for (const b of s.blds) if (b.type === 'wire' || b.type === 'mine') A.bld(g, b, ui.time);
+  const bld = b => { if (b.site) { g.globalAlpha = .4; A.bld(g, b, ui.time); g.globalAlpha = 1; } else A.bld(g, b, ui.time); };      // what is still going up is a ghost of itself
+  for (const b of s.blds) if (b.type === 'wire' || b.type === 'mine') bld(b);
   const meA = s.ps[s.me];
   for (const o of s.fld) {                               // what has been thrown and is at work on the ground
     if (o.k === 'fly' || !sees(o.x, o.y)) continue;
@@ -261,13 +262,13 @@ export function draw(g, s, ui) {
   s.pois.forEach((p, i) => {                             // what is in the rooms shows once the roof is off
     if (!on(p.x, p.y - IH * T / 2, IH * T) || p.ra > .95) return;
     const x0 = p.ox * T, y0 = p.oy * T;
-    for (let k = 0; k < IW * IH; k++) if (p.tiles[k] === 2) list.push([y0 + (k / IW | 0) * T + 11, () => A.furn(g, (k * 7 + p.tx) % 3, x0 + (k % IW) * T, y0 + (k / IW | 0) * T)]);
+    for (let k = 0; k < IW * IH; k++) if (p.tiles[k] === 2) list.push([y0 + (k / IW | 0) * T + 11, () => A.furn(g, p.type, k, x0 + (k % IW) * T, y0 + (k / IW | 0) * T)]);
     for (const c of p.crates) list.push([y0 + c.y * T + 12, () => A.box(g, x0 + c.x * T, y0 + c.y * T, ((ui.time * 2 + c.x) | 0) % 3 === 0, c.k)]);
     if (p.surv) list.push([y0 + (p.sv / IW | 0) * T + 13, () => A.person(g, x0 + (p.sv % IW) * T + 8, y0 + (p.sv / IW | 0) * T + 14, 1, 0, PAL.u, { wave: ui.time * 7 })]);
     for (const z of p.zin) if (z.hp > 0) list.push([z.y, () => { A.zombie(g, z.type, z.x, z.y + 3, z.dir, ui.time * 9 + z.id, !z.awake); if (z.hp < z.max) bar(g, z.x - 5, z.y - A.zTall(z.type) - 1, 10, z.hp / z.max, PAL.r); }]);
   });
   for (const f of s.fol) if (!f.ride && sees(f.x, f.y)) list.push([f.y, () => A.person(g, f.x, f.y + 3, f.dir || 1, f.moving ? ui.time * 9 : 0, PAL.u, f.to < 0 ? { wave: ui.time * 7 } : {})]);
-  for (const b of s.blds) if (b.type !== 'wire' && b.type !== 'mine') list.push([b.y + 8, () => A.bld(g, b, ui.time)]);
+  for (const b of s.blds) if (b.type !== 'wire' && b.type !== 'mine') list.push([b.y + 8, () => bld(b)]);
   list.push([HQY + 16, () => A.hq(g, HQX, HQY, hurtT > 0, s.radio, ui.time)]);
   if (s.hq.hp < s.hq.max) list.push([HQY + 17, () => bar(g, HQX - 12, HQY - 30, 24, s.hq.hp / s.hq.max, s.hq.hp < s.hq.max * .35 ? '#ff6b6b' : '#8ce99a')]);
   for (const z of s.zs) {
@@ -353,6 +354,7 @@ export function draw(g, s, ui) {
   }
   const b = ui.sel;
   if (b) { g.strokeStyle = PAL.g; g.lineWidth = 1.4; rr(g, b.tx * T - .5, b.ty * T - .5, T + 1, T + 1, 3.5); g.stroke(); const r = BUILD[b.type].range; if (r) ring(g, b.x, b.y, r[b.lv], PAL.w); }
+  for (const o of s.blds) if (o.site || o.upw) bar(g, o.tx * T + 2, o.ty * T - 3, 12, 1 - (o.site || o.upw) / BUILD[o.type].secs, PAL.y);
   for (const o of s.blds) if (o.hp < o.max && o.type !== 'mine') bar(g, o.tx * T + 2, o.ty * T - 3, 12, o.hp / o.max, o.hp / o.max > .5 ? PAL.g : PAL.o);
   for (const a of s.ps) {
     if (a.gone) continue;

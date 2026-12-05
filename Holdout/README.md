@@ -63,6 +63,8 @@ or with up to three friends holding the same camp, each on their own phone.
   shortens how far the wanderers see.
 - **The map**: the MAP tab zooms out over what has been seen, with the quarters named. Tap to plant a pin; an
   arrow at the edge of the screen then points to it with the distance.
+- **Building takes time**: what is placed is a site until a player has stood beside it for its build time; upgrades
+  wait for work the same way. Sites neither block nor shoot.
 - **Houses**: every place is a building on the map itself. Walk in through the door and the roof fades; there is
   no separate screen. Stand still beside a crate to search it. The bag holds four crates and slows you down; walk
   up to the truck and it goes into the back, or carry it home. Zombies wait in the rooms and wake when they see
@@ -126,6 +128,6 @@ node Holdout/test/assets.test.mjs
 ```
 
 The first plays whole runs without a browser with a plain computer player: the three radio parts brought home, the
-radio built and the last night held, a run inside 25 minutes, noise sizing the waves, the horde coming back to where it broke in, every weapon and thrown thing doing what it says, coins, rage, reviving, the truck bringing supplies and
+radio built and the last night held, a run inside 40 minutes, noise sizing the waves, the horde coming back to where it broke in, every weapon and thrown thing doing what it says, coins, rage, reviving, the truck bringing supplies and
 survivors home after trips on foot through the places (every crate in every place can be walked to), the same seed giving the same run, a camp nobody tends falling and one that is tended holding, and
 nonsense commands being refused. The second checks that every file the page and the offline cache ask for exists.

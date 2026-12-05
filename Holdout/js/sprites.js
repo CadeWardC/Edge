@@ -231,11 +231,29 @@ export function ifloor(g, type, x, y) {
   g.strokeStyle = 'rgba(26,28,44,.14)'; g.lineWidth = .8; g.strokeRect(x + .4, y + .4, 15.4, 15.4);
 }
 export function iwall(g, x, y) { pen(g); g.fillStyle = '#29366f'; g.fillRect(x, y + 8, 16.2, 8.2); g.fillStyle = '#3d4a6e'; g.fillRect(x, y, 16.2, 9); g.fillStyle = '#566c86'; g.fillRect(x, y, 16.2, 2); g.strokeStyle = 'rgba(26,28,44,.5)'; g.lineWidth = .7; line(g, x, y + 9, x + 16, y + 9); }
-export function furn(g, v, x, y) {
+const GOODS = { market: ['#b13e53', '#ffcd75', '#a7f070', '#ef7d57'], hardware: ['#94b0c2', '#566c86', '#ef7d57', '#ffcd75'], gas: ['#41a6f6', '#ffcd75', '#b13e53', '#f4f4f4'] };
+export function furn(g, type, k, x, y) {
   pen(g); shadow(g, x + 8, y + 14, 7, 2);
-  if (v === 0) { block(g, x + 1.6, y + .6, 12.8, 9, 5, '#a8733f', '#6e4428', 1.4); for (const [a, c] of [[3, '#94b0c2'], [6.4, '#b13e53'], [10, '#ffcd75']]) { g.fillStyle = c; g.fillRect(x + a, y + 2.4, 2.4, 2.6); g.fillRect(x + a, y + 6, 2.4, 2.2); } }
-  else if (v === 1) { block(g, x + 1.4, y + 3.4, 13.2, 6.6, 3.6, '#d9b877', '#8a5a34', 1.6); g.fillStyle = '#f4f4f4'; g.fillRect(x + 5, y + 5, 4, 2.4); }
-  else { block(g, x + 2.6, y + .6, 10.8, 9.4, 5, '#dfe5ea', '#41a6f6', 1.6); g.fillStyle = '#94b0c2'; g.fillRect(x + 4, y + 2.4, 8, 1.2); }
+  const row = k / 11 | 0, v = (k * 7 + row * 3) % 4;
+  const shelf = cols => { block(g, x + 1.2, y + .6, 13.6, 9, 5, '#a8733f', '#6e4428', 1.4); for (let i = 0; i < 3; i++) { g.fillStyle = cols[(v + i) % cols.length]; g.fillRect(x + 2.8 + i * 3.7, y + 2.2, 2.6, 2.6); g.fillStyle = cols[(v + i + 2) % cols.length]; g.fillRect(x + 2.8 + i * 3.7, y + 5.8, 2.6, 2.2); } };
+  const counter = (top, front) => { block(g, x + .6, y + 3.4, 14.8, 6.6, 3.8, top, front, 1.4); };
+  const bed = (sheet, rug) => { block(g, x + 2.4, y + .4, 11.2, 10, 4, sheet, '#566c86', 1.6); g.fillStyle = '#f4f4f4'; rr(g, x + 4.2, y + 1.6, 7.6, 2.6, 1); g.fill(); g.fillStyle = rug; g.fillRect(x + 3, y + 6, 10, 3.6); };
+  if (type === 'market' || type === 'hardware') shelf(GOODS[type]);
+  else if (type === 'gas') {
+    if (row === 9 && k % 11 <= 3) { counter('#dfe5ea', '#b13e53'); if (k % 11 === 2) { g.fillStyle = '#333c57'; rr(g, x + 5, y + 2.2, 6, 4, 1); g.fill(); g.stroke(); g.fillStyle = '#a7f070'; g.fillRect(x + 6.2, y + 3.2, 3.6, 1.4); } }
+    else if (v === 0) { block(g, x + 4, y + 1.4, 8, 8.6, 4.6, '#ef7d57', '#b13e53', 3.4); g.fillStyle = '#333c57'; disc(g, x + 8, y + 5.6, 1.6); g.fill(); }      // an oil drum
+    else shelf(GOODS.gas);
+  } else if (type === 'gunshop') {
+    if (row === 8) { counter('#73eff7', '#6e4428'); g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(x + 2, y + 4.6, 12, 1.2); g.fillStyle = '#333c57'; g.fillRect(x + 4, y + 7, 8, 1.2); }      // a glass counter
+    else { block(g, x + 1.4, y + .2, 13.2, 10, 4.6, '#6e4428', '#4a2c1a', 1.4); g.strokeStyle = '#333c57'; g.lineWidth = 1.5; for (let i = 0; i < 3; i++) line(g, x + 4 + i * 4, y + 2, x + 4 + i * 4, y + 8.4); g.strokeStyle = '#c28a52'; g.lineWidth = 1.7; for (let i = 0; i < 3; i++) line(g, x + 4 + i * 4, y + 6.6, x + 4 + i * 4, y + 8.6); pen(g); }      // a rack of long guns
+  } else if (type === 'clinic') {
+    if (v < 2) bed('#dfe5ea', '#41a6f6');
+    else { block(g, x + 2.6, y + .4, 10.8, 9.6, 5, '#f4f4f4', '#94b0c2', 1.6); g.fillStyle = '#b13e53'; g.fillRect(x + 7, y + 2.4, 2, 5.6); g.fillRect(x + 5.2, y + 4.2, 5.6, 2); }      // a medicine cabinet
+  } else {                                               // the checkpoint
+    if (row === 9) { for (const [a, b] of [[1, 6], [8, 6], [4.5, 1.6]]) { g.fillStyle = '#c2a36b'; rr(g, x + a, y + b, 7, 5, 2.2); g.fill(); g.stroke(); } }      // sandbags
+    else if (v < 2) bed('#5a7d4a', '#38592f');
+    else { block(g, x + 3, y + .2, 10, 10, 5, '#38592f', '#24402a', 1.2); g.strokeStyle = 'rgba(0,0,0,.4)'; line(g, x + 8, y + 1.4, x + 8, y + 9); pen(g); }      // a locker
+  }
 }
 export function box(g, x, y, glint, kind) {
   pen(g); shadow(g, x + 8, y + 14.4, 6.4, 2);

@@ -73,7 +73,7 @@ function open(name, keep) {
       const c = bldIcon(type); b.appendChild(c); el('span', '', d.name, b); el('small', '', costH(d.cost), b);
     }
     const p = el('p');
-    ups.push(() => { set(t, build ? `${BUILD[build].name}: TAP THE GROUND` : 'BUILD: PICK ONE', 'textContent'); p.innerHTML = build ? `<b>${BUILD[build].name}.</b> ${BUILD[build].desc}` : 'Pick a thing, then tap inside the ring around the bunker. Tap what you have built to upgrade or sell it.'; });
+    ups.push(() => { set(t, build ? `${BUILD[build].name}: TAP THE GROUND` : 'BUILD: PICK ONE', 'textContent'); p.innerHTML = build ? `<b>${BUILD[build].name}.</b> ${BUILD[build].desc}` : 'Stand next to what you place until it is built. Pick a thing, then tap inside the ring around the bunker. Tap what you have built to upgrade or sell it.'; });
   } else if (name === 'sel') {
     const b = sel, d = BUILD[b.type], t = head(''), g = el('div', 'grid three');
     btn(g, '', () => cmd({ k: 'up', x: b.tx, y: b.ty }), x => { const max = b.lv >= d.up.length; x.innerHTML = max ? 'FULLY<br>UPGRADED' : `${b.type === 'wall' ? 'REINFORCE' : 'UPGRADE'}<small>${costH(d.up[b.lv])}</small>`; x.classList.toggle('no', max || !!missing(s, d.up[b.lv])); });
@@ -165,7 +165,7 @@ function foreText() {
   const f = s.next;
   return [`TONIGHT: <em>${f.kind === 'boss' ? ZOM[bossOf(f.round)].boss : KIND[f.kind]}</em>${WX[f.wx]} · FROM <s>${f.kind === 'final' ? 'EVERY SIDE' : f.edges.map(e => EDGES[e][0]).join(' + ')}${WHY[f.why || '']}</s>`, noise, radio, buff].filter(Boolean).join(' · ');
 }
-let regNow = -1, pin = null;
+let regNow = -1, pin = null, told = false;
 $('chipHp').addEventListener('click', () => { const a = s && s.ps[me]; if (a && (a.bleed || a.hp < a.max) && cmd({ k: 'band' })) sfx('up'); });
 function hud() {
   const a = s.ps[me], I = mine(s), day = $('chipDay'), hp = $('chipHp');
@@ -218,7 +218,8 @@ function events() {
       case 'bhit': sfx('thud'); break;
       case 'broke': sfx('crash'); break;
       case 'hqhit': sfx('hurt'); break;
-      case 'built': sfx('build'); break;
+      case 'built': sfx('build'); if (!told) { told = true; toast('STAND BY IT WHILE IT GOES UP'); } break;
+      case 'done': if (e.by === me) sfx('up'); break;
       case 'sold': sfx('coin'); break;
       case 'up': sfx('up'); break;
       case 'ram': case 'carhit': sfx('thud'); break;

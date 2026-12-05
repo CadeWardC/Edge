@@ -8,7 +8,7 @@ export const IW = 11, IH = 13, DOOR = 5 + (IH - 1) * IW;      // the inside of a
 export const EDGES = [['NORTH', 0, -1], ['EAST', 1, 0], ['SOUTH', 0, 1], ['WEST', -1, 0]];
 const HQ = { type: 'hq' }, PAD = { type: 'pad' };
 const hyp = Math.hypot, clamp = (v, a, b) => v < a ? a : v > b ? b : v;
-const blocks = b => !!b && !!BUILD[b.type] && !!BUILD[b.type].block;
+const blocks = b => !!b && !b.site && !!BUILD[b.type] && !!BUILD[b.type].block;      // what is still going up stops nobody
 const loud = (s, n) => { s.noise = Math.min(100, s.noise + n); };
 // Where people cannot walk: through the bunker, through a place out in town, or through what has been built
 // (a gate lets them pass). A person is a small box, so they cannot squeeze past a corner either.
@@ -113,17 +113,34 @@ function genMap(s) {
   const idx = s.pois.map((p, i) => i);                   // three of the places hold a part of the radio
   for (let k = 0; k < RADIO.parts; k++) s.pois[idx.splice(Math.floor(rnd(s) * idx.length), 1)[0]].part = 1;
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (hyp(x + .5 - C, y + .5 - C) < 5.6) m[x + y * N] = 1;
-  for (const p of s.pois) {
-    let x = C, y = C; const hFirst = rnd(s) < .5;
-    const ey = p.ty + 1, run = horiz => { while (horiz ? x !== p.tx : y !== ey) { if (horiz) x += Math.sign(p.tx - x); else y += Math.sign(ey - y); m[x + y * N] = 2; } };      // the road ends at the door
-    run(hFirst); run(!hFirst);
-  }
+  for (const p of s.pois) pave(s, p);
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     if (m[x + y * N] || hyp(x + .5 - C, y + .5 - C) < BUILD_R + 1.5 || rnd(s) > REGION[Math.max(0, region(s, x * T + 8, y * T + 8))].trees) continue;
     if (!s.pois.some(p => x >= p.ox - 1 && x <= p.ox + IW && y >= p.oy - 1 && y <= p.ty + 2)) m[x + y * N] = 3;
   }
 }
 
+// A road from the camp to the ground in front of a door: round every house, straight where it can be, and along
+// a road that is already there rather than beside it.
+function pave(s, p) {
+  const m = s.map, goal = p.tx + (p.ty + 1) * N, start = C + C * N, D = [1, -1, N, -N];
+  const cost = new Float64Array(N * N * 4).fill(1e9), from = new Int32Array(N * N * 4).fill(-1), heap = [];
+  const push = (k, c) => { let i = heap.push([c, k]) - 1; while (i > 0) { const q = (i - 1) >> 1; if (heap[q][0] <= c) break; [heap[q], heap[i]] = [heap[i], heap[q]]; i = q; } };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { let q = i * 2 + 1; if (q >= heap.length) break; if (q + 1 < heap.length && heap[q + 1][0] < heap[q][0]) q++; if (heap[i][0] <= heap[q][0]) break; [heap[q], heap[i]] = [heap[i], heap[q]]; i = q; } } return top; };
+  for (let d = 0; d < 4; d++) { cost[start * 4 + d] = 0; push(start * 4 + d, 0); }
+  while (heap.length) {
+    const [c0, cur] = pop(), i = cur >> 2, d0 = cur & 3;
+    if (c0 > cost[cur]) continue;
+    if (i === goal) { for (let c = cur; c >= 0; c = from[c]) m[c >> 2] = 2; return; }
+    for (let d = 0; d < 4; d++) {
+      const j = i + D[d], x = j % N, y = j / N | 0;
+      if (x < 2 || y < 2 || x > N - 3 || y > N - 3 || Math.abs(x - i % N) > 1 || s.roof[j]) continue;
+      const side = j !== goal && (s.roof[j - 1] || s.roof[j + 1] || s.roof[j - N] || s.roof[j + N]) ? 3 : 0;      // not hugging a wall
+      const c = c0 + (m[j] === 2 ? .3 : 1) + (d === d0 ? 0 : 1.6) + side, k = j * 4 + d;
+      if (c < cost[k]) { cost[k] = c; from[k] = cur; push(k, c); }
+    }
+  }
+}
 // Which quarter of the country a spot is in, or -1 for the camp and the ground around it.
 export function region(s, x, y) {
   if (hyp(x - HQX, y - HQY) < 13 * T) return -1;
@@ -200,15 +217,28 @@ function makeRoom(p, seed) {
   const t = p.tiles = new Uint8Array(IW * IH), front = DOOR - IW;
   for (let y = 0; y < IH; y++) for (let x = 0; x < IW; x++) if (!x || !y || x === IW - 1 || y === IH - 1) t[x + y * IW] = 1;
   t[DOOR] = 0;
-  const hy = 4 + ri(3), g1 = 1 + ri(IW - 2), vx = 3 + ri(5), g2 = 1 + ri(hy - 1);
-  for (let x = 1; x < IW - 1; x++) if (x !== g1) t[x + hy * IW] = 1;
-  for (let y = 1; y < hy; y++) if (y !== g2) t[vx + y * IW] = 1;
-  if (r() < .7) { const lx = [2, 3, 4, 6, 7, 8][ri(6)], g3 = hy + 1 + ri(IH - hy - 2); for (let y = hy + 1; y < IH - 1; y++) if (y !== g3) t[lx + y * IW] = 1; }
+  const wallH = (y, gap, x0 = 1, x1 = IW - 1) => { for (let x = x0; x < x1; x++) if (x !== gap) t[x + y * IW] = 1; };
+  const wallV = (x, gap, y0, y1) => { for (let y = y0; y < y1; y++) if (y !== gap) t[x + y * IW] = 1; };
+  const k = p.type; let hy = 4 + ri(3);
+  if (k === 'market' || k === 'hardware') { hy = 3; wallH(hy, 1 + ri(IW - 2)); }                         // one big hall, a storeroom at the back
+  else if (k === 'gunshop') { hy = 4; wallH(hy, 2 + ri(IW - 4)); wallV(5, 1 + ri(3), 1, hy); }           // the shop, and two locked rooms behind it
+  else if (k === 'gas') { hy = 4; wallH(hy, 7 + ri(2), 6, IW - 1); wallV(6, 1 + ri(3), 1, hy); }         // a small shop with an office in the corner
+  else {                                                                                                // clinic, checkpoint: rooms off a hall
+    const vx = 3 + ri(5); wallH(hy, 1 + ri(IW - 2)); wallV(vx, 1 + ri(hy - 1), 1, hy);
+    if (k === 'clinic' || r() < .5) { const lx = [3, 4, 6, 7][ri(4)]; wallV(lx, hy + 1 + ri(IH - hy - 2), hy + 1, IH - 1); }
+  }
   // everything on the floor must stay reachable from the door, with every container spot (3) in the way
   const fine = () => { const seen = new Set([DOOR]), q = [DOOR]; for (let h = 0; h < q.length; h++) for (const d of [-IW, IW, -1, 1]) { const j = q[h] + d; if (j >= 0 && j < IW * IH && !seen.has(j)) { if (t[j] === 0) q.push(j); if (t[j] === 0 || t[j] === 3) seen.add(j); } } for (let i = 0; i < IW * IH; i++) if ((t[i] === 0 || t[i] === 3) && !seen.has(i)) return false; return true; };
   if (!fine()) for (let i = 0; i < IW * IH; i++) { const x = i % IW, y = i / IW | 0; if (x && y && x < IW - 1 && y < IH - 1) t[i] = 0; }   // a sealed room: knock the inner walls out
   const nearWall = i => [-IW, IW, -1, 1].some(d => t[i + d] === 1), free = () => { const i = 1 + ri(IW - 2) + (1 + ri(IH - 2)) * IW; return t[i] === 0 && i !== front ? i : -1; };
-  for (let k = 0; k < 14; k++) { const i = free(); if (i < 0 || !nearWall(i)) continue; t[i] = 2; if (!fine()) t[i] = 0; }
+  const F = (x, y) => { const i = x + y * IW; if (t[i] === 0 && i !== front) { t[i] = 2; if (!fine()) t[i] = 0; } };
+  const walls = n => { for (let j = 0; j < n; j++) { const i = free(); if (i >= 0 && nearWall(i)) F(i % IW, i / IW | 0); } };
+  if (k === 'market') { for (const x of [2, 4, 6, 8]) for (let y = 5; y <= 9; y++) if (y !== 7) F(x, y); walls(4); }                    // aisles of shelves
+  else if (k === 'hardware') { for (const y of [5, 7, 9]) for (let x = 2; x <= 8; x++) if (x !== 5) F(x, y); walls(4); }               // long racks across
+  else if (k === 'gunshop') { const gap = r() < .5 ? 1 : IW - 2; for (let x = 1; x < IW - 1; x++) if (x !== gap) F(x, 8); for (const x of [1, IW - 2]) for (const y of [5, 6]) F(x, y); walls(6); }      // a counter, racks on the walls
+  else if (k === 'gas') { for (let x = 1; x <= 3; x++) F(x, 9); for (const x of [2, 4]) for (let y = 5; y <= 7; y++) F(x, y); for (let y = 6; y <= 9; y++) F(8, y); walls(4); }      // the till by the door, short shelves
+  else if (k === 'military') { for (let x = 3; x <= 7; x++) if (x !== 5) F(x, IH - 4); walls(12); }                                   // sandbags facing the door, bunks and lockers
+  else walls(14);                                                                                                                     // beds and cabinets along the walls
   p.spots = [];
   for (let k = 0; k < 200 && p.spots.length < 12; k++) { const i = free(); if (i < 0) continue; t[i] = 3; if (fine()) p.spots.push(i); else t[i] = 0; }
   for (const i of p.spots) t[i] = 0;
@@ -253,7 +283,7 @@ function wound(s, a, d) { if (!a.bleed && rnd(s) < (d.dmg >= 12 ? WOUND.hard : W
 function fires(s) {
   const wet = s.wx === 'storm' ? .6 : 1;
   for (const b of s.blds) {
-    if (b.type !== 'fire') continue;
+    if (b.type !== 'fire' || b.site) continue;
     const d = BUILD.fire;
     if (s.night > .3) for (const z of s.zs) if (hyp(z.x - b.x, z.y - b.y) < d.light * wet) z.lit = Math.max(z.lit, .3);
     for (const a of s.ps) if (a.st === 'foot' && !a.gone && hyp(a.x - b.x, a.y - b.y) < d.warm) { a.bleed = 0; if (!a.moving) a.hp = Math.min(a.max, a.hp + d.heal * DT); }
@@ -322,9 +352,23 @@ function stow(s, a, c) {
   if (n) s.ev.push({ k: 'stow', by: a.id, n, left: a.bag.length });
 }
 function put(s, type, tx, ty) {
-  const d = BUILD[type], b = { type, lv: 0, hp: d.hp[0], max: d.hp[0], tx, ty, x: tx * T + 8, y: ty * T + 8, cd: 0, a: -1.57, fire: 0 };
+  const d = BUILD[type], b = { type, lv: 0, hp: d.hp[0], max: d.hp[0], tx, ty, x: tx * T + 8, y: ty * T + 8, cd: 0, a: -1.57, fire: 0, site: s.quick ? 0 : d.secs, upw: 0 };
   s.grid[tx + ty * N] = b; s.blds.push(b); s.dirty = true;
   return b;
+}
+const raise = (s, b) => { const d = BUILD[b.type]; b.lv++; b.max = d.hp[b.lv]; b.hp = b.max; s.dirty = true; s.ev.push({ k: 'up', x: b.x, y: b.y }); };
+// Nothing puts itself up: somebody has to stand by it, one job at a time each, the nearest first.
+function works(s) {
+  if (!s.blds.some(b => b.site || b.upw)) return;
+  for (const a of s.ps) {
+    if (a.gone || a.st !== 'foot') continue;
+    let b = null, bd = PLAYER.work;
+    for (const o of s.blds) if (o.site || o.upw) { const l = hyp(o.x - a.x, o.y - a.y); if (l < bd) { bd = l; b = o; } }
+    if (!b) continue;
+    a.fix = s.t;
+    if (b.site) { b.site = Math.max(0, b.site - DT); if (!b.site) { s.dirty = true; s.ev.push({ k: 'done', x: b.x, y: b.y, type: b.type, by: a.id }); } }
+    else { b.upw = Math.max(0, b.upw - DT); if (!b.upw) raise(s, b); }
+  }
 }
 function unput(s, b) {
   s.grid[b.tx + b.ty * N] = null; s.blds.splice(s.blds.indexOf(b), 1); s.dirty = true;
@@ -480,11 +524,11 @@ function zombies(s) {
     z.lit = Math.max(0, z.lit - DT); z.cd -= DT; z.hitcd -= DT;
     let spd = z.spd, tx = HQX, ty = HQY, atk = null, direct = false;
     const i = clamp(z.x / T | 0, 0, N - 1) + clamp(z.y / T | 0, 0, N - 1) * N, b = g[i];
-    if (b && b.type === 'wire') {
+    if (b && b.type === 'wire' && !b.site) {
       spd *= d.wire; hurt(s, z, (d.cut || 1) * (2 + b.lv * 2) * DT);
       b.hp -= 2.2 * DT; if (b.hp <= 0) { unput(s, b); s.ev.push({ k: 'broke', x: b.x, y: b.y, type: 'wire' }); }
       if (z.hp <= 0) continue;
-    } else if (b && b.type === 'mine') { unput(s, b); boom(s, b.x, b.y, BUILD.mine.rad, BUILD.mine.dmg); if (z.hp <= 0) continue; }
+    } else if (b && b.type === 'mine' && !b.site) { unput(s, b); boom(s, b.x, b.y, BUILD.mine.rad, BUILD.mine.dmg); if (z.hp <= 0) continue; }
     const lu = d.boss ? null : lures.find(o => hyp(z.x - o.x, z.y - o.y) < THROW.decoy.rad);
     const dc = car ? hyp(z.x - car.x, z.y - car.y) : 1e9;
     const wild = z.lurk === 99; let pl = null, dp = wild ? (z.hunt ? ROAM.keep : ROAM.see) * (s.wx === 'fog' ? .6 : s.wx === 'clear' ? 1 : .8) : z.hunt ? 64 : 38;
@@ -563,6 +607,7 @@ function towers(s) {
   const fr = fireMul(s), vis = visMul(s), wet = s.wx === 'rain' || s.wx === 'storm';
   for (const b of s.blds) {
     const d = BUILD[b.type];
+    if (b.site) continue;
     b.cd -= DT; b.fire = Math.max(0, b.fire - DT);
     if (b.type === 'gun' || b.type === 'sniper') {
       if (b.cd > 0) continue;
@@ -792,7 +837,7 @@ function players(s) {
       const gas = -(a.jy || 0), turn = a.jx || 0;         // the wheel: up is the pedal, down is reverse, sideways steers
       if (Math.abs(gas) > .15) {
         const rev = gas < 0, g = Math.min(1, Math.abs(gas) * 1.25) * (rev ? .5 : 1);
-        c.a += turn * 1.5 * g * (rev ? -1 : 1) * DT;
+        c.a += turn * CAR.turn * g * (rev ? -1 : 1) * DT;
         const d = rev ? -40 : 40;
         c.wp = [{ x: clamp(c.x + Math.cos(c.a) * d, 6, W - 6), y: clamp(c.y + Math.sin(c.a) * d, 6, W - 6), poi: -1, home: false, stick: true, gas: g, rev }]; c.at = -1; c.idle = false; a.stick = true;
       }
@@ -880,6 +925,7 @@ export function step(s) {
   truck(s);
   players(s);
   fields(s);
+  works(s);
   coins(s);
   fires(s);
   folk(s);
@@ -983,8 +1029,9 @@ export function act(s, c, who = 0) {
       const d = BUILD[b.type];
       if (c.k === 'up') {
         if (b.lv >= d.up.length) return 'FULLY UPGRADED';
+        if (b.site) return 'NOT BUILT YET'; if (b.upw) return 'ALREADY BEING WORKED ON';
         const e = pay(s, d.up[b.lv]); if (e) return e;
-        b.lv++; b.max = d.hp[b.lv]; b.hp = b.max; s.dirty = true; s.ev.push({ k: 'up', x: b.x, y: b.y });
+        if (s.quick) raise(s, b); else { b.upw = d.secs; s.ev.push({ k: 'built', x: b.x, y: b.y }); }
       } else if (c.k === 'repair') {
         if (b.hp >= b.max) return 'NOT DAMAGED';
         const e = pay(s, repairCost(b)); if (e) return e;
