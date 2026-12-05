@@ -186,7 +186,7 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   ok(!act(s, { k: 'go', poi: 0, clear: true }, 0) && a.want && s.car.by < 0, 'sent off from a distance, the player walks to the truck first');
   for (let i = 0; i < 8 / DT && s.car.by < 0; i++) step(s);
   ok(s.car.by === 0 && a.st === 'car' && s.car.wp.length === 1, 'then climbs in and drives');
-  ok(act(s, { k: 'go', poi: 1 }, 1) === 'SOMEBODY ELSE IS DRIVING' && act(s, { k: 'board' }, 1) === 'SOMEBODY ELSE IS DRIVING', 'one driver at a time');
+  ok(act(s, { k: 'go', poi: 1 }, 1) === 'SOMEBODY ELSE IS DRIVING', 'one driver at a time');
   for (let i = 0; i < 3 / DT; i++) step(s);
   ok(Math.hypot(a.x - s.car.x, a.y - s.car.y) < 1, 'the driver goes where the truck goes');
   ok(!act(s, { k: 'exit' }, 0) && a.st === 'foot' && s.car.by < 0, 'and can get out anywhere');
@@ -541,6 +541,23 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   act(s, { k: 'aim', x: 0, y: 0 }); s.zs = []; z = mk(40, 1); a.x = z.x - 40; act(s, { k: 'stick', x: -1, y: 0 }); wait(s, .2);
   ok(z.hunt, 'running feet are heard even behind its back');
   ok(N >= 128 && [1, 2, 3, 4].every(seed => { const q = make(seed); return q.pois.every((p, i) => q.pois.every((o, j) => i === j || Math.abs(p.tx - o.tx) >= IW + 6 || Math.abs(p.ty - o.ty) >= IH + 6)); }), 'the map is bigger and the places stand well apart');
+}
+{
+  // two seats in the truck: one drives, one rides along and shoots; if the driver gets out the passenger has the wheel
+  const s = create(61, 3); s.timer = 1e9; s.zs = []; s.res.scrap = 500; const [a, b, d] = s.ps;
+  act(s, { k: 'buycar' }); const c = s.car; for (const q of s.ps) { q.x = c.x + 10; q.y = c.y + 8; }
+  ok(act(s, { k: 'board' }, 0) === '' && c.by === 0 && a.st === 'car', 'the first one in drives');
+  ok(act(s, { k: 'board' }, 1) === '' && c.rider === 1 && b.st === 'car' && c.by === 0, 'the second rides along');
+  ok(/FULL/.test(act(s, { k: 'board' }, 2)) && d.st === 'foot', 'there is no third seat');
+  act(s, { k: 'stick', x: 0, y: -1 }, 0); act(s, { k: 'stick', x: 1, y: 0 }, 1); const x0 = c.x; wait(s, 2);
+  ok(c.x > x0 + 40 && Math.abs(b.x - c.x) < 1 && Math.abs(b.y - c.y) < 1 && Math.abs(c.a) < .01, 'the passenger goes where the truck goes, and their stick steers nothing');
+  act(s, { k: 'stick', x: 0, y: 0 }, 0); wait(s, .5);
+  const z = { id: s.id++, type: 'walker', x: c.x + 40, y: c.y, hp: 5000, max: 5000, spd: 0, cd: 9, hitcd: 0, ox: 0, oy: 0, lit: 0, lurk: 9, hx: c.x, hy: c.y, wx: c.x + 40, wy: c.y, wt: 1e9, chase: false, dir: 1, e: -1 }; s.zs.push(z);
+  s.ev = []; wait(s, 1.5); ok(s.ev.some(e => e.k === 'shot' && e.by === 1) && s.ev.some(e => e.k === 'shot' && e.by === 0), 'both of them shoot from it');
+  s.zs = []; const g = create(61, 3); apply(g, JSON.parse(JSON.stringify(snap(s)))); ok(g.car.rider === 1 && g.ps[1].st === 'car', 'the other phones see who is in which seat');
+  ok(act(s, { k: 'exit' }, 0) === '' && a.st === 'foot' && c.by === 1 && c.rider === -1, 'when the driver gets out, the passenger has the wheel');
+  ok(act(s, { k: 'board' }, 0) === '' && c.rider === 0, 'and the old driver can ride along');
+  act(s, { k: 'bail' }, 1); ok(c.by === 0 && c.rider === -1, 'a driver who leaves the game hands it over too');
 }
 if (failed) { console.error(failed + ' failed'); process.exit(1); }
 console.log('all good');

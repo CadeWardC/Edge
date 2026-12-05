@@ -735,15 +735,17 @@ function truck(s) {
 }
 
 // ---- the players: one each, on foot unless they are driving the truck or inside a place ----
-function alight(s, c, hurtBy = 0) {
-  const a = s.ps[c.by]; c.by = -1;
+function alight(s, c, hurtBy = 0, id = c.by) {         // out of either seat; if the driver goes, whoever rode along takes the wheel
+  const a = s.ps[id];
+  if (c.rider === id) c.rider = -1; else if (c.by === id) { c.by = c.rider >= 0 ? c.rider : -1; c.rider = -1; }
   if (!a || a.st !== 'car') return;
   a.st = 'foot'; a.x = clamp(c.x + 12 * (a.id % 2 ? -1 : 1), 6, W - 6); a.y = clamp(c.y + 12, 6, W - 6); a.gx = null; a.want = null; a.hp -= hurtBy;
 }
 function board(s, a) {
   const c = s.car;
-  if (!c || c.state === 'wreck' || (c.by >= 0 && c.by !== a.id)) { a.want = null; return false; }
-  c.by = a.id; a.st = 'car'; a.gx = null; a.moving = false;
+  if (!c || c.state === 'wreck' || (c.by >= 0 && c.by !== a.id && c.rider >= 0 && c.rider !== a.id)) { a.want = null; return false; }
+  if (c.by < 0 || c.by === a.id) c.by = a.id; else { c.rider = a.id; a.want = null; }      // the second one in rides along
+  a.st = 'car'; a.gx = null; a.moving = false;
   if (a.bag.length) stow(s, a, c);                       // what they carry goes in the back
   const w = a.want; a.want = null;
   if (w && w.k !== 'board') act(s, w, a.id);
@@ -825,7 +827,8 @@ function spill(s, a) {
 }
 function players(s) {
   const c = s.car, g = s.grid;
-  if (c && c.state === 'wreck' && c.by >= 0) alight(s, c, 30);
+  if (c && c.rider == null) c.rider = -1;
+  while (c && c.state === 'wreck' && c.by >= 0) alight(s, c, 30);
   for (const a of s.ps) {
     if (a.gone) continue;
     const push = Math.min(1, hyp(a.jx || 0, a.jy || 0));                      // how far the stick is pushed, if it is
@@ -854,7 +857,7 @@ function players(s) {
         if (i >= 0) { c.at = i; s.ev.push({ k: 'parked', poi: i }); } else if (c.state === 'out' && hyp(c.x - GX, c.y - GY) < 30) c.wp.push({ x: GX, y: GY, poi: -1, home: true });
       }
     }
-    if (a.st === 'car' && c && c.by === a.id && c.state !== 'wreck') {      // hands on the wheel: the gun fires by itself at what is closest
+    if (a.st === 'car' && c && (c.by === a.id || c.rider === a.id) && c.state !== 'wreck') {      // in the truck, driving or riding along: the gun fires by itself at what is closest
       a.x = c.x; a.y = c.y; a.cd -= DT;
       if (a.cd <= 0) {
         if (c.state === 'home') refill(s, a);
@@ -989,8 +992,8 @@ export function act(s, c, who = 0) {
     }
     case 'board': case 'exit': {
       if (!a || !car) return 'NO TRUCK'; if (a.st === 'down') return 'YOU ARE DOWN';
-      if (c.k === 'exit') { if (a.st !== 'car') return 'NOT IN THE TRUCK'; if (car.state === 'out') { car.wp = []; if (car.at < 0) car.idle = true; } alight(s, car); return ''; }
-      if (a.st !== 'foot') return ''; if (car.state === 'wreck') return 'THE TRUCK IS BEING TOWED HOME'; if (car.by >= 0) return 'SOMEBODY ELSE IS DRIVING';
+      if (c.k === 'exit') { if (a.st !== 'car') return 'NOT IN THE TRUCK'; if (car.by === a.id && car.state === 'out') { car.wp = []; if (car.at < 0) car.idle = true; } alight(s, car, 0, a.id); return ''; }
+      if (a.st !== 'foot') return ''; if (car.state === 'wreck') return 'THE TRUCK IS BEING TOWED HOME'; if (car.by >= 0 && car.rider >= 0) return 'THE TRUCK IS FULL';
       a.want = { k: 'board' }; if (hyp(car.x - a.x, car.y - a.y) < PLAYER.reach) board(s, a); return '';
     }
     case 'arm': {                                      // take a weapon the camp has, or buy it first
@@ -1074,7 +1077,7 @@ export function act(s, c, who = 0) {
     case 'buycar': {
       if (car) return 'YOU HAVE A TRUCK';
       const e = pay(s, CAR.cost); if (e) return e;
-      s.car = { x: GX, y: GY, a: 0, hp: CAR.hp, max: CAR.hp, fuel: CAR.tank, tank: CAR.tank, cap: CAR.cap, cargo: [], wp: [], at: -1, lt: 0, gcd: 0, cd: 0, slow: 0, wt: 0, by: -1, state: 'home', up: { ram: 0, armor: 0, lights: 0, cargo: 0, tank: 0 } };
+      s.car = { x: GX, y: GY, a: 0, hp: CAR.hp, max: CAR.hp, fuel: CAR.tank, tank: CAR.tank, cap: CAR.cap, cargo: [], wp: [], at: -1, lt: 0, gcd: 0, cd: 0, slow: 0, wt: 0, by: -1, rider: -1, state: 'home', up: { ram: 0, armor: 0, lights: 0, cargo: 0, tank: 0 } };
       s.ev.push({ k: 'up', x: GX, y: GY }); return '';
     }
     case 'carup': {
@@ -1102,7 +1105,9 @@ export function act(s, c, who = 0) {
       return '';
     }
     case 'bail':                                       // the player inside has left the game: nobody is in there any more
-      if (car && car.by === who) { car.by = -1; car.idle = false; if (car.state === 'out' && !car.wp.length) car.wp.push({ x: GX, y: GY, poi: -1, home: true }); }
+      if (car && car.by === who && car.rider >= 0) { car.by = car.rider; car.rider = -1; }      // whoever rode along takes the wheel
+      else if (car && car.by === who) { car.by = -1; car.idle = false; if (car.state === 'out' && !car.wp.length) car.wp.push({ x: GX, y: GY, poi: -1, home: true }); }
+      if (a && a.st === 'car' && car) alight(s, car, 0, a.id);
       if (a) { spill(s, a); a.gone = true; a.st = 'down'; a.t = 1e9; }
       return '';
   }

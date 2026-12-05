@@ -89,7 +89,7 @@ function open(name, keep) {
       btn(g, `FIX UP THE TRUCK<small>${costH(CAR.cost)}</small>`, () => { if (cmd({ k: 'buycar' })) { open('car'); toast('TAP A MARKED PLACE TO SEND THE TRUCK'); } }, x => x.classList.toggle('no', !!missing(s, CAR.cost)));
     } else {
       const c = s.car, t = head(''), g = el('div', 'grid');
-      btn(g, '', () => cmd({ k: c.by === me ? 'exit' : 'board' }), x => { x.innerHTML = c.by === me ? 'GET<br>OUT' : 'GET<br>IN'; x.classList.toggle('no', c.state === 'wreck' || (c.by >= 0 && c.by !== me)); });
+      btn(g, '', () => cmd({ k: c.by === me || c.rider === me ? 'exit' : 'board' }), x => { const inIt = c.by === me || c.rider === me; x.innerHTML = inIt ? 'GET<br>OUT' : c.by >= 0 ? 'RIDE<br>ALONG' : 'GET<br>IN'; x.classList.toggle('no', c.state === 'wreck' || (!inIt && c.by >= 0 && c.rider >= 0)); });
       btn(g, 'DRIVE<br>HOME', () => cmd({ k: 'home' }), x => x.classList.toggle('no', c.state !== 'out' || (c.by >= 0 && c.by !== me)));
       btn(g, '', () => { garage = !garage; open('car', true); }, x => { x.textContent = garage ? 'CLOSE GARAGE' : 'GARAGE'; x.classList.toggle('on', garage); });
       if (garage) {
@@ -100,7 +100,7 @@ function open(name, keep) {
       ups.push(() => {
         set(t, `TRUCK · HULL ${Math.ceil(c.hp)}/${c.max} · FUEL ${Math.round(c.fuel)}/${c.tank} · CARGO ${c.cargo.length}/${c.cap}`, 'textContent');
         const other = c.by >= 0 && c.by !== me;
-        const m = c.state === 'wreck' ? '<b>Wrecked.</b> It is being towed home; the cargo is lost.' : other ? `<b>${nameOf(c.by)} is driving.</b> One driver at a time.` : c.by !== me ? (garage ? 'Upgrades are fitted while the truck is at camp.' : '<b>Nobody is in it.</b> Tap GET IN, or tap a place you have found and you will walk to the truck and drive there.') : c.at >= 0 ? `<b>Parked at the ${POI[s.pois[c.at].type].name.toLowerCase()}.</b> Tap the place to go inside.` : c.state === 'out' ? (c.wp.length && c.wp[0].home ? '<b>Heading home.</b>' : '<b>You are driving.</b>') + ' Tap a place or the ground to steer; GET OUT to go on foot.' : '<b>You are at the wheel.</b> Tap a place you have found, or the ground to drive into the dark and look for one.';
+        const m = c.state === 'wreck' ? '<b>Wrecked.</b> It is being towed home; the cargo is lost.' : other ? c.rider === me ? `<b>You are riding with ${nameOf(c.by)}.</b> Your gun fires by itself. Tap GET OUT to climb down.` : c.rider >= 0 ? `<b>${nameOf(c.by)} is driving with ${nameOf(c.rider)}.</b> Both seats are taken.` : `<b>${nameOf(c.by)} is driving.</b> There is a seat beside them: walk up and tap RIDE ALONG.` : c.by !== me ? (garage ? 'Upgrades are fitted while the truck is at camp.' : '<b>Nobody is in it.</b> Tap GET IN, or tap a place you have found and you will walk to the truck and drive there.') : c.at >= 0 ? `<b>Parked at the ${POI[s.pois[c.at].type].name.toLowerCase()}.</b> Tap the place to go inside.` : c.state === 'out' ? (c.wp.length && c.wp[0].home ? '<b>Heading home.</b>' : '<b>You are driving.</b>') + ' Tap a place or the ground to steer; GET OUT to go on foot.' : '<b>You are at the wheel.</b> Tap a place you have found, or the ground to drive into the dark and look for one.';
         if (p.innerHTML !== m) p.innerHTML = m;
       });
     }
@@ -480,7 +480,7 @@ function tap(cx, cy, kind) {
     toast(drive ? `${name}: PARK BY THE DOOR, GET OUT AND WALK IN` : `${name}: THE DOOR IS AT THE BOTTOM. WALK IN`);
     return;
   }
-  if (c && c.state !== 'wreck' && Math.hypot(c.x - wx, c.y - wy) < finger) { const a = s.ps[me]; if (!drive && c.by < 0 && a && a.st === 'foot') { if (Math.hypot(c.x - a.x, c.y - a.y) < 30) cmd({ k: 'board' }, true); else toast('WALK UP TO THE TRUCK TO GET IN'); } return open('car'); }
+  if (c && c.state !== 'wreck' && Math.hypot(c.x - wx, c.y - wy) < finger) { const a = s.ps[me]; if (!drive && (c.by < 0 || c.rider < 0) && a && a.st === 'foot') { if (Math.hypot(c.x - a.x, c.y - a.y) < 30) cmd({ k: 'board' }, true); else toast('WALK UP TO THE TRUCK TO GET IN'); } return open('car'); }
   const b = bldAt(s, tx, ty);
   if (b && panel !== 'sel') { sel = b; return open('sel'); }
   if (!b && Math.abs(wx - HQX) < 16 && Math.abs(wy - HQY) < 16 && panel !== 'camp') return open('camp');
