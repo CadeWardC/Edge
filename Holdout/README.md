@@ -22,9 +22,10 @@ or with up to three friends holding the same camp, each on their own phone.
   scavenge and build; at dusk the light goes and the zombies come at the bunker until morning. WAIT FOR NIGHT
   (top right card, CAMP) skips the rest of a day. The first nights are barely dark; later ones are.
 - **A bare screen.** The clock (tap to pause) and MAP on the left; your health and the camp's stores on the
-  right (tap the stores for CAMP, BENCH and TRUCK). The backpack opens an eight-slot pack, with the stash
+  right in one card (tap it for CAMP and BENCH). The backpack opens an eight-slot pack, with the stash
   under it at the bunker. BUILD appears near the camp: three groups of cards, drag to lay walls, two taps for a
-  tower (reach first), REPAIR ALL. A WORKSHOP unlocks the bigger towers and weapons; a GARAGE brings the truck.
+  tower (reach first), REPAIR ALL. A WORKSHOP unlocks the bigger towers and weapons; the truck is built, fuelled (slowly, from
+  fuel brought home) and upgraded at a GARAGE: tap the garage for its sheet, tap the truck to get in or out.
 - **Scrap, food and ammo.** Three things, no money. Scrap builds and makes everything, food feeds the camp, ammo
   goes in the guns. What you find goes in your bag and counts once it is carried home; a bag dropped by someone who
   went down lies there to be fetched. A kill leaves scrap on the ground, which fades.

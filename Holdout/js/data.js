@@ -9,7 +9,7 @@ export const DAY = { secs: 150, dusk: 30 };                 // how long daylight
 
 // Three things, and that is all: scrap builds and makes, food feeds, ammo shoots.
 export const RES = ['scrap', 'food', 'ammo'];
-export const RES_NAME = { scrap: 'scrap', food: 'food', ammo: 'ammo' };
+export const RES_NAME = { scrap: 'scrap', food: 'food', ammo: 'ammo', fuel: 'fuel' };
 export const START = { scrap: 150, food: 14, ammo: 60 };
 
 // Levels are arrays: [level 1, level 2, ...]. `up` is the price of going to the next level.
@@ -24,7 +24,7 @@ export const BUILD = {
   wire: { secs: 2, name: 'BARBED WIRE', names: ['BARBED WIRE', 'RAZOR WIRE'], desc: 'Slows and cuts. Stops dogs dead.', cost: { scrap: 4 }, up: [{ scrap: 9 }], hp: [45, 110] },
   mine: { secs: 2, name: 'LANDMINE', desc: 'One big bang.', cost: { scrap: 6 }, up: [], hp: [1], dmg: 75, rad: 26, needs: 'shop' },
   shop: { secs: 10, name: 'WORKSHOP', desc: 'Unlocks snipers, flamers, searchlights and mines, and the bigger weapons at the bench.', cost: { scrap: 25 }, up: [], hp: [140], block: true, one: true },
-  garage: { secs: 12, name: 'GARAGE', desc: 'Puts the pickup truck back on the road: it carries far more than your pack and brings survivors home.', cost: { scrap: 50 }, up: [], hp: [160], block: true, one: true },
+  garage: { secs: 12, name: 'GARAGE', desc: 'Where the truck is built, parked, fuelled and upgraded. Tap it once it stands.', cost: { scrap: 20 }, up: [], hp: [160], block: true, one: true },
 };
 export const SELL = .75;
 
@@ -49,14 +49,14 @@ export const BOSS_GROW = 1.5;
 export const POI = {
   clinic: { name: 'CLINIC', icon: 'med', roof: '#f4f4f4', wall: '#94b0c2', loot: { band: 4, food: 2, ammo: 1 }, n: 5 },
   gunshop: { name: 'GUN SHOP', icon: 'gun', roof: '#b13e53', wall: '#c28a52', loot: { ammo: 5, scrap: 2 }, n: 4 },
-  hardware: { name: 'HARDWARE', icon: 'mat', roof: '#ef7d57', wall: '#94b0c2', loot: { scrap: 7, ammo: 1 }, n: 6 },
-  military: { name: 'CHECKPOINT', icon: 'star', roof: '#257179', wall: '#566c86', loot: { ammo: 4, scrap: 2, band: 1, food: 1 }, n: 6, guards: 2 },
-  gas: { name: 'GAS STATION', icon: 'fuel', roof: '#ffcd75', wall: '#f4f4f4', loot: { scrap: 4, food: 2, ammo: 1 }, n: 5 },
+  hardware: { name: 'HARDWARE', icon: 'mat', roof: '#ef7d57', wall: '#94b0c2', loot: { scrap: 7, ammo: 1, fuel: 1 }, n: 6 },
+  military: { name: 'CHECKPOINT', icon: 'star', roof: '#257179', wall: '#566c86', loot: { ammo: 4, scrap: 2, band: 1, food: 1, fuel: 1 }, n: 6, guards: 2 },
+  gas: { name: 'GAS STATION', icon: 'fuel', roof: '#ffcd75', wall: '#f4f4f4', loot: { fuel: 5, scrap: 2, food: 1 }, n: 5 },
   market: { name: 'MARKET', icon: 'food', roof: '#41a6f6', wall: '#c28a52', loot: { food: 7, scrap: 2 }, n: 6 },
 };
-export const CRATE = { scrap: 14, food: 6, ammo: 24 };   // what one crate is worth at camp
+export const CRATE = { scrap: 14, food: 6, ammo: 24, fuel: 60 };   // what one crate is worth at camp
 
-export const CAR = { cost: { scrap: 60 }, hp: 100, tank: 100, cap: 6, seats: 4, spd: 62, turn: 1.3, burn: .04 };
+export const CAR = { cost: { scrap: 20 }, fill: 6, fuel0: 100, hp: 100, tank: 100, cap: 6, seats: 4, spd: 62, turn: 1.3, burn: .03 };
 export const CARUP = {
   ram: { name: 'RAM PLOW', desc: 'Smash through zombies unharmed.', cost: [{ scrap: 50 }] },
   armor: { name: 'ARMOR PLATING', desc: '+50 hull, 25% less damage.', cost: [{ scrap: 50 }, { scrap: 85 }] },

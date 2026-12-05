@@ -75,7 +75,7 @@ function weighted(s, w) {
 export function create(seed, players = 1) {
   const np = Math.max(1, Math.min(4, players | 0)), s = {
     seed, np, me: 0, r: seed | 0, t: 0, id: 1, round: 0, phase: 'build', kind: '', timer: DAY.secs, roundT: 0, endless: false,
-    res: { ...START, scrap: START.scrap + 25 * (np - 1), food: START.food + 2 * (np - 1), ammo: START.ammo + 30 * (np - 1) }, band: 0, shop: 0, surv: 2, hq: { hp: 300, max: 300 }, hqcd: 0, fed: 0, feast: false, kills: 0,
+    res: { ...START, scrap: START.scrap + 25 * (np - 1), food: START.food + 2 * (np - 1), ammo: START.ammo + 30 * (np - 1), fuel: CAR.fuel0 }, band: 0, shop: 0, surv: 2, hq: { hp: 300, max: 300 }, hqcd: 0, fed: 0, feast: false, kills: 0,
     grid: new Array(N * N).fill(null), blds: [], zs: [], q: [], car: null, pois: [], map: new Uint8Array(N * N),
     ps: [], sol: new Uint8Array(N * N), roof: new Uint8Array(N * N),
     finds: [], fol: [], noise: 0, own: { pistol: 1 }, thr: { ...STASH_THROW }, coins: [], fld: [], parts: 0, radio: 0, breach: [0, 0, 0, 0], scav: [0, 0, 0, 0], mem: -1,
@@ -379,11 +379,14 @@ function works(s) {
     else { b.upw = Math.max(0, b.upw - DT); if (!b.upw) raise(s, b); }
   }
 }
-const newCar = () => ({ x: GX, y: GY, a: 0, hp: CAR.hp, max: CAR.hp, fuel: CAR.tank, tank: CAR.tank, cap: CAR.cap, cargo: [], wp: [], at: -1, lt: 0, gcd: 0, cd: 0, slow: 0, wt: 0, by: -1, riders: [], state: 'home', up: { ram: 0, armor: 0, lights: 0, cargo: 0, tank: 0 } });
+// Where the truck lives: on the apron in front of the garage, or by the bunker while there is no garage.
+export const garageOf = s => s.blds.find(b => b.type === 'garage' && !b.site);
+export const homeAt = s => { const b = garageOf(s); return b ? [b.x, b.y + 16] : [GX, GY]; };
+const newCar = s => ({ x: homeAt(s)[0], y: homeAt(s)[1], a: 0, hp: CAR.hp, max: CAR.hp, fuel: CAR.tank, tank: CAR.tank, cap: CAR.cap, cargo: [], wp: [], at: -1, lt: 0, gcd: 0, cd: 0, slow: 0, wt: 0, by: -1, riders: [], state: 'home', up: { ram: 0, armor: 0, lights: 0, cargo: 0, tank: 0 } });
 // A workshop or a garage that has just been finished: what it unlocks stays unlocked, whatever becomes of the building.
 function opened(s, b) {
   if (b.type === 'shop' && !s.shop) { s.shop = 1; s.ev.push({ k: 'unlock', what: 'shop' }); }
-  if (b.type === 'garage' && !s.car) { s.car = newCar(); s.ev.push({ k: 'unlock', what: 'garage' }); }
+  if (b.type === 'garage') s.ev.push({ k: 'unlock', what: 'garage' });
 }
 function unput(s, b) {
   s.grid[b.tx + b.ty * N] = null; s.blds.splice(s.blds.indexOf(b), 1); s.dirty = true;
@@ -713,10 +716,13 @@ function truck(s) {
   const c = s.car;
   if (!c) return;
   c.slow = Math.max(0, c.slow - DT); c.gcd -= DT;
-  if (c.state === 'wreck') { c.wt -= DT; if (c.wt <= 0) { c.state = 'home'; c.x = GX; c.y = GY; c.a = 0; c.hp = c.max * .3; } return; }
+  if (c.state === 'wreck') { c.wt -= DT; if (c.wt <= 0) { c.state = 'home'; [c.x, c.y] = homeAt(s); c.a = 0; c.hp = c.max * .3; } return; }
   if (c.state === 'home') {
     c.hp = Math.min(c.max, c.hp + 4 * DT);
-    c.fuel = Math.min(c.tank, c.fuel + 40 * DT);          // the bunker has a pump
+    if (c.fuel < c.tank && (garageOf(s) || s.quick)) {      // filled at the garage, a little at a time, out of what the camp has brought home
+      const n = Math.min(CAR.fill * DT, c.tank - c.fuel, s.quick && !garageOf(s) ? 1e9 : s.res.fuel);
+      if (n > 0) { c.fuel += n; if (garageOf(s)) s.res.fuel -= n; c.filling = s.t; }
+    }
     if (!c.wp.length) return;
     if (c.wp[0].home) { c.wp.shift(); return; }
     c.state = 'out';
@@ -727,7 +733,7 @@ function truck(s) {
     c.at = -1;
   }
   if (!c.wp.length && (c.idle || c.by >= 0)) { guard(s, c); return; }      // it stays where its driver stopped or left it
-  if (!c.wp.length) c.wp.push({ x: GX, y: GY, poi: -1, home: true });
+  if (!c.wp.length) c.wp.push({ x: homeAt(s)[0], y: homeAt(s)[1], poi: -1, home: true });
   const w = c.wp[0];
   let tx = w.x, ty = w.y, free = false;                  // walls stop the truck as they stop people; left to itself it finds the way round
   if (!w.stick) {
@@ -758,7 +764,7 @@ function truck(s) {
     c.wp.shift();
     if (w.home) {
       const dr = s.ps[c.by]; unload(s, dr ? c.cargo.concat(dr.bag.splice(0)) : c.cargo);
-      c.cargo = []; c.state = 'home'; c.a = 0; c.x = GX; c.y = GY; alight(s, c);
+      c.cargo = []; c.state = 'home'; c.a = 0; [c.x, c.y] = homeAt(s); alight(s, c);
     } else if (w.poi >= 0) { c.at = w.poi; s.ev.push({ k: 'parked', poi: w.poi }); }
   }
   guard(s, c);
@@ -906,7 +912,7 @@ function players(s) {
       else if (a.stick) {                                  // off the pedal: stop, and park if this is a place to park
         a.stick = false; c.wp = c.wp.filter(w => !w.stick);
         const i = s.pois.findIndex(p => hyp(c.x - p.x, c.y - p.y - 16) < 26);
-        if (i >= 0) { c.at = i; s.ev.push({ k: 'parked', poi: i }); } else if (c.state === 'out' && hyp(c.x - GX, c.y - GY) < 30) c.wp.push({ x: GX, y: GY, poi: -1, home: true });
+        if (i >= 0) { c.at = i; s.ev.push({ k: 'parked', poi: i }); } else if (c.state === 'out' && hyp(c.x - homeAt(s)[0], c.y - homeAt(s)[1]) < 30) c.wp.push({ x: homeAt(s)[0], y: homeAt(s)[1], poi: -1, home: true });
       }
     }
     if (a.st === 'car' && c && c.by === a.id && !multi && c.state !== 'wreck') {      // alone at the wheel, the gun fires by itself at what is closest
@@ -1091,7 +1097,7 @@ export function act(s, c, who = 0) {
     case 'build': {
       const d = BUILD[c.type]; if (!d) return 'WHAT?';
       if (d.needs && !s.shop) return 'BUILD A WORKSHOP FIRST';
-      if (d.one && (s.blds.some(b => b.type === c.type) || (c.type === 'shop' && s.shop) || (c.type === 'garage' && s.car))) return c.type === 'garage' ? 'YOU HAVE A TRUCK' : 'ONE IS ENOUGH';
+      if (d.one && (s.blds.some(b => b.type === c.type) || (c.type === 'shop' && s.shop))) return 'ONE IS ENOUGH';
       const e = tileFree(s, c.x | 0, c.y | 0) || pay(s, d.cost); if (e) return e;
       const b = put(s, c.type, c.x | 0, c.y | 0); s.ev.push({ k: 'built', x: b.x, y: b.y }); if (!b.site) opened(s, b); return '';
     }
@@ -1140,14 +1146,14 @@ export function act(s, c, who = 0) {
       s.feast = true; s.ev.push({ k: 'feast' }); return '';
     }
     case 'buycar': {
-      if (car) return 'YOU HAVE A TRUCK'; if (!s.quick) return 'BUILD A GARAGE FIRST';      // the truck comes with the garage; this is the short way round for the tests
+      if (car) return 'YOU HAVE A TRUCK'; if (!garageOf(s) && !s.quick) return 'BUILD A GARAGE FIRST';      // built at the garage (the tests may skip it)
       const e = pay(s, CAR.cost); if (e) return e;
-      s.car = newCar();
+      s.car = newCar(s);
       s.ev.push({ k: 'up', x: GX, y: GY }); return '';
     }
     case 'carup': {
       const d = CARUP[c.u]; if (!car || !d) return 'NO TRUCK';
-      if (car.state !== 'home') return 'BRING THE TRUCK HOME FIRST';
+      if (car.state !== 'home') return 'BRING THE TRUCK BACK TO THE GARAGE FIRST';
       if (car.up[c.u] >= d.cost.length) return 'FULLY UPGRADED';
       const e = pay(s, d.cost[car.up[c.u]]); if (e) return e;
       car.up[c.u]++;
@@ -1166,12 +1172,12 @@ export function act(s, c, who = 0) {
       if (!home && !(isFinite(c.x) && isFinite(c.y)) && poi < 0) return 'WHERE?';
       if (home || c.clear) { car.wp = []; car.at = -1; }
       if (car.wp.length >= 8) return 'TOO MANY WAYPOINTS';
-      car.wp.push(home ? { x: GX, y: GY, poi: -1, home: true } : poi >= 0 ? { x: s.pois[poi].x, y: s.pois[poi].y + 16, poi, home: false } : { x: clamp(c.x, 6, W - 6), y: clamp(c.y, 6, W - 6), poi: -1, home: false });
+      car.wp.push(home ? { x: homeAt(s)[0], y: homeAt(s)[1], poi: -1, home: true } : poi >= 0 ? { x: s.pois[poi].x, y: s.pois[poi].y + 16, poi, home: false } : { x: clamp(c.x, 6, W - 6), y: clamp(c.y, 6, W - 6), poi: -1, home: false });
       return '';
     }
     case 'bail':                                       // the player inside has left the game: nobody is in there any more
       if (car && car.by === who && car.riders.length) car.by = car.riders.shift();      // whoever rode along takes the wheel
-      else if (car && car.by === who) { car.by = -1; car.idle = false; if (car.state === 'out' && !car.wp.length) car.wp.push({ x: GX, y: GY, poi: -1, home: true }); }
+      else if (car && car.by === who) { car.by = -1; car.idle = false; if (car.state === 'out' && !car.wp.length) car.wp.push({ x: homeAt(s)[0], y: homeAt(s)[1], poi: -1, home: true }); }
       if (a && a.st === 'car' && car) alight(s, car, 0, a.id);
       if (a) { spill(s, a); a.gone = true; a.st = 'down'; a.t = 1e9; }
       return '';

@@ -3,7 +3,7 @@
 // gives the same run, a camp nobody tends falls, a tended one holds, and nonsense commands are refused.
 import { create as make, used, fits, step, act, left, bldAt, forecast, room, within, DT, IW, IH, DOOR } from '../js/sim.js';
 import { snap, apply, ease } from '../js/sync.js';
-import { C, N, W, GX, GY, HQX, HQY, PLAYER, BUILD, CARUP, ZOM, WEAPON, THROW, RADIO, COIN, CRATE, ROAM } from '../js/data.js';
+import { C, N, W, GX, GY, HQX, HQY, PLAYER, BUILD, CARUP, ZOM, WEAPON, THROW, RADIO, COIN, CRATE, ROAM, CAR } from '../js/data.js';
 
 // Most of these build things to see what they then do, so they are put up at once; the whole runs below build them by hand.
 const create = (...a) => { const s = make(...a); s.quick = true; s.shop = 1; for (const p of s.ps) p.thr = { molotov: 1, decoy: 1, flare: 1 }; return s; };      // ...with the workshop's things unlocked and one of everything to throw
@@ -34,8 +34,8 @@ function scavenge(s) {
     if (c.state === 'out' && me.st === 'foot') { act(s, { k: 'home' }); st.k = 'back'; return; }      // the truck was left out there: fetch it
     if (c.state === 'home' && !c.wp.length && c.hp > c.max * .7 && me.hp > 60 && (s.kind === 'scav' && s.timer > 35 || s.phase === 'build' && s.timer > 30)) {
       let best = -1, bd = 1e9;
-      s.pois.forEach((p, i) => { const d = Math.hypot(p.x - c.x, p.y - c.y) - (p.part === 1 ? 150 : 0); if ((p.crates.length || p.surv) && d < bd) { bd = d; best = i; } });
-      if (best >= 0 && c.fuel > 30) { act(s, { k: 'go', poi: best, clear: true }); st.k = 'out'; st.poi = best; st.t = s.t; }
+      s.pois.forEach((p, i) => { const d = Math.hypot(p.x - c.x, p.y - c.y) - (p.part === 1 ? 150 : 0) - (p.type === 'gas' && s.res.fuel + c.fuel < 150 ? 500 : 0); if ((p.crates.length || p.surv) && d < bd) { bd = d; best = i; } });
+      if (best >= 0 && (c.fuel > 60 || (s.res.fuel < 1 && c.fuel > 20))) { act(s, { k: 'go', poi: best, clear: true }); st.k = 'out'; st.poi = best; st.t = s.t; }
     }
     return;
   }
@@ -64,6 +64,7 @@ function bot(s, o) {
     if (Math.round(s.t / DT) % 6 === 0) act(s, { k: 'aim', x: z && Math.hypot(z.x - a.x, z.y - a.y) < 110 ? z.x - a.x : 0, y: z && Math.hypot(z.x - a.x, z.y - a.y) < 110 ? z.y - a.y : 0 }); }
   if (Math.round(s.t / DT) % 30) return;
   if (o.truck && s.round >= (o.car || 3) && (s.phase === 'build' || s.kind === 'scav') && !s.car && !s.blds.some(b => b.type === 'garage')) { if (act(s, { k: 'build', type: 'garage', x: C + 2, y: C + 3 })) return; }
+  if (o.truck && !s.car && s.blds.some(b => b.type === 'garage' && !b.site)) act(s, { k: 'buycar' });
   if (!save) TOWERS.some(([dx, dy], i) => {
     if (bldAt(s, C + dx, C + dy)) return false;
     if (BUILD[ORDER[i]].needs && !s.shop) { if (!s.blds.some(b => b.type === 'shop')) act(s, { k: 'build', type: 'shop', x: C - 2, y: C + 3 }); return true; }      // the workshop comes before what it unlocks
@@ -594,9 +595,17 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   a.x = (C + 3) * 16 + 8; a.y = (C + 4) * 16 + 22; for (let i = 0; i < 30 / DT && !s.shop; i++) step(s);
   ok(s.shop === 1 && s.ev.some(e => e.k === 'unlock') && act(s, { k: 'build', type: 'sniper', x: C + 4, y: C + 4 }) === '', 'once it stands, the rest can be built');
   a.x = HQX; a.y = HQY + 40; ok(act(s, { k: 'arm', w: 'rifle' }) === '' && a.w === 'rifle' && a.guns.length === 3, 'and made');
-  ok(act(s, { k: 'buycar' }) === 'BUILD A GARAGE FIRST' && !s.car && act(s, { k: 'build', type: 'garage', x: C - 3, y: C + 4 }) === '', 'the truck comes with a garage');
-  a.x = (C - 3) * 16 + 8; a.y = (C + 4) * 16 + 22; for (let i = 0; i < 30 / DT && !s.car; i++) step(s);
-  ok(!!s.car && s.car.state === 'home' && act(s, { k: 'build', type: 'garage', x: C - 4, y: C + 4 }) === 'YOU HAVE A TRUCK', 'when it is finished the truck is there');
+  ok(act(s, { k: 'buycar' }) === 'BUILD A GARAGE FIRST' && !s.car && act(s, { k: 'build', type: 'garage', x: C - 3, y: C + 4 }) === '', 'the truck is built at a garage');
+  a.x = (C - 3) * 16 + 8; a.y = (C + 4) * 16 + 22; for (let i = 0; i < 30 / DT && s.blds.some(b => b.site); i++) step(s);
+  ok(!s.car && s.ev.some(e => e.k === 'unlock' && e.what === 'garage') && act(s, { k: 'build', type: 'garage', x: C - 4, y: C + 4 }) === 'ONE IS ENOUGH', 'a finished garage is not yet a truck');
+  { const sc = s.res.scrap, g = s.blds.find(b => b.type === 'garage');
+    ok(act(s, { k: 'buycar' }) === '' && s.car && s.res.scrap === sc - CAR.cost.scrap && s.car.x === g.x && s.car.y === g.y + 16 && s.car.state === 'home', 'the truck is paid for there, and stands in front of it');
+    const c = s.car; c.fuel = 10; s.res.fuel = 30; step(s);
+    ok(c.fuel > 10 && c.fuel < 11 && s.res.fuel < 30, 'parked there it is filled a little at a time, out of the camp\'s fuel');
+    for (let i = 0; i < 20 / DT; i++) step(s);
+    ok(Math.abs(c.fuel - 40) < .01 && s.res.fuel < .01, 'and no further than the fuel goes');
+    c.cargo = ['fuel']; c.state = 'out'; c.x += 60; act(s, { k: 'home' }); for (let i = 0; i < 20 / DT && c.state !== 'home'; i++) step(s);
+    ok(c.state === 'home' && c.x === g.x && s.res.fuel > 40, 'it comes home to the garage, and a can of fuel in the back goes into the store'); }
   a.x = HQX; a.y = HQY + 40; a.bag = ['scrap', 'scrap', 'scrap']; a.thr.molotov = 1;      // 3 guns + bandage + molotov + 3 crates = 8
   ok(used(a) === 8 && act(s, { k: 'take', what: 'flare' }) === 'YOUR PACK IS FULL' && act(s, { k: 'arm', w: 'crossbow' }) === 'YOUR PACK IS FULL' && !fits(a, 'decoy') && fits(a, 'molotov'), 'a full pack takes nothing new, but a stack that is started still fills');
   ok(act(s, { k: 'stow', what: 'rifle' }) === '' && a.w !== 'rifle' && a.guns.length === 2 && act(s, { k: 'stow', what: a.guns[0] }) === '' && act(s, { k: 'stow', what: a.guns[0] }) === 'KEEP ONE WEAPON', 'a weapon put away leaves your hands; the last one stays');

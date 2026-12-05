@@ -1,7 +1,7 @@
 // The page: menus, the HUD, touch controls and the game loop. The game itself is in sim.js; this file only
 // turns taps into commands (act) and what happened (s.ev) into pictures, sounds and words.
 import { T, C, BUILD_R, HQX, HQY, GX, GY, RES, BUILD, POI, CAR, CARUP, BAND, AMMO, MEND, PLAYER, ZOM, WEAPON, THROW, THROW_R, RADIO, DAY, REGION } from './data.js';
-import { create, step, act, missing, used, tileFree, bldAt, repairCost, hurtBlds, sellValue, left, upkeep, feastCost, rifles, fireMul, todName, bossOf, within, atBench, region, waveMul, EDGES, DT } from './sim.js';
+import { create, step, act, missing, used, tileFree, bldAt, repairCost, hurtBlds, sellValue, left, upkeep, feastCost, garageOf, rifles, fireMul, todName, bossOf, within, atBench, region, waveMul, EDGES, DT } from './sim.js';
 import { snap, apply, ease } from './sync.js';
 import { hostRoom, joinRoom, makeCode } from './net.js';
 import { makeChat, clean, tooSoon } from './chat.js';
@@ -49,7 +49,7 @@ let ups = [], tab = 'camp', thrSel = 'molotov', duskFor = -1, packSel = -1, bGro
 // The build sheet: three short rows of cards instead of one long list.
 const GROUPS = { walls: ['WALLS', ['wall', 'gate', 'wire', 'mine']], guns: ['TOWERS', ['gun', 'sniper', 'flame', 'light']], camp: ['CAMP', ['fire', 'shop', 'garage']] };
 const LAY = { wall: 1, gate: 1, wire: 1, mine: 1 };      // these are laid in a line by dragging
-const TABS = { camp: 'CAMP', bench: 'BENCH', car: 'TRUCK' };      // behind the card in the top right corner
+const TABS = { camp: 'CAMP', bench: 'BENCH' };      // behind the card in the top right corner
 const P = $('panel');
 // A press that works with another finger already on the screen: phones send no "click" then, so a button is
 // fired by its own finger going down and coming up on it, and the click that may follow is ignored.
@@ -70,7 +70,6 @@ function open(name, keep) {
   panel = name; ups = []; P.innerHTML = ''; P.hidden = !name;
   if (name !== 'build') build = '';
   if (name !== 'sel') sel = null;
-  if (name !== 'car') garage = false;
   hover = null;
   if (TABS[name]) {                                      // the camp's own sheet: what it is doing, the workbench, the truck
     tab = name;
@@ -84,8 +83,8 @@ function open(name, keep) {
     btn(tb, 'X', () => open('')).classList.add('x');
     const g = el('div', 'grid strip'), p = el('p');
     for (const type of GROUPS[bGroup][1]) {
-      const d = BUILD[type], state = () => d.needs && !s.shop ? 'lock' : d.one && (s.blds.some(b => b.type === type) || (type === 'shop' && s.shop) || (type === 'garage' && s.car)) ? 'have' : '';
-      const b = btn(g, '', () => { const st = state(); if (st === 'lock') { toast('BUILD A WORKSHOP FIRST: IT IS UNDER CAMP', true); sfx('err'); return; } if (st === 'have') { toast(type === 'garage' ? 'YOU HAVE A TRUCK' : 'ONE IS ENOUGH'); return; } build = build === type ? '' : type; hover = null; },
+      const d = BUILD[type], state = () => d.needs && !s.shop ? 'lock' : d.one && (s.blds.some(b => b.type === type) || (type === 'shop' && s.shop)) ? 'have' : '';
+      const b = btn(g, '', () => { const st = state(); if (st === 'lock') { toast('BUILD A WORKSHOP FIRST: IT IS UNDER CAMP', true); sfx('err'); return; } if (st === 'have') { toast('ONE IS ENOUGH'); return; } build = build === type ? '' : type; hover = null; },
         b => { const st = state(); b.classList.toggle('on', build === type); b.classList.toggle('no', build !== type && (!!st || !!missing(s, d.cost))); set(b.lastElementChild, st === 'lock' ? 'NEEDS WORKSHOP' : st === 'have' ? 'BUILT' : costH(d.cost)); });
       b.appendChild(bldIcon(type)); el('span', '', d.name, b); el('small', '', '', b);
     }
@@ -97,29 +96,22 @@ function open(name, keep) {
     btn(g, `REMOVE<small>+${costH(sellValue(b))}</small>`, () => { cmd({ k: 'sell', x: b.tx, y: b.ty }); open(back); });
     const p = el('p'); p.textContent = d.desc;
     ups.push(() => { if (bldAt(s, b.tx, b.ty) !== b) return open(back); set(t, `${(d.names ? d.names[b.lv] : d.name)}${d.names || !d.up.length ? '' : ' LV' + (b.lv + 1)} · ${Math.ceil(b.hp)}/${b.max}`, 'textContent'); });
-  } else if (name === 'car') {
-    if (!s.car) {
-      head('NO TRUCK YET');
-      el('p', '', 'A pickup carries far more than your pack and brings survivors home. <b>Build a GARAGE</b> at the camp and the truck is yours.');
-      const g = el('div', 'grid two');
-      btn(g, `BUILD A GARAGE<small>${costH(BUILD.garage.cost)}</small>`, () => { bGroup = 'camp'; open('build'); build = 'garage'; }, x => x.classList.toggle('no', !!missing(s, BUILD.garage.cost)));
-    } else {
-      const c = s.car, t = head(''), g = el('div', 'grid');
-      btn(g, '', () => cmd({ k: c.by === me || c.riders.includes(me) ? 'exit' : 'board' }), x => { const inIt = c.by === me || c.riders.includes(me); x.innerHTML = inIt ? 'GET<br>OUT' : c.by >= 0 ? 'RIDE<br>ALONG' : 'GET<br>IN'; x.classList.toggle('no', c.state === 'wreck' || (!inIt && c.by >= 0 && c.riders.length >= CAR.seats - 1)); });
-      btn(g, 'DRIVE<br>HOME', () => cmd({ k: 'home' }), x => x.classList.toggle('no', c.state !== 'out' || (c.by >= 0 && c.by !== me)));
-      btn(g, '', () => { garage = !garage; open('car', true); }, x => { x.textContent = garage ? 'CLOSE UPGRADES' : 'UPGRADES'; x.classList.toggle('on', garage); });
-      if (garage) {
-        const u = el('div', 'grid two'); u.style.marginTop = '3px';
-        for (const k in CARUP) { const d = CARUP[k]; btn(u, '', () => { if (cmd({ k: 'carup', u: k })) sfx('up'); }, x => { const lv = c.up[k], max = lv >= d.cost.length; x.innerHTML = `${d.name}${d.cost.length > 1 ? ' ' + lv + '/' + d.cost.length : ''}<em>${d.desc}</em><small>${max ? 'FITTED' : costH(d.cost[lv])}</small>`; x.classList.toggle('no', max || c.state !== 'home' || !!missing(s, d.cost[lv])); }); }
-      }
-      const p = el('p');
-      ups.push(() => {
-        set(t, `TRUCK · HULL ${Math.ceil(c.hp)}/${c.max} · FUEL ${Math.round(c.fuel)}/${c.tank} · CARGO ${c.cargo.length}/${c.cap}`, 'textContent');
-        const other = c.by >= 0 && c.by !== me;
-        const m = c.state === 'wreck' ? '<b>Wrecked.</b> It is being towed home; the cargo is lost.' : other ? c.riders.includes(me) ? `<b>You are riding with ${nameOf(c.by)}.</b> Push the right stick to shoot; the truck does not shoot for you. Tap GET OUT to climb down.` : c.riders.length >= CAR.seats - 1 ? `<b>${nameOf(c.by)} is driving.</b> Every seat is taken.` : `<b>${nameOf(c.by)} is driving.</b> There is room: walk up and tap RIDE ALONG, and do the shooting.` : c.by !== me ? (garage ? 'Upgrades are fitted while the truck is at camp.' : '<b>Nobody is in it.</b> Tap GET IN, or tap a place you have found and you will walk to the truck and drive there.') : c.at >= 0 ? `<b>Parked at the ${POI[s.pois[c.at].type].name.toLowerCase()}.</b> Tap the place to go inside.` : c.state === 'out' ? (c.wp.length && c.wp[0].home ? '<b>Heading home.</b>' : '<b>You are driving.</b>') + ' Tap a place or the ground to steer; GET OUT to go on foot.' : '<b>You are at the wheel.</b> Tap a place you have found, or the ground to drive into the dark and look for one.';
-        if (p.innerHTML !== m) p.innerHTML = m;
-      });
-    }
+  } else if (name === 'garage') {
+    // Tap the garage: build the truck there, then fit it out. It is fuelled where it stands, out of what the camp has brought home.
+    const t = head(''), p = el('p'), g = el('div', 'grid two');
+    if (!s.car) btn(g, '', () => { if (cmd({ k: 'buycar' })) { sfx('up'); open('garage'); } }, x => { x.innerHTML = `BUILD THE TRUCK<em>Carries far more than your pack, and brings survivors home</em><small>${costH(CAR.cost)}</small>`; x.classList.toggle('no', !!missing(s, CAR.cost)); x.classList.toggle('go', !missing(s, CAR.cost)); });
+    else for (const k in CARUP) { const d = CARUP[k], c = s.car; btn(g, '', () => { if (cmd({ k: 'carup', u: k })) sfx('up'); }, x => { const lv = c.up[k], max = lv >= d.cost.length; x.innerHTML = `${d.name}${d.cost.length > 1 ? ' ' + lv + '/' + d.cost.length : ''}<em>${d.desc}</em><small>${max ? 'FITTED' : costH(d.cost[lv])}</small>`; x.classList.toggle('no', max || c.state !== 'home' || !!missing(s, d.cost[lv])); }); }
+    ups.push(() => {
+      if (!garageOf(s)) return open('');
+      const c = s.car, cans = Math.floor(s.res.fuel || 0);
+      set(t, c ? `GARAGE · HULL ${Math.ceil(c.hp)}/${c.max} · TANK ${Math.round(c.fuel)}/${c.tank} · ${ic('fuel')}${cans} IN STORE` : `GARAGE · ${ic('fuel')}${cans} FUEL IN STORE`);
+      set(p, !c ? 'No truck yet. Build it here and it stands in front of the garage. <b>Tap the truck to get in, tap it again to get out.</b>'
+        : c.state === 'wreck' ? '<b>Wrecked.</b> It is being towed back; the cargo is lost.'
+        : c.state !== 'home' ? '<b>The truck is out.</b> Bring it back here to fuel it and fit upgrades.'
+        : c.fuel >= c.tank ? '<b>The tank is full.</b> Upgrades are fitted while it stands here.'
+        : cans > 0 ? '<b>Filling the tank…</b> It takes a little while. Upgrades are fitted while it stands here.'
+        : '<b>No fuel in store.</b> Bring cans home: the gas station has the most. A dry truck only crawls.');
+    });
   } else if (name === 'pack') {
     // Eight slots. Tap one to see what can be done with it; at the bunker the stash is underneath.
     const t = head(''), a = s.ps[me], g = el('div', 'slots'), info = el('p'), acts = el('div', 'grid two'), st = el('div', 'stash'), cells = [];
@@ -204,7 +196,7 @@ function foreText() {
   return [`TONIGHT: <em>${f.kind === 'boss' ? ZOM[bossOf(f.round)].boss : KIND[f.kind]}</em>${WX[f.wx]} · FROM <s>${f.kind === 'final' ? 'EVERY SIDE' : f.edges.map(e => EDGES[e][0]).join(' + ')}${WHY[f.why || '']}</s>`, noise, radio, buff].filter(Boolean).join(' · ');
 }
 let regNow = -1, pin = null, told = false;
-press($('chipHp'), () => { const a = s && s.ps[me]; if (a && (a.bleed || a.hp < a.max) && cmd({ k: 'band' })) sfx('up'); });
+press($('chipHp'), () => { if (s && !demo) { sfx('tap'); open(TABS[panel] ? '' : tab); } });
 function hud() {
   const a = s.ps[me], I = mine(s), day = $('chipDay'), hp = $('chipHp');
   { const r = region(s, a.x, a.y); if (r !== regNow) { regNow = r; if (s.t > 2) toast(r < 0 ? 'THE CAMP' : REGION[r].name); } }
@@ -216,12 +208,14 @@ function hud() {
   day.className = 'chip' + (s.phase !== 'build' ? ' night' : s.timer < DAY.dusk ? ' dusk' : '');
   const h = I ? I.me.hp : a ? a.hp : 0, mx = I ? I.me.max : a ? a.max : 1;
   const wp = a && WEAPON[a.w], am = a ? Math.floor(a.ammo) : 0;
-  set(hp, a && a.st === 'down' && !I ? 'DOWN' : `${ic('med')}${Math.max(0, Math.ceil(h))}${wp && wp.use ? ` <span class="${am < 8 ? 'low' : ''}">${ic('ammo')}${am}</span>` : ''}`); hp.className = 'chip' + (h < mx * .35 ? ' low' : '') + (a && a.bleed ? ' bleed' : '');
+  { const v = k => Math.floor(s.res[k]);                // you, then the camp: health and the rounds in your pockets; scrap, food and people
+    set(hp, `<span>${ic('med')}${a && a.st === 'down' ? 'DOWN' : Math.max(0, Math.ceil(h))}</span>${wp && wp.use ? `<span class="${am < 8 ? 'low' : ''}">${ic('ammo')}${am}</span>` : ''}<u></u><span>${ic('scrap')}${v('scrap')}</span><span class="${v('food') < upkeep(s) ? 'low' : ''}">${ic('food')}${v('food')}</span><span>${ic('surv')}${s.surv}</span>`);
+    hp.className = 'chip' + (h < mx * .35 ? ' low' : '') + (a && a.bleed ? ' bleed' : ''); }
+  { const c = s.car, cc = $('chipCar'), inIt = !!c && !!a && a.st === 'car'; cc.hidden = !inIt; if (inIt) set(cc, `<span>${ic('truck')}${Math.ceil(c.hp)}</span><span class="${c.fuel < c.tank * .25 ? 'low' : ''}">${ic('fuel')}${Math.round(c.fuel)}</span><span>${ic('bag')}${c.cargo.length}/${c.cap}</span>`); }
   const boss = s.zs.find(z => ZOM[z.type].boss), bb = $('bossBar');
   bb.hidden = !boss;
   if (boss) { bb.firstElementChild.style.width = Math.max(0, boss.hp / boss.max * 100).toFixed(0) + '%'; set($('bossTxt'), ZOM[boss.type].boss, 'textContent'); }
   { const k = inHand(), b = $('bThr'); set(b.firstElementChild, 'ic ' + (k || thrSel), 'className'); set(b.lastElementChild, String(k ? a.thr[k] : 0), 'textContent'); b.classList.toggle('no', !k); }
-  { const v = k => Math.floor(s.res[k]); set($('chipRes'), `<span>${ic('scrap')}${v('scrap')}</span><span class="${v('food') < upkeep(s) ? 'low' : ''}">${ic('food')}${v('food')}</span><span>${ic('ammo')}${v('ammo')}</span><span>${ic('surv')}${s.surv}</span>`); }
   { const b = $('bBuild'), near = !!a && a.st === 'foot' && Math.hypot(a.x - HQX, a.y - HQY) < (BUILD_R + 1.5) * T; b.hidden = !near && panel !== 'build'; b.classList.toggle('on', panel === 'build'); }
   if (a) set($('bWpn'), `${ic('gun')}${WSHORT[a.w] || WEAPON[a.w].name}`);
   { const b = $('bBand'), hurt = a && (a.bleed || h < mx); const n = a ? a.band : 0; set(b.lastElementChild, String(n), 'textContent'); b.classList.toggle('no', !n); b.classList.toggle('want', !!hurt && n > 0 && (a.bleed || h < mx * .5)); }
@@ -250,7 +244,7 @@ function events() {
       case 'land': sfx(e.w === 'molotov' ? 'fire' : e.w === 'decoy' ? 'beep' : 'flare'); break;
       case 'ping': sfx('beep'); break;
       case 'bought': if (e.by === me) sfx('coin'); break;
-      case 'unlock': sfx('up'); banner(e.what === 'shop' ? 'WORKSHOP BUILT' : 'THE TRUCK IS YOURS', e.what === 'shop' ? 'Snipers, flamers, searchlights, mines and the bigger weapons' : 'Tap it to get in. Its menu is behind the stores card, top right', false); break;
+      case 'unlock': sfx('up'); banner(e.what === 'shop' ? 'WORKSHOP BUILT' : 'GARAGE BUILT', e.what === 'shop' ? 'Snipers, flamers, searchlights, mines and the bigger weapons' : 'Tap it to build the truck', false); break;
       case 'rage': if (demo) break; sfx('rage'); if (e.by === me) { toast('RAGE! FASTER FEET, FASTER TRIGGER'); buzz(40); } break;
       case 'alarm': sfx('roar'); if (e.by === me) banner('GOT IT. IT IS HEAVY', e.guard ? 'And the warden heard you. Get it out!' : 'Everything in here heard that. Get it out!', true, 3); break;
       case 'radio': if (demo) break; sfx('win'); banner('THE RADIO IS UP', 'A helicopter answers. One last night first: tap START when the camp is ready', false, 5); break;
@@ -377,7 +371,6 @@ click('chipDay', pause); click('pResume', () => { show('pause', false); paused =
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 function mapView() { const c = R.cam; c.sc = c.sc > c.min * 1.05 ? c.min : c.def; if (c.sc === c.min) { c.x = HQX; c.y = HQY; follow = false; } else follow = true; }
 click('bPack', () => open(panel === 'pack' ? '' : 'pack'));
-press($('chipRes'), () => { if (s && !demo) { sfx('tap'); open(TABS[panel] ? '' : tab); } });
 press($('chipMap'), () => { if (s && !demo) { sfx('tap'); open(''); mapView(); } });
 press($('bBuild'), () => { if (s && !demo) { sfx('tap'); open(panel === 'build' ? '' : 'build'); } });
 
@@ -558,8 +551,17 @@ function tap(cx, cy, kind) {
     toast(drive ? `${name}: PARK BY THE DOOR, GET OUT AND WALK IN` : `${name}: THE DOOR IS AT THE BOTTOM. WALK IN`);
     return;
   }
-  if (c && c.state !== 'wreck' && Math.hypot(c.x - wx, c.y - wy) < finger) { const a = s.ps[me]; if (!drive && (c.by < 0 || c.riders.length < CAR.seats - 1) && a && a.st === 'foot') { if (Math.hypot(c.x - a.x, c.y - a.y) < 30) cmd({ k: 'board' }, true); else toast('WALK UP TO THE TRUCK TO GET IN'); } return open('car'); }
+  if (c && c.state !== 'wreck' && Math.hypot(c.x - wx, c.y - wy) < finger) {      // the truck: a tap gets you in, another gets you out
+    const a = s.ps[me]; if (!a) return;
+    if (c.by === me || c.riders.includes(me)) { if (cmd({ k: 'exit' })) sfx('tap'); return; }
+    if (a.st !== 'foot') return;
+    if (Math.hypot(c.x - a.x, c.y - a.y) >= 30) { toast('WALK UP TO THE TRUCK TO GET IN'); return; }
+    if (c.by >= 0 && c.riders.length >= CAR.seats - 1) { toast('EVERY SEAT IS TAKEN', true); return; }
+    if (cmd({ k: 'board' })) { sfx('tap'); if (panel) open(''); }
+    return;
+  }
   const b = bldAt(s, tx, ty);
+  if (b && b.type === 'garage' && !b.site) return open(panel === 'garage' ? '' : 'garage');      // the garage has a sheet of its own
   if (b && panel !== 'sel') { sel = b; selBack = ''; return open('sel'); }
   if (!b && Math.abs(wx - HQX) < 16 && Math.abs(wy - HQY) < 16 && panel !== 'camp') return open('camp');
   if (panel) open('');                                 // anywhere else a tap does nothing: the sticks do the walking

@@ -230,7 +230,7 @@ export function draw(g, s, ui) {
   g.globalAlpha = 1;
   const meIn = s.ps[s.me] ? within(s, s.ps[s.me].x, s.ps[s.me].y) : -1;
   s.pois.forEach((p, i) => { p.ra = Math.max(0, Math.min(1, (p.ra ?? 1) + (i === meIn ? -1 : 1) * (dt || 0) * 4)); if (on(p.x, p.y - IH * T / 2, IH * T)) rooms(g, p); });
-  A.pad(g, GX, GY);
+  { const gb = s.blds.find(b => b.type === 'garage' && !b.site); if (gb) A.pad(g, gb.x, gb.y + 16); else if (s.car) A.pad(g, GX, GY); }      // where the truck parks
   const bld = b => { if (b.site) { g.globalAlpha = .4; A.bld(g, b, ui.time); g.globalAlpha = 1; } else A.bld(g, b, ui.time); };      // what is still going up is a ghost of itself
   for (const b of s.blds) if (b.type === 'wire' || b.type === 'mine') bld(b);
   const meA = s.ps[s.me];
