@@ -192,8 +192,8 @@ function hud() {
   const boss = s.zs.find(z => ZOM[z.type].boss), bb = $('bossBar');
   bb.hidden = !boss;
   if (boss) { bb.firstElementChild.style.width = Math.max(0, boss.hp / boss.max * 100).toFixed(0) + '%'; set($('bossTxt'), ZOM[boss.type].boss, 'textContent'); }
-  const ready = s.thr[thrSel] ? thrSel : Object.keys(THROW).find(k => s.thr[k]);       // one thing in hand to throw, if there is anything
-  for (const k in THROW) { const b = $('th_' + k); set(b.lastElementChild, String(s.thr[k]), 'textContent'); b.hidden = !s.thr[k]; b.classList.toggle('on', k === ready); }
+  { const k = inHand(), b = $('bThr'); set(b.firstElementChild, 'ic ' + (k || thrSel), 'className'); set(b.lastElementChild, String(k ? s.thr[k] : 0), 'textContent'); b.classList.toggle('no', !k); }
+  if (a) set($('bWpn'), `${ic('gun')}${WSHORT[a.w] || WEAPON[a.w].name}`);
   { const b = $('bBand'), hurt = a && (a.bleed || h < mx); set(b.lastElementChild, String(s.band), 'textContent'); b.classList.toggle('no', !s.band); b.classList.toggle('want', !!hurt && s.band > 0 && (a.bleed || h < mx * .5)); }
   $('bPack').classList.toggle('fury', !!a && a.fury > 0);
 }
@@ -449,18 +449,34 @@ function sendAim(now) {
   shot = { x, y, at: now }; cmd({ k: 'aim', x, y }, true);
 }
 
-{ const b = document.createElement('button'); b.id = 'bBand'; b.className = 'thr'; b.setAttribute('aria-label', 'Use a bandage'); b.innerHTML = `${ic('band')}<b>0</b>`; $('thr').appendChild(b);
-  press(b, () => { if (cmd({ k: 'band' })) sfx('up'); }); }
-// ---- things to throw: drag from a button to where it should land and let go, or just tap the button ----
-for (const k in THROW) {
-  const b = document.createElement('button'); b.id = 'th_' + k; b.className = 'thr'; b.setAttribute('aria-label', 'Throw a ' + THROW[k].name.toLowerCase());
-  b.innerHTML = `${ic(k)}<b>0</b>`; $('thr').appendChild(b);
+// ---- the belt, between the sticks: the weapon in hand (tap for the next one), what to throw (tap or drag to throw, hold to change it) and a bandage ----
+const WSHORT = { pistol: 'PISTOL', bat: 'BAT', crossbow: 'BOW', shotgun: 'SHOTGUN', rifle: 'RIFLE', flamer: 'FLAMER' };
+const inHand = () => s && (s.thr[thrSel] ? thrSel : Object.keys(THROW).find(k => s.thr[k]));       // one thing in hand to throw, if there is anything
+{
+  const w = document.createElement('button'); w.id = 'bWpn'; w.className = 'thr'; w.setAttribute('aria-label', 'Change weapon'); $('thr').appendChild(w);
+  press(w, () => {
+    const a = s && s.ps[me]; if (!a) return;
+    const have = Object.keys(WEAPON).filter(k => s.own[k]), next = have[(have.indexOf(a.w) + 1) % have.length];
+    if (have.length < 2) { toast('THE CAMP HAS NO OTHER WEAPON YET: MAKE ONE AT THE BENCH'); sfx('err'); return; }
+    if (cmd({ k: 'arm', w: next })) { sfx('build'); toast(WEAPON[next].name); }
+  });
+
+  const b = document.createElement('button'); b.id = 'bThr'; b.className = 'thr'; b.setAttribute('aria-label', 'Throw. Hold to change what you throw'); b.innerHTML = `<i class="ic molotov"></i><b>0</b>`; $('thr').appendChild(b);
   const at = e => { const [x, y] = R.toWorld(e.clientX, e.clientY - 44); return { x, y }; };          // a little above the finger, so it can be seen
-  b.addEventListener('pointerdown', e => { unlock(); e.preventDefault(); if (!s || demo || !s.thr[k]) { sfx('err'); return; } aim = { t: k, id: e.pointerId, x0: e.clientX, y0: e.clientY, moved: false, x: 0, y: 0 }; try { b.setPointerCapture(e.pointerId); } catch { } });
-  b.addEventListener('pointermove', e => { if (!aim || aim.id !== e.pointerId) return; if (!aim.moved && Math.hypot(e.clientX - aim.x0, e.clientY - aim.y0) > 12) aim.moved = true; if (aim.moved) Object.assign(aim, at(e)); });
+  let hold = 0;
+  const swap = () => {                                 // held still: the next thing there is any of
+    hold = 0; if (!aim || aim.moved || !s) return;
+    const ks = Object.keys(THROW).filter(k => s.thr[k]), cur = inHand(); aim = null; b.classList.remove('hold');
+    if (ks.length < 2) { toast(ks.length ? 'NOTHING ELSE TO THROW' : 'NOTHING TO THROW', true); sfx('err'); return; }
+    thrSel = ks[(ks.indexOf(cur) + 1) % ks.length]; sfx('tap'); toast(THROW[thrSel].name);
+  };
+  const drop = () => { clearTimeout(hold); hold = 0; b.classList.remove('hold'); };
+  b.addEventListener('pointerdown', e => { unlock(); e.preventDefault(); if (!s || demo) return; if (!inHand()) { sfx('err'); toast('NOTHING TO THROW', true); return; } aim = { t: inHand(), id: e.pointerId, x0: e.clientX, y0: e.clientY, moved: false, x: 0, y: 0 }; b.classList.add('hold'); clearTimeout(hold); hold = setTimeout(swap, 450); try { b.setPointerCapture(e.pointerId); } catch { } });
+  b.addEventListener('pointermove', e => { if (!aim || aim.id !== e.pointerId) return; if (!aim.moved && Math.hypot(e.clientX - aim.x0, e.clientY - aim.y0) > 12) { aim.moved = true; drop(); } if (aim.moved) Object.assign(aim, at(e)); });
   b.addEventListener('pointerup', e => {
-    if (!aim || aim.id !== e.pointerId) return;
-    const a = s.ps[me]; let { x, y } = aim;
+    drop(); if (!aim || aim.id !== e.pointerId) return;
+    const a = s.ps[me], k = aim.t; let { x, y } = aim;
+    if (!k || !s.thr[k]) { aim = null; sfx('err'); toast('NOTHING TO THROW', true); return; }
     if (!aim.moved) {                                    // a tap: at the nearest zombie in reach, or a little way ahead
       let best = null, bd = THROW_R;
       for (const z of s.zs) { const d = Math.hypot(z.x - a.x, z.y - a.y); if (d < bd) { bd = d; best = z; } }
@@ -468,7 +484,10 @@ for (const k in THROW) {
     }
     aim = null; if (cmd({ k: 'throw', t: k, x, y })) follow = true;
   });
-  for (const t of ['pointercancel', 'lostpointercapture']) b.addEventListener(t, e => { if (aim && aim.id === e.pointerId) aim = null; });
+  for (const t of ['pointercancel', 'lostpointercapture']) b.addEventListener(t, e => { drop(); if (aim && aim.id === e.pointerId) aim = null; });
+
+  const h = document.createElement('button'); h.id = 'bBand'; h.className = 'thr'; h.setAttribute('aria-label', 'Use a bandage'); h.innerHTML = `${ic('band')}<b>0</b>`; $('thr').appendChild(h);
+  press(h, () => { if (cmd({ k: 'band' })) sfx('up'); });
 }
 
 
@@ -545,7 +564,7 @@ function frame(now) {
     $('pedals').hidden = !drive || noStick;
     stickEl.hidden = noStick && !inAim; stickEl.style.bottom = up; stickEl.classList.toggle('drive', drive);
     stickEl.style.transform = drive ? `rotate(${steer * 90}deg)` : ''; if (drive) knob.style.transform = '';      // at the wheel, the stick is a steering wheel
-    $('acts').hidden = noStick; $('thr').hidden = !a || a.st === 'car';
+    $('acts').hidden = noStick; $('thr').hidden = noStick || !a || a.st === 'car';
     if (aim && (noStick || !a || a.st === 'car')) aim = null;
     const riding = a && a.st === 'car' && !drive && s.ps.filter(q => !q.gone).length > 1;      // riding along: the right stick shoots
     const noAim = inAim ? false : noStick || (a.st !== 'foot' && !riding);

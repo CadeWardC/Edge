@@ -67,7 +67,8 @@ or with up to three friends holding the same camp, each on their own phone.
   wait for work the same way. Sites neither block nor shoot.
 - **Quiet days, loud nights**: by day a shot brings every wanderer in earshot at a run, and a screamer that sees
   you calls the rest; at dark the wanderers near the camp join the wave, and bloaters burst over friend and foe.
-  A bandage and everything there is to throw sit beside PACK on the play screen.
+  Between the sticks: the weapon in hand (tap for the next), what you throw (tap or drag to throw, hold to
+  change it) and a bandage.
 - **Staying unseen**: a half-pushed stick creeps (seen from half as far, less from behind); a full push is heard.
   Zombies wander in packs, show `!` when they spot you and `?` when they hear a shot, and take triple damage from
   a melee blow they did not see coming.
