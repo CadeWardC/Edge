@@ -225,6 +225,7 @@ function events() {
       case 'ram': case 'carhit': sfx('thud'); break;
       case 'loot': sfx('loot'); break;
       case 'find': if (e.by === me) sfx('pick'); break;
+      case 'spot': if (e.by === me) sfx('die'); break;
       case 'bleed': if (e.by === me) toast(s.band ? 'YOU ARE BLEEDING. TAP YOUR HEALTH TO BANDAGE IT' : 'YOU ARE BLEEDING AND OUT OF BANDAGES. GET TO A FIRE'); break;
       case 'met': sfx('loot'); if (e.by === me) toast('SOMEBODY ALIVE. LEAD THEM BACK TO THE CAMP'); break;
       case 'lost': if (e.by === me) toast('THEY STAYED BEHIND'); break;

@@ -58,8 +58,9 @@ function updateFog(s) {
 // The ground is painted once per map: soft patches of grass, the worn dirt of the camp, roads, and the trees.
 export function setWorld(s, all) {
   A.initSprites();
-  const Q = 2;
-  terrain = document.createElement('canvas'); terrain.width = terrain.height = W * Q;
+  let Q = 2;
+  terrain = document.createElement('canvas'); if (W * Q > 3600) Q = 3600 / W;      // phones refuse a canvas much bigger than this
+  terrain.width = terrain.height = W * Q;
   const g = terrain.getContext('2d'), m = s.map, sd = s.seed | 0;
   g.scale(Q, Q);
   g.fillStyle = '#4c8a55'; g.fillRect(0, 0, W, W);
@@ -138,6 +139,9 @@ export function fx(s, e) {
     case 'phit': burst(e.x, e.y - 6, PAL.r, 4, 40, .3); if (e.by === s.me) { hurtT = .2; kick(1.4, .1); } break;
     case 'pdown': burst(e.x, e.y - 6, PAL.r, 14, 60); break;
     case 'pup': burst(e.x, e.y - 6, PAL.g, 12, 50); if (e.friend != null) pop(e.x, e.y - 24, 'Up you get!', PAL.g); break;
+    case 'spot': pop(e.x, e.y - 20, '!', '#ef5d5d'); break;
+    case 'heard': pop(e.x, e.y - 20, '?', '#ffcd75'); break;
+    case 'sneak': pop(e.x, e.y - 24, 'SNEAK ATTACK', '#73eff7'); break;
     case 'bleed': burst(e.x, e.y - 6, PAL.r, 8, 50, .5); break;
     case 'find': pop(e.x, e.y - 10, '+' + e.n + ' ' + (e.kind === 'band' ? 'bandage' : e.kind), LOOT_COL[e.kind]); break;
     case 'loot': pop(e.x, e.y - 14, '+' + (e.name || LOOT_TXT[e.kind]), LOOT_COL[e.kind]); burst(e.x, e.y, LOOT_COL[e.kind], 6, 40, .4); break;
@@ -282,7 +286,8 @@ export function draw(g, s, ui) {
   for (const a of s.ps) {
     if (a.gone || (a.st !== 'foot' && a.st !== 'down')) continue;
     list.push([a.y, () => {
-      if (a.id === s.me && a.st === 'foot') { g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 1; g.beginPath(); g.ellipse(a.x, a.y, 7, 3.2, 0, 0, 7); g.stroke(); }
+      if (a.id === s.me && a.st === 'foot') { g.strokeStyle = a.seen > s.t ? 'rgba(239,93,93,.95)' : a.quiet && a.moving ? 'rgba(115,239,247,.55)' : 'rgba(255,255,255,.85)';      // red: they are after you; pale blue: creeping
+        g.lineWidth = 1; g.beginPath(); g.ellipse(a.x, a.y, 7, 3.2, 0, 0, 7); g.stroke(); }
       if (a.fury > 0 && a.st === 'foot') { const k = .5 + Math.sin(ui.time * 18) * .2; g.fillStyle = `rgba(239,125,87,${k * .5})`; g.beginPath(); g.ellipse(a.x, a.y, 10, 4.6, 0, 0, 7); g.fill(); if (dt && Math.random() < .6) parts.push({ x: a.x + (Math.random() - .5) * 8, y: a.y - 4, vx: 0, vy: -30, life: .3, color: PAL.o, r: 1.2 }); }
       A.person(g, a.x, a.y, a.dir, a.moving ? ui.time * 13 + a.id : 0, PCOL[a.id % 4], { down: a.st === 'down', w: a.w, carry: a.bag && a.bag.includes('part') });
       if (a.bag && a.bag.length && a.st === 'foot') { g.fillStyle = '#c28a52'; g.strokeStyle = '#241f2e'; g.lineWidth = .8; g.beginPath(); g.arc(a.x - a.dir * 3.6, a.y - 6.5, 2.2 + a.bag.length * .25, 0, 6.3); g.fill(); g.stroke(); }      // the bag on their back

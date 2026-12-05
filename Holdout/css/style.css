@@ -153,3 +153,13 @@ button:active { transform: translateY(1px); box-shadow: inset 0 2px 0 rgba(0, 0,
 
 .chip.bleed { border-color: #ef5d5d; box-shadow: 0 0 0 2px rgba(239,93,93,.35); animation: bleed 1s ease-in-out infinite; }
 @keyframes bleed { 50% { box-shadow: 0 0 0 6px rgba(239,93,93,0); } }
+
+/* a phone on its side: the pack takes the whole height, and its buttons sit six across so they all fit */
+@media (orientation: landscape) and (max-height: 520px) {
+  #bottom { max-width: min(880px, 100%); }
+  #panel { max-height: calc(100vh - 12px - var(--sb)); }
+  .tabs button { min-height: 32px; }
+  .grid { grid-template-columns: repeat(6, 1fr); } .grid.two { grid-template-columns: repeat(4, 1fr); } .grid.three { grid-template-columns: repeat(6, 1fr); }
+  .grid button { min-height: 48px; } .grid button canvas { width: 26px; height: 26px; }
+  #panel p { margin: 2px 0; }
+}

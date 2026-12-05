@@ -1,6 +1,6 @@
 // Every number that sets the balance: the map, what can be built, the zombies, the places to loot and the truck.
 // No DOM and no state, so the simulation, the drawing and the tests all read the same table.
-export const T = 16, N = 96, C = N / 2, W = N * T;          // tile size in pixels, tiles across, centre tile, world size
+export const T = 16, N = 128, C = N / 2, W = N * T;          // tile size in pixels, tiles across, centre tile, world size
 export const HQX = C * T, HQY = C * T;                      // the bunker sits on the four centre tiles
 export const GX = HQX, GY = (C + 1) * T + 8;                // where the truck parks
 export const BUILD_R = 9;                                   // how far from the bunker you can build, in tiles
@@ -103,6 +103,7 @@ export const REGION = [
   { name: 'OLD TOWN', trees: .05, tint: 'rgba(96,98,122,.3)', find: { scrap: 5, food: 1, ammo: 3, band: 1 }, roam: 1.5 },
   { name: 'THE MARSH', trees: .12, tint: 'rgba(40,96,120,.28)', find: { scrap: 1, food: 1, ammo: 2, band: 3 }, roam: 1 },
 ];
-export const FIND = { scrap: 6, food: 2, ammo: 12, band: 1, n: 44, keep: 30 };      // what one small find is worth, how many lie about at first and how many each morning tops up to
-export const ROAM = { base: 8, round: 2, max: 26, see: 52, keep: 84, hear: 150 };   // the ones that wander: how many, how far they see, and how far a shot carries
+export const FIND = { scrap: 6, food: 2, ammo: 12, band: 1, n: 80, keep: 55 };      // what one small find is worth, how many lie about at first and how many each morning tops up to
+export const ROAM = { base: 18, round: 3, max: 48, see: 60, keep: 90, hear: 150 };   // the ones that wander: how many, how far they see, and how far a shot carries
 export const WOUND = { chance: .22, hard: .5, rate: 1.2, floor: 12 };      // a bite may open a wound: it bleeds you down to the floor until it is bandaged or you sit by a fire
+export const SNEAK = { push: .6, seen: .5, behind: .55, steps: 44, kill: 3 };   // creeping: how far the stick may be pushed, how much less they see of you, less again from behind; how far running feet carry; and what a blade does to one that has not noticed

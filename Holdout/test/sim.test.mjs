@@ -528,5 +528,19 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   ok(bad === 0, 'every road ends in front of a door and none runs under a house');
   ok(kinds.size > 12, 'the places are furnished each in their own way');
 }
+{
+  // creeping: seen from half as far, less again from behind; running feet are heard; a blade in the back of one that has not noticed
+  const s = create(51); s.timer = 1e9; s.zs = []; const a = s.ps[0]; a.x = HQX + 400; a.y = HQY + 300;
+  const mk = (dx, dir) => { const z = { id: s.id++, type: 'walker', x: a.x + dx, y: a.y, hp: 60, max: 60, spd: 0, cd: 9, hitcd: 0, ox: 0, oy: 0, lit: 0, lurk: 99, hx: 0, hy: 0, wx: a.x + dx, wy: a.y, wt: 1e9, chase: false, dir, e: -1 }; s.zs.push(z); return z; };
+  let z = mk(50, -1); step(s); step(s);
+  ok(z.hunt && s.ev.some(e => e.k === 'spot'), 'one that faces you sees you standing in the open');
+  s.zs = []; s.ev = []; z = mk(50, 1); wait(s, 1); ok(!z.hunt, 'from behind it does not, at the same distance');
+  act(s, { k: 'stick', x: .5, y: 0 }); wait(s, .6); ok(a.quiet && a.moving && !z.hunt, 'creeping up on it goes unnoticed');
+  act(s, { k: 'stick', x: 0, y: 0 }); a.x = z.x - 24; s.own.bat = 1; a.w = 'bat'; a.cd = 0; act(s, { k: 'aim', x: 1, y: 0 }); step(s);
+  ok(z.hp <= 0 || s.ev.some(e => e.k === 'sneak'), 'and a blow it never saw coming does three times the harm');
+  act(s, { k: 'aim', x: 0, y: 0 }); s.zs = []; z = mk(40, 1); a.x = z.x - 40; act(s, { k: 'stick', x: -1, y: 0 }); wait(s, .2);
+  ok(z.hunt, 'running feet are heard even behind its back');
+  ok(N >= 128 && [1, 2, 3, 4].every(seed => { const q = make(seed); return q.pois.every((p, i) => q.pois.every((o, j) => i === j || Math.abs(p.tx - o.tx) >= IW + 6 || Math.abs(p.ty - o.ty) >= IH + 6)); }), 'the map is bigger and the places stand well apart');
+}
 if (failed) { console.error(failed + ' failed'); process.exit(1); }
 console.log('all good');

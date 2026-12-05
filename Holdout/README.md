@@ -65,6 +65,9 @@ or with up to three friends holding the same camp, each on their own phone.
   arrow at the edge of the screen then points to it with the distance.
 - **Building takes time**: what is placed is a site until a player has stood beside it for its build time; upgrades
   wait for work the same way. Sites neither block nor shoot.
+- **Staying unseen**: a half-pushed stick creeps (seen from half as far, less from behind); a full push is heard.
+  Zombies wander in packs, show `!` when they spot you and `?` when they hear a shot, and take triple damage from
+  a melee blow they did not see coming.
 - **Houses**: every place is a building on the map itself. Walk in through the door and the roof fades; there is
   no separate screen. Stand still beside a crate to search it. The bag holds four crates and slows you down; walk
   up to the truck and it goes into the back, or carry it home. Zombies wait in the rooms and wake when they see

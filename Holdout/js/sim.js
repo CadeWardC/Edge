@@ -1,7 +1,7 @@
 // The game itself: the camp, the rounds, the zombies, the towers and the truck. No DOM and no network, so the
 // same code runs in the browser and in the headless tests. Everything the player does comes in through act(),
 // and every random number comes from the seed, so a run can be replayed (and later shared between phones).
-import { T, N, C, W, HQX, HQY, GX, GY, BUILD_R, START, BUILD, SELL, ZOM, BOSSES, BOSS_GROW, POI, CRATE, CAR, CARUP, RES_NAME, BAND, AMMO, MEND, BENCH_R, KNIFE, PLAYER, WEAPON, THROW, THROW_R, START_THROW, RADIO, RAGE, COIN, NOISE, DAY, REGION, FIND, ROAM, WOUND } from './data.js';
+import { T, N, C, W, HQX, HQY, GX, GY, BUILD_R, START, BUILD, SELL, ZOM, BOSSES, BOSS_GROW, POI, CRATE, CAR, CARUP, RES_NAME, BAND, AMMO, MEND, BENCH_R, KNIFE, PLAYER, WEAPON, THROW, THROW_R, START_THROW, RADIO, RAGE, COIN, NOISE, DAY, REGION, FIND, ROAM, WOUND, SNEAK } from './data.js';
 
 export const DT = 1 / 30;
 export const IW = 11, IH = 13, DOOR = 5 + (IH - 1) * IW;      // the inside of a place: tiles across and down, and its door
@@ -100,9 +100,9 @@ function genMap(s) {
     // Each place is a whole house standing in the world, door at the bottom: well out of sight of the camp, and clear of the others.
     let tx = 0, ty = 0;
     for (let k = 0; k < 40; k++) {
-      const a = off + (i + (rnd(s) - .5) * .5) * 6.283 / list.length, d = 22 + rnd(s) * 14 + k * .4;
+      const a = off + (i + (rnd(s) - .5) * .5) * 6.283 / list.length, d = 27 + rnd(s) * 24 + k * .4;
       tx = clamp(Math.round(C + Math.cos(a) * d), 8, N - 9); ty = clamp(Math.round(C + Math.sin(a) * d) + 6, IH + 2, N - 4);
-      if (!s.pois.some(q => Math.abs(q.tx - tx) < IW + 3 && Math.abs(q.ty - ty) < IH + 3)) break;
+      if (!s.pois.some(q => Math.abs(q.tx - tx) < IW + 12 && Math.abs(q.ty - ty) < IH + 12)) break;
     }
     const p = { type, tx, ty, ox: tx - 5, oy: ty - IH + 1, x: tx * T + 8, y: ty * T + 8, crates: [], surv: 0, part: 0, zin: [] };
     makeRoom(p, (s.seed ^ Math.imul(i + 1, 0x9e3779b1)) | 0);
@@ -166,7 +166,9 @@ function roam(s) {
   for (let k = s.zs.reduce((n, z) => n + (z.lurk === 99 ? 1 : 0), 0); k < want; k++) {
     const at = open(s, 19, 170); if (!at) continue;
     const r = region(s, at[0], at[1]); if (rnd(s) > REGION[r].roam / 1.5) continue;
-    spawn(s, r === 0 && rnd(s) < .3 ? 'dog' : s.round >= 2 && rnd(s) < .25 ? 'runner' : 'walker', at[0], at[1], mul, 99);
+    const pack = 1 + Math.floor(rnd(s) * Math.min(5, 2.2 + s.round * .4));      // they drift about in packs
+    for (let j = 0; j < pack && k < want; j++, k++) spawn(s, r === 0 && rnd(s) < .3 ? 'dog' : s.round >= 2 && rnd(s) < .25 ? 'runner' : 'walker', at[0] + (rnd(s) - .5) * 44, at[1] + (rnd(s) - .5) * 44, mul, 99);
+    k--;
   }
 }
 // Somebody alone out there. Walk up and they come along; get them to the camp and they stay.
@@ -334,7 +336,7 @@ function indoors(s) {
       z.cd -= DT; z.rp -= DT;
       const zt = room(p, z.x, z.y); if (zt < 0) continue;
       let me = null, l = 1e9;
-      for (const a of who) { const d = hyp(z.x - a.x, z.y - a.y); if (d < l && (z.awake || (d < 84 && los(p, zt, room(p, a.x, a.y))))) { l = d; me = a; } }
+      for (const a of who) { const d = hyp(z.x - a.x, z.y - a.y); if (d < l && (z.awake || (d < (a.quiet ? 46 : 84) && los(p, zt, room(p, a.x, a.y))))) { l = d; me = a; } }
       if (!me) continue;
       if (!z.awake) { z.awake = true; s.ev.push({ k: 'growl', x: z.x, y: z.y }); }
       const d = ZOM[z.type], mt = room(p, me.x, me.y);
@@ -532,7 +534,12 @@ function zombies(s) {
     const lu = d.boss ? null : lures.find(o => hyp(z.x - o.x, z.y - o.y) < THROW.decoy.rad);
     const dc = car ? hyp(z.x - car.x, z.y - car.y) : 1e9;
     const wild = z.lurk === 99; let pl = null, dp = wild ? (z.hunt ? ROAM.keep : ROAM.see) * (s.wx === 'fog' ? .6 : s.wx === 'clear' ? 1 : .8) : z.hunt ? 64 : 38;
-    for (const a of s.ps) if (a.st === 'foot') { const l = hyp(z.x - a.x, z.y - a.y); if (l < dp) { dp = l; pl = a; } }
+    for (const a of s.ps) if (a.st === 'foot') {         // creeping, you are seen from half as far, and from less again behind their back; running feet are heard all round
+      const l = hyp(z.x - a.x, z.y - a.y), back = (a.x - z.x) * z.dir < 0, k = z.hunt ? 1 : (a.quiet ? SNEAK.seen : 1) * (back ? SNEAK.behind : 1);
+      if (l < dp && (l < dp * k || (!a.quiet && a.moving && l < SNEAK.steps))) { dp = l; pl = a; }
+    }
+    if (pl && !z.hunt) s.ev.push({ k: 'spot', x: z.x, y: z.y, by: pl.id });
+    if (pl) pl.seen = s.t + .5;
     z.hunt = !!pl;
     z.chase = dc < (z.chase ? 110 : 55);
     if (lu) { tx = lu.x + z.ox; ty = lu.y + z.oy; direct = true; }                      // a noisemaker: nothing else matters
@@ -753,10 +760,10 @@ function fire(s, a, w, z, ang = Math.atan2(z.y - a.y, z.x - a.x), foes = s.zs) {
   };
   if (Math.abs(px - a.x) > 1) a.dir = px > a.x ? 1 : -1;
   loud(s, w.noise);
-  if (w.noise >= .2 && foes === s.zs) for (const q of s.zs) if (q.lurk === 99 && !q.hunt && hyp(q.x - a.x, q.y - a.y) < ROAM.hear * (wet ? .5 : 1) * Math.min(1.4, .6 + w.noise)) { q.wx = a.x; q.wy = a.y; q.wt = q.heard = s.t + 7; }      // a shot carries: the ones wandering nearby come to look
+  if (w.noise >= .2 && foes === s.zs) for (const q of s.zs) if (q.lurk === 99 && !q.hunt && hyp(q.x - a.x, q.y - a.y) < ROAM.hear * (wet ? .5 : 1) * Math.min(1.4, .6 + w.noise)) { q.wx = a.x; q.wy = a.y; q.wt = q.heard = s.t + 7; s.ev.push({ k: 'heard', x: q.x, y: q.y }); }      // a shot carries: the ones wandering nearby come to look
   if (w.melee) {
     let n = 0;
-    for (const o of foes) if (o.hp > 0 && n < 3 && hyp(o.x - a.x, o.y - a.y) < w.range + ZOM[o.type].r + 3) { hit(o, w.dmg); n++; }
+    for (const o of foes) if (o.hp > 0 && n < 3 && hyp(o.x - a.x, o.y - a.y) < w.range + ZOM[o.type].r + 3) { const un = !(o.in ? o.awake : o.hunt) && !ZOM[o.type].boss; if (un) s.ev.push({ k: 'sneak', x: o.x, y: o.y, by: a.id }); hit(o, w.dmg * (un ? SNEAK.kill : 1)); n++; }
     s.ev.push({ k: 'swing', ...e });
   } else if (w.cone) {
     for (const o of foes) {
@@ -861,7 +868,7 @@ function players(s) {
     else if (a.stick) { a.stick = false; a.gx = null; }
     if (a.want && c) { a.gx = c.x; a.gy = c.y; if (hyp(c.x - a.x, c.y - a.y) < PLAYER.reach) { board(s, a); if (a.st !== 'foot') continue; } }
     else if (a.want) a.want = null;
-    a.moving = false;
+    a.moving = false; a.quiet = true;
     if (a.gx != null) {
       if (a.stick) a.path = [];
       else if (!a.path || hyp(a.gx - a.px, a.gy - a.py) > 6 || s.t - a.pt > 1) route(s, a);
@@ -874,6 +881,7 @@ function players(s) {
         const mv = Math.min(l, PLAYER.spd * (a.fury > 0 ? RAGE.spd : 1) * (a.stick ? Math.max(.35, push) : 1) * (b && b.type === 'wire' ? .6 : 1) * (a.inp < 0 && s.map[(a.x / T | 0) + (a.y / T | 0) * N] !== 2 ? (s.wx === 'storm' ? .85 : s.wx === 'rain' ? .92 : 1) : 1) * load * DT);
         const went = shove(s, a, dx / l * mv, dy / l * mv);
         a.moving = went > mv * .2; if (Math.abs(dx) > 1) a.dir = dx > 0 ? 1 : -1;
+        a.quiet = !a.moving || (!!a.stick && push < SNEAK.push);
         if (!a.stick && went < mv * .05) a.gx = null;     // nothing but wall this way
       }
     }
