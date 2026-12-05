@@ -20,16 +20,17 @@ or with up to three friends holding the same camp, each on their own phone.
 - **A bare start.** A bunker and nothing around it: every wall and tower is one the player built.
 - **Day and night.** There are no rounds to start. A clock runs from morning to dusk, which is the time to
   scavenge and build; at dusk the light goes and the zombies come at the bunker until morning. WAIT FOR NIGHT
-  (pack, CAMP) skips the rest of a day. The first nights are barely dark; later ones are.
-- **A bare screen.** The clock (tap to pause), your health, one throw button and the PACK. Weapons and
-  throwables, building, the truck, the camp and the map are tabs inside the pack, with the stores listed once at
-  the top. The bunker shows a bar over itself when it is hurt.
+  (top right card, CAMP) skips the rest of a day. The first nights are barely dark; later ones are.
+- **A bare screen.** The clock (tap to pause) and MAP on the left; your health and the camp's stores on the
+  right (tap the stores for CAMP, BENCH and TRUCK). The backpack opens an eight-slot pack, with the stash
+  under it at the bunker. BUILD appears near the camp: three groups of cards, drag to lay walls, two taps for a
+  tower (reach first), REPAIR ALL. A WORKSHOP unlocks the bigger towers and weapons; a GARAGE brings the truck.
 - **Scrap, food and ammo.** Three things, no money. Scrap builds and makes everything, food feeds the camp, ammo
   goes in the guns. What you find goes in your bag and counts once it is carried home; a bag dropped by someone who
   went down lies there to be fetched. A kill leaves scrap on the ground, which fades.
 - **Bullets run out.** Each player carries their own; pockets fill from the stores at the bunker, a box of ammo in
   the bag is broken open in the field, and after that there is the knife. The bat needs none.
-- **The workbench** (BENCH in the pack) works only at the bunker: bullets, bandages, things to throw and weapons,
+- **The workbench** (top right card, BENCH) works only at the bunker: bullets, bandages, things to throw and weapons,
   all out of scrap. A bandage gives back half your health anywhere.
 - **Down is not out.** A downed player can crawl, throw and call out targets (which lights them up for the
   towers), and a friend who stands over them gets them up on the spot.
@@ -95,7 +96,7 @@ python3 -m http.server 8000 --directory Holdout
 # open http://localhost:8000
 ```
 
-Drag to look around, pinch (or the mouse wheel, or MAP in the pack) to zoom.
+Drag to look around, pinch (or the mouse wheel, or the MAP button) to zoom.
 
 ## How it is built
 

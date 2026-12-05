@@ -1,7 +1,7 @@
 // The page: menus, the HUD, touch controls and the game loop. The game itself is in sim.js; this file only
 // turns taps into commands (act) and what happened (s.ev) into pictures, sounds and words.
-import { T, C, HQX, HQY, GX, GY, RES, BUILD, POI, CAR, CARUP, BAND, AMMO, MEND, PLAYER, ZOM, WEAPON, THROW, THROW_R, RADIO, DAY, REGION } from './data.js';
-import { create, step, act, missing, tileFree, bldAt, repairCost, sellValue, left, upkeep, feastCost, rifles, fireMul, todName, bossOf, within, atBench, region, waveMul, EDGES, DT } from './sim.js';
+import { T, C, BUILD_R, HQX, HQY, GX, GY, RES, BUILD, POI, CAR, CARUP, BAND, AMMO, MEND, PLAYER, ZOM, WEAPON, THROW, THROW_R, RADIO, DAY, REGION } from './data.js';
+import { create, step, act, missing, used, tileFree, bldAt, repairCost, hurtBlds, sellValue, left, upkeep, feastCost, rifles, fireMul, todName, bossOf, within, atBench, region, waveMul, EDGES, DT } from './sim.js';
 import { snap, apply, ease } from './sync.js';
 import { hostRoom, joinRoom, makeCode } from './net.js';
 import { makeChat, clean, tooSoon } from './chat.js';
@@ -45,21 +45,25 @@ function cmd(c, quiet) {
 
 // ---- panels above the bottom bar. Each is built once when opened; `ups` keeps its numbers fresh. ----
 const mine = () => null;                               // there is no other screen inside a place any more
-let ups = [], tab = 'arms', thrSel = 'molotov', duskFor = -1;
-const TABS = { arms: 'ITEMS', bench: 'BENCH', build: 'BUILD', car: 'TRUCK', camp: 'CAMP' };
+let ups = [], tab = 'camp', thrSel = 'molotov', duskFor = -1, packSel = -1, bGroup = 'walls', selBack = '';
+// The build sheet: three short rows of cards instead of one long list.
+const GROUPS = { walls: ['WALLS', ['wall', 'gate', 'wire', 'mine']], guns: ['TOWERS', ['gun', 'sniper', 'flame', 'light']], camp: ['CAMP', ['fire', 'shop', 'garage']] };
+const LAY = { wall: 1, gate: 1, wire: 1, mine: 1 };      // these are laid in a line by dragging
+const TABS = { camp: 'CAMP', bench: 'BENCH', car: 'TRUCK' };      // behind the card in the top right corner
 const P = $('panel');
 // A press that works with another finger already on the screen: phones send no "click" then, so a button is
 // fired by its own finger going down and coming up on it, and the click that may follow is ignored.
+let pressAt = -1e9;                                    // shared: a sheet that changes shape under the finger must not hand the late click to a neighbour
 function press(e, fn) {
-  let id = null, x = 0, y = 0, at = -1e9;
+  let id = null, x = 0, y = 0;
   e.addEventListener('pointerdown', ev => { id = ev.pointerId; x = ev.clientX; y = ev.clientY; });
-  e.addEventListener('pointerup', ev => { if (ev.pointerId !== id) return; id = null; if (ev.pointerType !== 'mouse' && Math.hypot(ev.clientX - x, ev.clientY - y) < 14 && !e.disabled) { at = performance.now(); fn(ev); } });
+  e.addEventListener('pointerup', ev => { if (ev.pointerId !== id) return; id = null; if (ev.pointerType !== 'mouse' && Math.hypot(ev.clientX - x, ev.clientY - y) < 14 && !e.disabled) { pressAt = performance.now(); fn(ev); } });
   e.addEventListener('pointercancel', () => { id = null; });
-  e.addEventListener('click', ev => { if (performance.now() - at > 700) fn(ev); });
+  e.addEventListener('click', ev => { if (performance.now() - pressAt > 700) fn(ev); });
 }
 function el(tag, cls, html, parent = P) { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; parent.appendChild(e); return e; }
 function btn(parent, html, fn, fresh) { const b = el('button', '', html, parent); press(b, () => { unlock(); sfx('tap'); fn(b); refresh(); }); if (fresh) ups.push(() => fresh(b)); return b; }
-function head(title) { const h = el('h3', '', `<span>${title}</span>`); btn(h, 'X', () => open('')); return h.firstChild; }
+function head(title, back = '') { const h = el('h3', '', `<span>${title}</span>`); btn(h, 'X', () => open(back)); return h.firstChild; }
 function refresh() { for (const f of ups) f(); }
 function open(name, keep) {
   if (mine(s) && name !== 'in') { if (name) toast('COME OUT OF THE BUILDING FIRST'); return; }
@@ -68,40 +72,42 @@ function open(name, keep) {
   if (name !== 'sel') sel = null;
   if (name !== 'car') garage = false;
   hover = null;
-  if (TABS[name]) {                                      // the pack: one sheet, four tabs, and what the camp has in store
+  if (TABS[name]) {                                      // the camp's own sheet: what it is doing, the workbench, the truck
     tab = name;
     const tb = el('div', 'tabs');
     for (const k in TABS) btn(tb, TABS[k], () => open(k)).classList.toggle('on', k === name);
-    btn(tb, 'MAP', () => { open(''); mapView(); });
-    const r = el('div', 'res'), sp = {}; for (const k of [...RES, 'surv']) sp[k] = el('span', '', '', r);
-    ups.push(() => { for (const k of RES) { const v = Math.floor(s.res[k]); set(sp[k], ic(k) + v); sp[k].classList.toggle('low', k === 'food' && v < upkeep(s)); } set(sp.surv, ic('surv') + s.surv); });
   }
   if (name === 'build') {
-    const t = head('BUILD: TAP THE GROUND INSIDE THE RING'), g = el('div', 'grid');
-    for (const type in BUILD) {
-      const d = BUILD[type], b = btn(g, '', () => { build = build === type ? '' : type; }, b => { b.classList.toggle('on', build === type); b.classList.toggle('no', build !== type && !!missing(s, d.cost)); });
-      const c = bldIcon(type); b.appendChild(c); el('span', '', d.name, b); el('small', '', costH(d.cost), b);
+    const tb = el('div', 'tabs');
+    for (const k in GROUPS) btn(tb, GROUPS[k][0], () => { bGroup = k; build = ''; open('build'); }).classList.toggle('on', k === bGroup);
+    btn(tb, '', () => { if (cmd({ k: 'repairall' })) sfx('up'); }, x => { const l = hurtBlds(s), c = l.reduce((n, b) => n + repairCost(b).scrap, 0); x.innerHTML = l.length ? `REPAIR ALL ${costH({ scrap: c })}` : 'NOTHING TO REPAIR'; x.classList.toggle('no', !l.length); }).classList.add('wide');
+    btn(tb, 'X', () => open('')).classList.add('x');
+    const g = el('div', 'grid strip'), p = el('p');
+    for (const type of GROUPS[bGroup][1]) {
+      const d = BUILD[type], state = () => d.needs && !s.shop ? 'lock' : d.one && (s.blds.some(b => b.type === type) || (type === 'shop' && s.shop) || (type === 'garage' && s.car)) ? 'have' : '';
+      const b = btn(g, '', () => { const st = state(); if (st === 'lock') { toast('BUILD A WORKSHOP FIRST: IT IS UNDER CAMP', true); sfx('err'); return; } if (st === 'have') { toast(type === 'garage' ? 'YOU HAVE A TRUCK' : 'ONE IS ENOUGH'); return; } build = build === type ? '' : type; hover = null; },
+        b => { const st = state(); b.classList.toggle('on', build === type); b.classList.toggle('no', build !== type && (!!st || !!missing(s, d.cost))); set(b.lastElementChild, st === 'lock' ? 'NEEDS WORKSHOP' : st === 'have' ? 'BUILT' : costH(d.cost)); });
+      b.appendChild(bldIcon(type)); el('span', '', d.name, b); el('small', '', '', b);
     }
-    const p = el('p');
-    ups.push(() => { set(t, build ? `${BUILD[build].name}: TAP THE GROUND` : 'BUILD: PICK ONE', 'textContent'); p.innerHTML = build ? `<b>${BUILD[build].name}.</b> ${BUILD[build].desc}` : 'Stand next to what you place until it is built. Pick a thing, then tap inside the ring around the bunker. Tap what you have built to upgrade or sell it.'; });
+    ups.push(() => { const d = BUILD[build]; set(p, d ? `<b>${d.name}.</b> ${d.desc} ${LAY[build] ? '<b>Tap the ground, or drag to lay a line.</b>' : d.range ? '<b>Tap the ground to see its reach, tap again to place it.</b>' : '<b>Tap the ground inside the ring.</b>'}` : 'Pick a card, then tap inside the ring. Stand by what you place until it is built. <b>Tap anything built</b> to upgrade, repair or remove it.'); });
   } else if (name === 'sel') {
-    const b = sel, d = BUILD[b.type], t = head(''), g = el('div', 'grid three');
+    const b = sel, d = BUILD[b.type], back = selBack, t = head('', back), g = el('div', 'grid three');
     btn(g, '', () => cmd({ k: 'up', x: b.tx, y: b.ty }), x => { const max = b.lv >= d.up.length; x.innerHTML = max ? 'FULLY<br>UPGRADED' : `${b.type === 'wall' ? 'REINFORCE' : 'UPGRADE'}<small>${costH(d.up[b.lv])}</small>`; x.classList.toggle('no', max || !!missing(s, d.up[b.lv])); });
     btn(g, '', () => cmd({ k: 'repair', x: b.tx, y: b.ty }), x => { const ok = b.hp < b.max; x.innerHTML = ok ? `REPAIR<small>${costH(repairCost(b))}</small>` : 'NOT<br>DAMAGED'; x.classList.toggle('no', !ok || !!missing(s, repairCost(b))); });
-    btn(g, `SELL<small>+${costH(sellValue(b))}</small>`, () => { cmd({ k: 'sell', x: b.tx, y: b.ty }); open(''); });
+    btn(g, `REMOVE<small>+${costH(sellValue(b))}</small>`, () => { cmd({ k: 'sell', x: b.tx, y: b.ty }); open(back); });
     const p = el('p'); p.textContent = d.desc;
-    ups.push(() => { if (bldAt(s, b.tx, b.ty) !== b) return open(''); set(t, `${(d.names ? d.names[b.lv] : d.name)}${d.names || !d.up.length ? '' : ' LV' + (b.lv + 1)} · ${Math.ceil(b.hp)}/${b.max}`, 'textContent'); });
+    ups.push(() => { if (bldAt(s, b.tx, b.ty) !== b) return open(back); set(t, `${(d.names ? d.names[b.lv] : d.name)}${d.names || !d.up.length ? '' : ' LV' + (b.lv + 1)} · ${Math.ceil(b.hp)}/${b.max}`, 'textContent'); });
   } else if (name === 'car') {
     if (!s.car) {
       head('NO TRUCK YET');
-      el('p', '', 'A pickup that carries far more than your bag, and brings survivors home. It fills its tank at the bunker.');
+      el('p', '', 'A pickup carries far more than your pack and brings survivors home. <b>Build a GARAGE</b> at the camp and the truck is yours.');
       const g = el('div', 'grid two');
-      btn(g, `FIX UP THE TRUCK<small>${costH(CAR.cost)}</small>`, () => { if (cmd({ k: 'buycar' })) { open('car'); toast('TAP A MARKED PLACE TO SEND THE TRUCK'); } }, x => x.classList.toggle('no', !!missing(s, CAR.cost)));
+      btn(g, `BUILD A GARAGE<small>${costH(BUILD.garage.cost)}</small>`, () => { bGroup = 'camp'; open('build'); build = 'garage'; }, x => x.classList.toggle('no', !!missing(s, BUILD.garage.cost)));
     } else {
       const c = s.car, t = head(''), g = el('div', 'grid');
       btn(g, '', () => cmd({ k: c.by === me || c.riders.includes(me) ? 'exit' : 'board' }), x => { const inIt = c.by === me || c.riders.includes(me); x.innerHTML = inIt ? 'GET<br>OUT' : c.by >= 0 ? 'RIDE<br>ALONG' : 'GET<br>IN'; x.classList.toggle('no', c.state === 'wreck' || (!inIt && c.by >= 0 && c.riders.length >= CAR.seats - 1)); });
       btn(g, 'DRIVE<br>HOME', () => cmd({ k: 'home' }), x => x.classList.toggle('no', c.state !== 'out' || (c.by >= 0 && c.by !== me)));
-      btn(g, '', () => { garage = !garage; open('car', true); }, x => { x.textContent = garage ? 'CLOSE GARAGE' : 'GARAGE'; x.classList.toggle('on', garage); });
+      btn(g, '', () => { garage = !garage; open('car', true); }, x => { x.textContent = garage ? 'CLOSE UPGRADES' : 'UPGRADES'; x.classList.toggle('on', garage); });
       if (garage) {
         const u = el('div', 'grid two'); u.style.marginTop = '3px';
         for (const k in CARUP) { const d = CARUP[k]; btn(u, '', () => { if (cmd({ k: 'carup', u: k })) sfx('up'); }, x => { const lv = c.up[k], max = lv >= d.cost.length; x.innerHTML = `${d.name}${d.cost.length > 1 ? ' ' + lv + '/' + d.cost.length : ''}<em>${d.desc}</em><small>${max ? 'FITTED' : costH(d.cost[lv])}</small>`; x.classList.toggle('no', max || c.state !== 'home' || !!missing(s, d.cost[lv])); }); }
@@ -114,36 +120,58 @@ function open(name, keep) {
         if (p.innerHTML !== m) p.innerHTML = m;
       });
     }
-  } else if (name === 'in') {
-    const I = mine(s), t = el('h3', '', '<span></span>').firstChild, g = el('div', 'grid two'), p = el('p');
-    btn(g, `WALK OUT<em>${I && I.foot ? 'Carry the bag home yourself' : 'The bag goes in the truck'}</em>`, () => cmd({ k: 'leave' }));
-    btn(g, '', () => { if (cmd({ k: 'band' })) sfx('up'); }, x => { x.innerHTML = `BANDAGE<em>+${BAND.heal} health</em><small>${ic('band')}${s.band} LEFT</small>`; x.classList.toggle('no', !s.band || !I || I.me.hp >= I.me.max); });
-    p.innerHTML = '<b>Left stick</b> to walk, <b>orange stick</b> to shoot. Stop beside <b>a crate</b> to search it; push down onto <b>the green mat</b> to leave. Hurt too badly, you lose the bag.';
-    ups.push(() => { if (mine(s) !== I) return; const room = I.cap; set(t, `${POI[s.pois[I.poi].type].name} · HEALTH ${Math.max(0, Math.ceil(I.me.hp))}/${I.me.max} · BAG ${I.bag.length}/${room}`, 'textContent'); t.style.color = I.me.hp < 25 ? '#ef7d57' : ''; });
-  } else if (name === 'arms') {
-    const t = head(''), a = s.ps[me], bg = el('p', 'bagrow'), g = el('div', 'grid two');
-    for (const k in WEAPON) {
-      const d = WEAPON[k], per = d.noise * d.rate, snd = !per ? 'Silent.' : per < .6 ? 'Quiet.' : per < 1.3 ? 'Loud.' : 'Very loud.';
-      const b = btn(g, '', () => { if (cmd({ k: 'arm', w: k })) sfx('build'); }, x => { const mine = a.w === k; x.hidden = !s.own[k]; x.innerHTML = `${d.name}<em>${d.desc} <b>${snd}</b> ${d.use ? '' : '<b>Needs no ammo.</b>'}</em><small>${mine ? 'IN YOUR HANDS' : 'TAKE IT'}</small>`; x.classList.toggle('on', mine); });
-    }
-    const g2 = el('div', 'grid'); g2.style.marginTop = '3px';
-    for (const k in THROW) { const d = THROW[k]; btn(g2, '', () => { thrSel = k; }, x => { x.innerHTML = `${ic(k)}${d.name} ×${s.thr[k]}<small>${thrSel === k ? 'IN HAND' : 'TAKE'}</small>`; x.classList.toggle('on', thrSel === k); x.classList.toggle('no', !s.thr[k]); }); }
-    btn(g2, '', () => { if (cmd({ k: 'band' })) sfx('up'); }, x => { const I = mine(s), hurt = I ? I.me.hp < I.me.max : a.hp < a.max || a.bleed; x.innerHTML = `${ic('band')}BANDAGE ×${s.band}<small>USE: +${BAND.heal} HEALTH</small>`; x.classList.toggle('no', !s.band || !hurt); });
-    el('p', '', 'Stand still beside a crate to search it. A full bag goes in the back of the truck when you walk up to it. Guns eat <b>ammo</b>; with none left you are down to the knife. At the bunker your pockets fill from the stores, and a box of ammo in your bag is broken open when you run dry. What is in the bag only counts once you carry it home.');
+  } else if (name === 'pack') {
+    // Eight slots. Tap one to see what can be done with it; at the bunker the stash is underneath.
+    const t = head(''), a = s.ps[me], g = el('div', 'slots'), info = el('p'), acts = el('div', 'grid two'), st = el('div', 'stash'), cells = [];
+    const items = () => {
+      const o = []; for (const k of a.guns) o.push({ t: 'gun', k, n: 1 });
+      const stack = (k, n) => { for (; n > 0; n -= PLAYER.stack) o.push({ t: k === 'band' ? 'band' : 'thr', k, n: Math.min(n, PLAYER.stack) }); };
+      stack('band', a.band); for (const k in THROW) stack(k, a.thr[k] || 0);
+      for (const k of a.bag) o.push({ t: 'bag', k, n: 1 });
+      return o;
+    };
+    const face = it => it.t === 'gun' ? `${ic('gun')}${WSHORT[it.k] || WEAPON[it.k].name}` : it.t === 'band' ? `${ic('band')}BANDAGE<b>${it.n}</b>` : it.t === 'thr' ? `${ic(it.k)}${THROW[it.k].name}<b>${it.n}</b>` : it.k === 'part' ? `${ic('radio')}RADIO PART` : it.k === '+' ? '···' : `${ic(it.k)}${it.k.toUpperCase()}`;
+    for (let i = 0; i < PLAYER.slots; i++) cells.push(btn(g, '', () => { packSel = packSel === i ? -1 : i; }));
+    const one = (parent, html, fn, no) => { const b = btn(parent, html, fn); b.classList.toggle('no', !!no); return b; };
+    let sig = '';
     ups.push(() => {
-      const I = mine(s), bag = I ? [...(I.foot ? a.bag : []), ...I.bag] : a.bag || [], cap = I && !I.foot ? I.cap : PLAYER.bag;
-      set(t, `YOUR PACK · ${WEAPON[a.w].name}`, 'textContent');
-      set(bg, `${ic('ammo')}<b>${Math.floor(a.ammo)}</b> in your pockets &nbsp; ${ic('bag')}<b>${bag.length}/${cap}</b> ${bag.filter(k => k !== '+').map(k => k === 'part' ? ic('radio') : ic(k)).join('') || 'bag empty'}`);
+      const list = items(), home = atBench(s, a);
+      set(t, `YOUR PACK · ${used(a)}/${PLAYER.slots} · ${Math.floor(a.ammo)} ROUNDS IN YOUR POCKETS`, 'textContent');
+      if (packSel >= list.length) packSel = -1;
+      cells.forEach((c, i) => { const it = list[i]; set(c, it ? face(it) : ''); c.classList.toggle('empty', !it); c.classList.toggle('on', i === packSel); c.classList.toggle('held', !!it && ((it.t === 'gun' && a.w === it.k) || (it.t === 'thr' && inHand() === it.k))); });
+      const now = JSON.stringify([list, packSel, home, a.w, thrSel, s.own, s.band, s.thr]); if (now === sig) return; sig = now;
+      acts.innerHTML = ''; st.innerHTML = '';
+      const it = list[packSel];
+      if (!it) set(info, list.length < PLAYER.slots ? 'Tap a thing to use it or put it away. A weapon or a crate of loot takes a slot; so do every three of one small thing.' : '<b>Your pack is full.</b> Carry the loot home, or leave something in the stash at the bunker.');
+      else if (it.t === 'gun') {
+        const d = WEAPON[it.k], per = d.noise * d.rate; set(info, `<b>${d.name}.</b> ${d.desc} ${!per ? 'Silent.' : per < .6 ? 'Quiet.' : per < 1.3 ? 'Loud.' : 'Very loud.'}${d.use ? '' : ' Needs no ammo.'}`);
+        one(acts, a.w === it.k ? 'IN YOUR HANDS' : 'TAKE IN HAND', () => { if (cmd({ k: 'arm', w: it.k })) sfx('build'); }, a.w === it.k);
+        one(acts, 'PUT IN THE STASH', () => cmd({ k: 'stow', what: it.k }), !home || a.guns.length < 2);
+      } else if (it.t === 'band') {
+        set(info, `<b>Bandage.</b> Closes a wound and gives back ${BAND.heal} health.`);
+        one(acts, 'USE ONE', () => { if (cmd({ k: 'band' })) sfx('up'); }, !(a.bleed || a.hp < a.max));
+        one(acts, 'PUT ONE IN THE STASH', () => cmd({ k: 'stow', what: 'band' }), !home);
+      } else if (it.t === 'thr') {
+        set(info, `<b>${THROW[it.k].name}.</b> ${THROW[it.k].desc}`);
+        one(acts, inHand() === it.k ? 'READY TO THROW' : 'MAKE IT THE ONE YOU THROW', () => { thrSel = it.k; }, inHand() === it.k);
+        one(acts, 'PUT ONE IN THE STASH', () => cmd({ k: 'stow', what: it.k }), !home);
+      } else set(info, it.k === 'part' || it.k === '+' ? '<b>A radio part.</b> Heavy: it fills your arms. Get it home.' : `<b>A crate of ${it.k}.</b> It goes into the camp's stores when you carry it home or load it on the truck.`);
+      if (!home) { el('h4', '', 'THE STASH IS AT THE BUNKER: SWAP THINGS THERE', st); return; }
+      el('h4', '', 'STASH · TAP TO TAKE', st); const sg = el('div', 'grid', null, st); let n = 0;
+      for (const k in WEAPON) if (s.own[k] && !a.guns.includes(k)) { n++; one(sg, `${ic('gun')}${WSHORT[k] || WEAPON[k].name}`, () => cmd({ k: 'take', what: k })); }
+      if (s.band > 0) { n++; one(sg, `${ic('band')}BANDAGE ×${s.band}`, () => cmd({ k: 'take', what: 'band' })); }
+      for (const k in THROW) if (s.thr[k] > 0) { n++; one(sg, `${ic(k)}${THROW[k].name} ×${s.thr[k]}`, () => cmd({ k: 'take', what: k })); }
+      if (!n) { sg.remove(); el('p', '', 'Nothing in the stash. Make things at the BENCH: tap the stores card in the top right corner.', st); }
     });
   } else if (name === 'bench') {
     const t = head(''), a = s.ps[me], g = el('div', 'grid three'), near = () => atBench(s, a);
     const make = (html, c, cost, why) => btn(g, '', () => { if (cmd(c)) sfx('build'); }, x => { const w = why ? why() : ''; x.innerHTML = html() + `<small>${w || costH(cost)}</small>`; x.classList.toggle('no', !near() || !!w || !!missing(s, cost)); });
     make(() => `${ic('ammo')}${AMMO.n} BULLETS<em>For the stores and your pockets</em>`, { k: 'craft', what: 'ammo' }, AMMO.cost);
-    make(() => `${ic('band')}BANDAGE ×${s.band}<em>+${BAND.heal} health, anywhere</em>`, { k: 'craft', what: 'band' }, BAND.cost, () => s.band >= 9 ? 'PLENTY' : '');
-    for (const k in THROW) { const d = THROW[k]; make(() => `${ic(k)}${d.name} ×${s.thr[k]}<em>${d.desc}</em>`, { k: 'buythr', t: k }, d.cost, () => s.thr[k] >= 9 ? 'PLENTY' : ''); }
-    for (const k in WEAPON) { const d = WEAPON[k]; if (d.cost) make(() => `${d.name}<em>${d.desc}${d.use ? '' : ' Needs no ammo.'}</em>`, { k: 'arm', w: k }, d.cost, () => s.own[k] ? 'MADE' : ''); }
+    make(() => `${ic('band')}BANDAGE ×${s.band + a.band}<em>+${BAND.heal} health, anywhere</em>`, { k: 'craft', what: 'band' }, BAND.cost, () => s.band + a.band >= 9 ? 'PLENTY' : '');
+    for (const k in THROW) { const d = THROW[k]; make(() => `${ic(k)}${d.name} ×${s.thr[k] + (a.thr[k] || 0)}<em>${d.desc}</em>`, { k: 'buythr', t: k }, d.cost, () => s.thr[k] + (a.thr[k] || 0) >= 9 ? 'PLENTY' : ''); }
+    for (const k in WEAPON) { const d = WEAPON[k]; if (d.cost) make(() => `${d.name}<em>${d.desc}${d.use ? '' : ' Needs no ammo.'}</em>`, { k: 'arm', w: k }, d.cost, () => s.own[k] ? 'MADE' : d.needs && !s.shop ? 'NEEDS A WORKSHOP' : ''); }
     const p = el('p');
-    ups.push(() => { const n = near(); set(t, n ? 'WORKBENCH' : 'WORKBENCH · NOT IN REACH', 'textContent'); t.style.color = n ? '' : '#ef7d57'; set(p, n ? 'Everything here is made out of <b>scrap</b>: the dead drop it, and the hardware store is full of it.' : '<b>The workbench is at the bunker.</b> Walk home to make things.'); });
+    ups.push(() => { const n = near(); set(t, n ? 'WORKBENCH' : 'WORKBENCH · NOT IN REACH', 'textContent'); t.style.color = n ? '' : '#ef7d57'; set(p, n ? 'Everything here is made out of <b>scrap</b>. What you make goes in your pack, or in the stash if the pack is full.' + (s.shop ? '' : ' <b>Build a WORKSHOP</b> for the bigger weapons.') : '<b>The workbench is at the bunker.</b> Walk home to make things.'); });
   } else if (name === 'camp') {
     const t = head(''), g = el('div', 'grid two'), p = el('p');
     btn(g, '', () => { if (cmd({ k: 'radio' })) open(''); }, x => {
@@ -192,9 +220,11 @@ function hud() {
   const boss = s.zs.find(z => ZOM[z.type].boss), bb = $('bossBar');
   bb.hidden = !boss;
   if (boss) { bb.firstElementChild.style.width = Math.max(0, boss.hp / boss.max * 100).toFixed(0) + '%'; set($('bossTxt'), ZOM[boss.type].boss, 'textContent'); }
-  { const k = inHand(), b = $('bThr'); set(b.firstElementChild, 'ic ' + (k || thrSel), 'className'); set(b.lastElementChild, String(k ? s.thr[k] : 0), 'textContent'); b.classList.toggle('no', !k); }
+  { const k = inHand(), b = $('bThr'); set(b.firstElementChild, 'ic ' + (k || thrSel), 'className'); set(b.lastElementChild, String(k ? a.thr[k] : 0), 'textContent'); b.classList.toggle('no', !k); }
+  { const v = k => Math.floor(s.res[k]); set($('chipRes'), `<span>${ic('scrap')}${v('scrap')}</span><span class="${v('food') < upkeep(s) ? 'low' : ''}">${ic('food')}${v('food')}</span><span>${ic('ammo')}${v('ammo')}</span><span>${ic('surv')}${s.surv}</span>`); }
+  { const b = $('bBuild'), near = !!a && a.st === 'foot' && Math.hypot(a.x - HQX, a.y - HQY) < (BUILD_R + 1.5) * T; b.hidden = !near && panel !== 'build'; b.classList.toggle('on', panel === 'build'); }
   if (a) set($('bWpn'), `${ic('gun')}${WSHORT[a.w] || WEAPON[a.w].name}`);
-  { const b = $('bBand'), hurt = a && (a.bleed || h < mx); set(b.lastElementChild, String(s.band), 'textContent'); b.classList.toggle('no', !s.band); b.classList.toggle('want', !!hurt && s.band > 0 && (a.bleed || h < mx * .5)); }
+  { const b = $('bBand'), hurt = a && (a.bleed || h < mx); const n = a ? a.band : 0; set(b.lastElementChild, String(n), 'textContent'); b.classList.toggle('no', !n); b.classList.toggle('want', !!hurt && n > 0 && (a.bleed || h < mx * .5)); }
   $('bPack').classList.toggle('fury', !!a && a.fury > 0);
 }
 
@@ -220,6 +250,7 @@ function events() {
       case 'land': sfx(e.w === 'molotov' ? 'fire' : e.w === 'decoy' ? 'beep' : 'flare'); break;
       case 'ping': sfx('beep'); break;
       case 'bought': if (e.by === me) sfx('coin'); break;
+      case 'unlock': sfx('up'); banner(e.what === 'shop' ? 'WORKSHOP BUILT' : 'THE TRUCK IS YOURS', e.what === 'shop' ? 'Snipers, flamers, searchlights, mines and the bigger weapons' : 'Tap it to get in. Its menu is behind the stores card, top right', false); break;
       case 'rage': if (demo) break; sfx('rage'); if (e.by === me) { toast('RAGE! FASTER FEET, FASTER TRIGGER'); buzz(40); } break;
       case 'alarm': sfx('roar'); if (e.by === me) banner('GOT IT. IT IS HEAVY', e.guard ? 'And the warden heard you. Get it out!' : 'Everything in here heard that. Get it out!', true, 3); break;
       case 'radio': if (demo) break; sfx('win'); banner('THE RADIO IS UP', 'A helicopter answers. One last night first: tap START when the camp is ready', false, 5); break;
@@ -240,7 +271,7 @@ function events() {
       case 'scream': sfx('roar'); if (e.by === me) toast('A SCREAMER SAW YOU: THEY ARE ALL COMING', true); break;
       case 'burst': sfx('boom'); break;
       case 'heard': if (e.by === me && !heardTold) { heardTold = true; toast('THEY HEARD THAT SHOT. A BLADE IS QUIET', true); } break;
-      case 'bleed': if (e.by === me) toast(s.band ? 'YOU ARE BLEEDING. TAP YOUR HEALTH TO BANDAGE IT' : 'YOU ARE BLEEDING AND OUT OF BANDAGES. GET TO A FIRE'); break;
+      case 'bleed': if (e.by === me) toast(s.ps[me].band ? 'YOU ARE BLEEDING. TAP THE BANDAGE BETWEEN THE STICKS' : 'YOU ARE BLEEDING AND OUT OF BANDAGES. GET TO A FIRE'); break;
       case 'met': sfx('loot'); if (e.by === me) toast('SOMEBODY ALIVE. LEAD THEM BACK TO THE CAMP'); break;
       case 'lost': if (e.by === me) toast('THEY STAYED BEHIND'); break;
       case 'joined': sfx('coin'); toast('ONE MORE AT THE CAMP'); break;
@@ -345,7 +376,10 @@ function pause() {
 click('chipDay', pause); click('pResume', () => { show('pause', false); paused = false; }); click('pQuit', menu);
 document.addEventListener('visibilitychange', () => { if (document.hidden) pause(); });
 function mapView() { const c = R.cam; c.sc = c.sc > c.min * 1.05 ? c.min : c.def; if (c.sc === c.min) { c.x = HQX; c.y = HQY; follow = false; } else follow = true; }
-click('bPack', () => open(panel ? '' : tab));
+click('bPack', () => open(panel === 'pack' ? '' : 'pack'));
+press($('chipRes'), () => { if (s && !demo) { sfx('tap'); open(TABS[panel] ? '' : tab); } });
+press($('chipMap'), () => { if (s && !demo) { sfx('tap'); open(''); mapView(); } });
+press($('bBuild'), () => { if (s && !demo) { sfx('tap'); open(panel === 'build' ? '' : 'build'); } });
 
 // ---- touch: drag to look around, pinch to zoom, tap to do things ----
 const pts = new Map();
@@ -354,7 +388,7 @@ cv.addEventListener('pointerdown', e => {
   unlock();
   try { cv.setPointerCapture(e.pointerId); } catch { }
   pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
-  if (pts.size === 1) drag = { id: e.pointerId, x: e.clientX, y: e.clientY, cx: R.cam.x, cy: R.cam.y, moved: false };
+  if (pts.size === 1) drag = { id: e.pointerId, x: e.clientX, y: e.clientY, cx: R.cam.x, cy: R.cam.y, moved: false, lay: panel === 'build' && !!LAY[build] && !demo && !paused, last: null };
   else if (pts.size === 2) { const [a, b] = [...pts.values()]; pinch = { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, sc: R.cam.sc }; drag = null; }
 });
 cv.addEventListener('pointermove', e => {
@@ -362,8 +396,13 @@ cv.addEventListener('pointermove', e => {
   if (pinch && pts.size === 2) { const [a, b] = [...pts.values()]; R.cam.sc = Math.max(R.cam.min, Math.min(R.cam.max, pinch.sc * Math.hypot(a.x - b.x, a.y - b.y) / pinch.d)); follow = false; return; }
   if (drag && drag.id === e.pointerId) {
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
-    if (!drag.moved && Math.hypot(dx, dy) > 9) { drag.moved = true; follow = false; }
-    if (drag.moved) { R.cam.x = drag.cx - dx * R.cam.dpr / R.cam.sc; R.cam.y = drag.cy - dy * R.cam.dpr / R.cam.sc; }
+    if (!drag.moved && Math.hypot(dx, dy) > 9) { drag.moved = true; if (!drag.lay) follow = false; }
+    if (drag.moved && drag.lay) {                        // a finger drawn across the ground lays a line of whatever is in hand
+      const tile = (x, y) => { const [wx, wy] = R.toWorld(x, y); return [Math.floor(wx / T), Math.floor(wy / T)]; };
+      const to = tile(e.clientX, e.clientY), from = drag.last || tile(drag.x, drag.y), n = Math.max(Math.abs(to[0] - from[0]), Math.abs(to[1] - from[1]));
+      for (let i = drag.last ? 1 : 0; i <= n; i++) { const tx = Math.round(from[0] + (to[0] - from[0]) * (n ? i / n : 0)), ty = Math.round(from[1] + (to[1] - from[1]) * (n ? i / n : 0)); if (!tileFree(s, tx, ty) && !cmd({ k: 'build', type: build, x: tx, y: ty }, true)) { if (missing(s, BUILD[build].cost)) { toast('NOT ENOUGH SCRAP', true); drag.lay = false; } break; } }
+      drag.last = to; refresh();
+    } else if (drag.moved) { R.cam.x = drag.cx - dx * R.cam.dpr / R.cam.sc; R.cam.y = drag.cy - dy * R.cam.dpr / R.cam.sc; }
   } else if (e.pointerType === 'mouse' && build && !demo) { const [wx, wy] = R.toWorld(e.clientX, e.clientY); hover = [Math.floor(wx / T), Math.floor(wy / T)]; }
 });
 const up = e => {
@@ -451,13 +490,13 @@ function sendAim(now) {
 
 // ---- the belt, between the sticks: the weapon in hand (tap for the next one), what to throw (tap or drag to throw, hold to change it) and a bandage ----
 const WSHORT = { pistol: 'PISTOL', bat: 'BAT', crossbow: 'BOW', shotgun: 'SHOTGUN', rifle: 'RIFLE', flamer: 'FLAMER' };
-const inHand = () => s && (s.thr[thrSel] ? thrSel : Object.keys(THROW).find(k => s.thr[k]));       // one thing in hand to throw, if there is anything
+const inHand = () => { const a = s && s.ps[me]; return a ? (a.thr[thrSel] ? thrSel : Object.keys(THROW).find(k => a.thr[k])) : undefined; };       // one thing in hand to throw, if there is anything
 {
   const w = document.createElement('button'); w.id = 'bWpn'; w.className = 'thr'; w.setAttribute('aria-label', 'Change weapon'); $('thr').appendChild(w);
   press(w, () => {
     const a = s && s.ps[me]; if (!a) return;
-    const have = Object.keys(WEAPON).filter(k => s.own[k]), next = have[(have.indexOf(a.w) + 1) % have.length];
-    if (have.length < 2) { toast('THE CAMP HAS NO OTHER WEAPON YET: MAKE ONE AT THE BENCH'); sfx('err'); return; }
+    const have = a.guns, next = have[(have.indexOf(a.w) + 1) % have.length];
+    if (have.length < 2) { toast('YOU CARRY ONE WEAPON: TAKE ANOTHER FROM THE STASH OR THE BENCH'); sfx('err'); return; }
     if (cmd({ k: 'arm', w: next })) { sfx('build'); toast(WEAPON[next].name); }
   });
 
@@ -466,7 +505,7 @@ const inHand = () => s && (s.thr[thrSel] ? thrSel : Object.keys(THROW).find(k =>
   let hold = 0;
   const swap = () => {                                 // held still: the next thing there is any of
     hold = 0; if (!aim || aim.moved || !s) return;
-    const ks = Object.keys(THROW).filter(k => s.thr[k]), cur = inHand(); aim = null; b.classList.remove('hold');
+    const ks = Object.keys(THROW).filter(k => s.ps[me].thr[k]), cur = inHand(); aim = null; b.classList.remove('hold');
     if (ks.length < 2) { toast(ks.length ? 'NOTHING ELSE TO THROW' : 'NOTHING TO THROW', true); sfx('err'); return; }
     thrSel = ks[(ks.indexOf(cur) + 1) % ks.length]; sfx('tap'); toast(THROW[thrSel].name);
   };
@@ -476,7 +515,7 @@ const inHand = () => s && (s.thr[thrSel] ? thrSel : Object.keys(THROW).find(k =>
   b.addEventListener('pointerup', e => {
     drop(); if (!aim || aim.id !== e.pointerId) return;
     const a = s.ps[me], k = aim.t; let { x, y } = aim;
-    if (!k || !s.thr[k]) { aim = null; sfx('err'); toast('NOTHING TO THROW', true); return; }
+    if (!k || !a.thr[k]) { aim = null; sfx('err'); toast('NOTHING TO THROW', true); return; }
     if (!aim.moved) {                                    // a tap: at the nearest zombie in reach, or a little way ahead
       let best = null, bd = THROW_R;
       for (const z of s.zs) { const d = Math.hypot(z.x - a.x, z.y - a.y); if (d < bd) { bd = d; best = z; } }
@@ -496,8 +535,12 @@ function tap(cx, cy, kind) {
   const [wx, wy] = R.toWorld(cx, cy), tx = Math.floor(wx / T), ty = Math.floor(wy / T), c = s.car;
   if (s.ps[me] && s.ps[me].st === 'down' && !build) { cmd({ k: 'ping', x: wx, y: wy }, true); return; }       // down: all a tap can do is point
   const finger = Math.max(14, 24 * R.cam.dpr / R.cam.sc);                     // a fingertip, in world pixels
-  if (build) {
-    if (cmd({ k: 'build', type: build, x: tx, y: ty })) { if (kind !== 'mouse') hover = null; refresh(); }
+  if (panel === 'build') {
+    const b = bldAt(s, tx, ty);
+    if (b) { sel = b; selBack = 'build'; return open('sel'); }      // what is already built: upgrade, repair, remove
+    if (!build) { toast('PICK A CARD FIRST'); return; }
+    if (BUILD[build].range && kind !== 'mouse' && !(hover && hover[0] === tx && hover[1] === ty) && !tileFree(s, tx, ty)) { hover = [tx, ty]; toast('THAT IS ITS REACH. TAP AGAIN TO PLACE IT'); return; }      // first its reach, then the tower
+    if (cmd({ k: 'build', type: build, x: tx, y: ty })) { if (kind !== 'mouse') hover = null; if (BUILD[build].one) build = ''; refresh(); }
     else if (kind !== 'mouse') hover = [tx, ty];
     return;
   }
@@ -517,7 +560,7 @@ function tap(cx, cy, kind) {
   }
   if (c && c.state !== 'wreck' && Math.hypot(c.x - wx, c.y - wy) < finger) { const a = s.ps[me]; if (!drive && (c.by < 0 || c.riders.length < CAR.seats - 1) && a && a.st === 'foot') { if (Math.hypot(c.x - a.x, c.y - a.y) < 30) cmd({ k: 'board' }, true); else toast('WALK UP TO THE TRUCK TO GET IN'); } return open('car'); }
   const b = bldAt(s, tx, ty);
-  if (b && panel !== 'sel') { sel = b; return open('sel'); }
+  if (b && panel !== 'sel') { sel = b; selBack = ''; return open('sel'); }
   if (!b && Math.abs(wx - HQX) < 16 && Math.abs(wy - HQY) < 16 && panel !== 'camp') return open('camp');
   if (panel) open('');                                 // anywhere else a tap does nothing: the sticks do the walking
 }

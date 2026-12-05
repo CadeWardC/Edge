@@ -357,7 +357,8 @@ export function draw(g, s, ui) {
   // marks on the ground: where you can build, how far a tower reaches, the truck's route
   if (ui.build) {
     ring(g, HQX, HQY, BUILD_R * T, 'rgba(244,244,244,.75)');
-    if (ui.hover) { const [tx, ty] = ui.hover; g.fillStyle = ui.hoverOk ? 'rgba(167,240,112,.45)' : 'rgba(177,62,83,.5)'; rr(g, tx * T, ty * T, T, T, 3); g.fill(); const r = BUILD[ui.build].range; if (r && ui.hoverOk) ring(g, tx * T + 8, ty * T + 8, r[0], PAL.w); }
+    if (ui.hover) { const [tx, ty] = ui.hover; g.fillStyle = ui.hoverOk ? 'rgba(167,240,112,.45)' : 'rgba(177,62,83,.5)'; rr(g, tx * T, ty * T, T, T, 3); g.fill(); const r = BUILD[ui.build].range; if (r && ui.hoverOk) ring(g, tx * T + 8, ty * T + 8, r[0], PAL.w);
+      if (ui.hoverOk) { g.globalAlpha = .6; A.bld(g, { type: ui.build, lv: 0, tx, ty, x: tx * T + 8, y: ty * T + 8, a: -1.57, fire: 0, hp: 1, max: 1 }, ui.time); g.globalAlpha = 1; } }
   }
   const b = ui.sel;
   if (b) { g.strokeStyle = PAL.g; g.lineWidth = 1.4; rr(g, b.tx * T - .5, b.ty * T - .5, T + 1, T + 1, 3.5); g.stroke(); const r = BUILD[b.type].range; if (r) ring(g, b.x, b.y, r[b.lv], PAL.w); }

@@ -170,3 +170,24 @@ button:active { transform: translateY(1px); box-shadow: inset 0 2px 0 rgba(0, 0,
 .thr { width: 46px; height: 46px; } .thr.hold { border-color: var(--gold); transform: scale(1.12); }
 #bWpn { font-size: 9px; line-height: 1.05; color: var(--ink); letter-spacing: 0; } #bWpn .ic { display: block; margin: 0 auto 1px; width: 20px; height: 20px; background-size: 20px; }
 @media (max-width: 370px) { #thr { bottom: calc(134px + var(--sb)); left: calc(14px + var(--sl)); transform: none; } }
+
+/* the top corners: the clock and the map on the left; your health, and under it what the camp has in store, on the right */
+#top > .col { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; pointer-events: none; } #top > .col.r { align-items: flex-end; } #top > .col > * { pointer-events: auto; }
+#chipMap { font-size: 11px; min-height: 28px; padding: 4px 12px; }
+#chipRes { font-size: 12px; gap: 8px; padding: 5px 10px; } #chipRes span { display: flex; align-items: center; gap: 3px; } #chipRes span.low { color: #ef7d57; } #chipRes .ic { margin: 0; }
+#bPack .ic { width: 34px; height: 34px; background-size: 34px; margin: 0; vertical-align: middle; }
+#bBuild { height: 44px; min-height: 0; padding: 0 14px; border-radius: 22px; font-size: 12px; background: rgba(255, 205, 117, .92); color: var(--k); border: 2px solid rgba(36, 31, 46, .6); } #bBuild.on { background: var(--ink); }
+/* the pack: eight slots */
+.slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-bottom: 5px; }
+.slots button { min-height: 56px; padding: 2px; font-size: 10px; line-height: 1.1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; position: relative; }
+.slots button .ic { width: 26px; height: 26px; background-size: 26px; margin: 0; }
+.slots button.empty { background: none; border: 1px dashed rgba(255, 255, 255, .22); box-shadow: none; }
+.slots button.on { background: var(--gold); color: var(--k); } .slots button.held { border-color: var(--gold); }
+.slots button b { position: absolute; right: 3px; top: 2px; font-size: 11px; }
+.stash { margin-top: 5px; padding-top: 5px; border-top: 1px solid rgba(255, 255, 255, .12); } .stash h4 { margin: 0 0 4px; font-size: 11px; color: var(--dim); font-weight: normal; letter-spacing: .5px; }
+.stash .grid button { min-height: 44px; font-size: 11px; }
+@media (orientation: landscape) and (max-height: 520px) { .slots { grid-template-columns: repeat(8, 1fr); } .slots button { min-height: 48px; } }
+
+/* the build sheet: groups across the top, one row of cards under them */
+.tabs button.wide { flex: 1.6; font-size: 10px; white-space: nowrap; } .tabs button.wide .ic { width: 12px; height: 12px; background-size: 12px; } .tabs button.x { flex: 0 0 38px; }
+.grid.strip { grid-template-columns: repeat(4, minmax(0, 1fr)); } .grid.strip button small { font-size: 9px; white-space: normal; }

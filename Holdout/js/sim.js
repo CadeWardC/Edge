@@ -1,7 +1,7 @@
 // The game itself: the camp, the rounds, the zombies, the towers and the truck. No DOM and no network, so the
 // same code runs in the browser and in the headless tests. Everything the player does comes in through act(),
 // and every random number comes from the seed, so a run can be replayed (and later shared between phones).
-import { T, N, C, W, HQX, HQY, GX, GY, BUILD_R, START, BUILD, SELL, ZOM, BOSSES, BOSS_GROW, POI, CRATE, CAR, CARUP, RES_NAME, BAND, AMMO, MEND, BENCH_R, KNIFE, PLAYER, WEAPON, THROW, THROW_R, START_THROW, RADIO, RAGE, COIN, NOISE, DAY, REGION, FIND, ROAM, WOUND, SNEAK } from './data.js';
+import { T, N, C, W, HQX, HQY, GX, GY, BUILD_R, START, BUILD, SELL, ZOM, BOSSES, BOSS_GROW, POI, CRATE, CAR, CARUP, RES_NAME, BAND, AMMO, MEND, BENCH_R, KNIFE, PLAYER, WEAPON, THROW, THROW_R, START_THROW, STASH_THROW, RADIO, RAGE, COIN, NOISE, DAY, REGION, FIND, ROAM, WOUND, SNEAK } from './data.js';
 
 export const DT = 1 / 30;
 export const IW = 11, IH = 13, DOOR = 5 + (IH - 1) * IW;      // the inside of a place: tiles across and down, and its door
@@ -75,16 +75,16 @@ function weighted(s, w) {
 export function create(seed, players = 1) {
   const np = Math.max(1, Math.min(4, players | 0)), s = {
     seed, np, me: 0, r: seed | 0, t: 0, id: 1, round: 0, phase: 'build', kind: '', timer: DAY.secs, roundT: 0, endless: false,
-    res: { ...START, scrap: START.scrap + 25 * (np - 1), food: START.food + 2 * (np - 1), ammo: START.ammo + 30 * (np - 1) }, band: BAND.start + np - 1, surv: 2, hq: { hp: 300, max: 300 }, hqcd: 0, fed: 0, feast: false, kills: 0,
+    res: { ...START, scrap: START.scrap + 25 * (np - 1), food: START.food + 2 * (np - 1), ammo: START.ammo + 30 * (np - 1) }, band: 0, shop: 0, surv: 2, hq: { hp: 300, max: 300 }, hqcd: 0, fed: 0, feast: false, kills: 0,
     grid: new Array(N * N).fill(null), blds: [], zs: [], q: [], car: null, pois: [], map: new Uint8Array(N * N),
     ps: [], sol: new Uint8Array(N * N), roof: new Uint8Array(N * N),
-    finds: [], fol: [], noise: 0, own: { pistol: 1 }, thr: { ...START_THROW }, coins: [], fld: [], parts: 0, radio: 0, breach: [0, 0, 0, 0], scav: [0, 0, 0, 0], mem: -1,
+    finds: [], fol: [], noise: 0, own: { pistol: 1 }, thr: { ...STASH_THROW }, coins: [], fld: [], parts: 0, radio: 0, breach: [0, 0, 0, 0], scav: [0, 0, 0, 0], mem: -1,
     wx: 'clear', night: 0, edges: [], next: null, ev: [], dirty: true, flow: new Float32Array(N * N), nxt: new Int16Array(N * N),
   };
   for (const [x, y] of [[C - 1, C - 1], [C, C - 1], [C - 1, C], [C, C]]) s.grid[x + y * N] = HQ;
   s.grid[C - 1 + (C + 1) * N] = PAD; s.grid[C + (C + 1) * N] = PAD;
   genMap(s);
-  for (let i = 0; i < np; i++) s.ps.push({ id: i, x: GX + (i - (np - 1) / 2) * 12, y: GY + 16, gx: null, gy: null, hp: PLAYER.hp, max: PLAYER.hp, cd: 0, dir: 1, st: 'foot', t: 0, want: null, bag: [], pp: -1, inp: -1, search: 0, moving: false, w: 'pistol', ammo: PLAYER.ammo, rage: 0, fury: 0, rt: 0, rv: 0, tcd: 0, ping: 0 });
+  for (let i = 0; i < np; i++) s.ps.push({ id: i, x: GX + (i - (np - 1) / 2) * 12, y: GY + 16, gx: null, gy: null, hp: PLAYER.hp, max: PLAYER.hp, cd: 0, dir: 1, st: 'foot', t: 0, want: null, bag: [], pp: -1, inp: -1, search: 0, moving: false, w: 'pistol', guns: ['pistol'], band: BAND.start, thr: { ...START_THROW }, ammo: PLAYER.ammo, rage: 0, fury: 0, rt: 0, rv: 0, tcd: 0, ping: 0 });
   restock(s, 0);
   scatter(s, FIND.n); roam(s); stranger(s); stranger(s);
   s.next = forecast(s, 1);
@@ -299,19 +299,26 @@ function credit(s, by, boss) {
   a.rage += boss ? 1 : RAGE.kill;
   if (a.rage >= 1) { a.rage = 0; a.fury = RAGE.secs; s.ev.push({ k: 'rage', by, x: a.x, y: a.y }); }
 }
+// The pack: a weapon or a loot crate takes a slot each, and so does every three (or part of three) of one small thing.
+export const used = a => a.guns.length + a.bag.length + Math.ceil(a.band / PLAYER.stack) + Object.keys(THROW).reduce((n, k) => n + Math.ceil((a.thr[k] || 0) / PLAYER.stack), 0);
+const count = (a, k) => k === 'band' ? a.band : a.thr[k] || 0;
+export const fits = (a, k) => k in WEAPON ? !a.guns.includes(k) && used(a) < PLAYER.slots : count(a, k) % PLAYER.stack !== 0 || used(a) < PLAYER.slots;
+const bump = (o, k, n) => { if (k === 'band') o.band += n; else o.thr[k] = (o.thr[k] || 0) + n; };
+// Small things go in the pack while there is room; what does not fit is sent to the stash at the bunker.
+function give(s, a, k, n) { let got = 0; for (; n > 0; n--) { if (fits(a, k)) { bump(a, k, 1); got++; } else bump(s, k, 1); } return got; }
 // What a player standing beside it gets out of a crate, or the survivor who comes along. False when the bag is full.
 function take(s, pi, a, cr) {
   const p = s.pois[pi], k = cr ? cr.k : 'surv', now = k === 'w' || k === 'thr' || k === 'band', wt = k === 'part' ? RADIO.weight : 1;      // weapons and things to throw are taken in hand, not in the bag
-  if (!now && a.bag.length + wt > PLAYER.bag) { s.ev.push({ k: 'full', by: a.id, part: k === 'part' }); return false; }
+  if (!now && (k === 'part' ? a.bag.length > 0 : used(a) + wt > PLAYER.slots)) { s.ev.push({ k: 'full', by: a.id, part: k === 'part' }); return false; }
   const x = cr ? (p.ox + cr.x) * T + 8 : wx(p, p.sv), y = cr ? (p.oy + cr.y) * T + 8 : wy(p, p.sv);
   let kind = k, name = '';
   if (cr) { p.crates.splice(p.crates.indexOf(cr), 1); s.sol[p.ox + cr.x + (p.oy + cr.y) * N] = 0; } else p.surv--;
   s.scav[sideOf(p)]++;
   if (k === 'w') {
     const list = Object.keys(WEAPON).filter(w => !s.own[w]), w = list[Math.floor(rnd(s) * list.length)];
-    if (!w) { kind = 'ammo'; a.ammo += CRATE.ammo; } else { s.own[w] = 1; name = WEAPON[w].name; if (a.w === 'pistol') a.w = w; }
-  } else if (k === 'band') { s.band += 2; name = '2 BANDAGES'; }
-  else if (k === 'thr') { const t = Object.keys(THROW)[Math.floor(rnd(s) * 3)]; s.thr[t] += 2; name = '2 ' + THROW[t].name + 'S'; }
+    if (!w) { kind = 'ammo'; a.ammo += CRATE.ammo; } else { s.own[w] = 1; name = WEAPON[w].name; if (fits(a, w)) { a.guns.push(w); if (a.w === 'pistol') a.w = w; } }
+  } else if (k === 'band') { give(s, a, 'band', 2); name = '2 BANDAGES'; }
+  else if (k === 'thr') { const t = Object.keys(THROW)[Math.floor(rnd(s) * 3)]; give(s, a, t, 2); name = '2 ' + THROW[t].name + 'S'; }
   else if (k === 'part') { p.part = 2; a.pp = pi; a.bag.push('part', '+', '+', '+'); for (const z of p.zin) z.awake = true; s.ev.push({ k: 'alarm', by: a.id, guard: p.zin.some(z => z.type === 'warden') }); }
   else a.bag.push(k);
   s.ev.push({ k: 'loot', x, y, kind, name, by: a.id });
@@ -368,9 +375,15 @@ function works(s) {
     for (const o of s.blds) if (o.site || o.upw) { const l = hyp(o.x - a.x, o.y - a.y); if (l < bd) { bd = l; b = o; } }
     if (!b) continue;
     a.fix = s.t;
-    if (b.site) { b.site = Math.max(0, b.site - DT); if (!b.site) { s.dirty = true; s.ev.push({ k: 'done', x: b.x, y: b.y, type: b.type, by: a.id }); } }
+    if (b.site) { b.site = Math.max(0, b.site - DT); if (!b.site) { s.dirty = true; s.ev.push({ k: 'done', x: b.x, y: b.y, type: b.type, by: a.id }); opened(s, b); } }
     else { b.upw = Math.max(0, b.upw - DT); if (!b.upw) raise(s, b); }
   }
+}
+const newCar = () => ({ x: GX, y: GY, a: 0, hp: CAR.hp, max: CAR.hp, fuel: CAR.tank, tank: CAR.tank, cap: CAR.cap, cargo: [], wp: [], at: -1, lt: 0, gcd: 0, cd: 0, slow: 0, wt: 0, by: -1, riders: [], state: 'home', up: { ram: 0, armor: 0, lights: 0, cargo: 0, tank: 0 } });
+// A workshop or a garage that has just been finished: what it unlocks stays unlocked, whatever becomes of the building.
+function opened(s, b) {
+  if (b.type === 'shop' && !s.shop) { s.shop = 1; s.ev.push({ k: 'unlock', what: 'shop' }); }
+  if (b.type === 'garage' && !s.car) { s.car = newCar(); s.ev.push({ k: 'unlock', what: 'garage' }); }
 }
 function unput(s, b) {
   s.grid[b.tx + b.ty * N] = null; s.blds.splice(s.blds.indexOf(b), 1); s.dirty = true;
@@ -803,9 +816,9 @@ function fire(s, a, w, z, ang = Math.atan2(z.y - a.y, z.x - a.x), foes = s.zs) {
 function coins(s) {
   for (const a of s.ps) {
     if (a.gone || a.st !== 'foot') continue;
-    const o = s.finds.find(o => Math.abs(o.x - a.x) < 11 && Math.abs(o.y - a.y) < 11); if (!o) continue;
+    const o = s.finds.find(o => Math.abs(o.x - a.x) < 11 && Math.abs(o.y - a.y) < 11 && (o.k !== 'band' || fits(a, 'band'))); if (!o) continue;      // a bandage stays where it lies if the pack is full
     const n = FIND[o.k];
-    if (o.k === 'ammo') a.ammo += n; else if (o.k === 'band') s.band += n; else s.res[o.k] += n;
+    if (o.k === 'ammo') a.ammo += n; else if (o.k === 'band') a.band += n; else s.res[o.k] += n;
     s.finds.splice(s.finds.indexOf(o), 1);
     s.ev.push({ k: 'find', x: o.x, y: o.y, kind: o.k, n, by: a.id });
   }
@@ -816,7 +829,7 @@ function coins(s) {
     for (const a of who) {
       const dx = a.x - o.x, dy = a.y - o.y, l = hyp(dx, dy);
       if (l > COIN.pull) continue;
-      if (o.bag) { if (l < COIN.reach && a.st === 'foot' && a.bag.length + o.bag.length <= PLAYER.bag) { o.t = 0; a.bag.push(...o.bag); s.ev.push({ k: 'pickbag', x: o.x, y: o.y, by: a.id }); break; } continue; }
+      if (o.bag) { if (l < COIN.reach && a.st === 'foot' && used(a) + o.bag.length <= PLAYER.slots) { o.t = 0; a.bag.push(...o.bag); s.ev.push({ k: 'pickbag', x: o.x, y: o.y, by: a.id }); break; } continue; }
       if (l < COIN.reach) { o.t = 0; s.res.scrap += o.v; s.ev.push({ k: 'coin', x: o.x, y: o.y, v: o.v, by: a.id }); break; }
       o.x += dx / l * 130 * DT; o.y += dy / l * 130 * DT;
     }
@@ -990,6 +1003,7 @@ export function tileFree(s, tx, ty) {
 }
 export const bldAt = (s, tx, ty) => { const b = tx >= 0 && ty >= 0 && tx < N && ty < N ? s.grid[tx + ty * N] : null; return b && BUILD[b.type] ? b : null; };
 export const repairCost = b => ({ scrap: Math.max(1, Math.ceil((1 - b.hp / b.max) * (Math.min(12, BUILD[b.type].cost.scrap) + b.lv * 8) * .6)) });
+export const hurtBlds = s => s.blds.filter(b => !b.site && b.hp < b.max).sort((a, b) => repairCost(a).scrap - repairCost(b).scrap);      // the cheap fixes first, so a short purse mends the most
 export function sellValue(b) { const c = BUILD[b.type].cost, o = {}; for (const k in c) o[k] = Math.floor(c[k] * SELL); return o; }
 export const left = s => s.q.length + s.zs.reduce((n, z) => n + (z.lurk < 0 ? 1 : 0), 0);
 
@@ -1023,23 +1037,40 @@ export function act(s, c, who = 0) {
       if (a.st !== 'foot') return ''; if (car.state === 'wreck') return 'THE TRUCK IS BEING TOWED HOME'; if (car.by >= 0 && car.riders.length >= CAR.seats - 1) return 'THE TRUCK IS FULL';
       a.want = { k: 'board' }; if (hyp(car.x - a.x, car.y - a.y) < PLAYER.reach) board(s, a); return '';
     }
-    case 'arm': {                                      // take a weapon the camp has, or buy it first
+    case 'arm': {                                      // take a weapon in hand: one you carry, one from the stash at the bunker, or one made there
       const w = WEAPON[c.w]; if (!a || !w) return 'WHAT?';
-      if (!s.own[c.w]) { if (!atBench(s, a)) return 'MAKE IT AT THE WORKBENCH BY THE BUNKER'; const e = pay(s, w.cost); if (e) return e; s.own[c.w] = 1; s.ev.push({ k: 'bought', by: who }); }
+      if (!a.guns.includes(c.w)) {
+        if (!atBench(s, a)) return s.own[c.w] ? 'IT IS IN THE STASH AT THE BUNKER' : 'MAKE IT AT THE WORKBENCH BY THE BUNKER';
+        if (!s.own[c.w] && w.needs && !s.shop) return 'BUILD A WORKSHOP FIRST';
+        if (!fits(a, c.w)) return 'YOUR PACK IS FULL';
+        if (!s.own[c.w]) { const e = pay(s, w.cost); if (e) return e; s.own[c.w] = 1; s.ev.push({ k: 'bought', by: who }); }
+        a.guns.push(c.w);
+      }
       a.w = c.w; a.cd = Math.max(a.cd, .3); return '';
+    }
+    case 'take': case 'stow': {                        // between the pack and the stash, at the bunker
+      if (!a) return 'WHAT?'; const k = c.what; if (!atBench(s, a)) return 'THE STASH IS AT THE BUNKER';
+      if (k in WEAPON) {
+        if (c.k === 'take') { if (!s.own[k]) return 'THE CAMP HAS NONE'; if (a.guns.includes(k)) return 'YOU HAVE ONE'; if (!fits(a, k)) return 'YOUR PACK IS FULL'; a.guns.push(k); return ''; }
+        if (!a.guns.includes(k)) return 'YOU DO NOT CARRY IT'; if (a.guns.length < 2) return 'KEEP ONE WEAPON';
+        a.guns.splice(a.guns.indexOf(k), 1); if (a.w === k) a.w = a.guns[0]; return '';
+      }
+      if (k !== 'band' && !THROW[k]) return 'WHAT?';
+      if (c.k === 'take') { if (!(count(s, k) > 0)) return 'NONE IN THE STASH'; if (!fits(a, k)) return 'YOUR PACK IS FULL'; bump(s, k, -1); bump(a, k, 1); return ''; }
+      if (!(count(a, k) > 0)) return 'YOU CARRY NONE'; bump(a, k, -1); bump(s, k, 1); return '';
     }
     case 'buythr': {
       const d = THROW[c.t]; if (!d) return 'WHAT?';
-      if (s.thr[c.t] >= 9) return 'THAT IS PLENTY'; if (!atBench(s, a)) return 'MAKE IT AT THE WORKBENCH BY THE BUNKER';
+      if (s.thr[c.t] + (a ? a.thr[c.t] : 0) >= 9) return 'THAT IS PLENTY'; if (!atBench(s, a)) return 'MAKE IT AT THE WORKBENCH BY THE BUNKER';
       const e = pay(s, d.cost); if (e) return e;
-      s.thr[c.t]++; s.ev.push({ k: 'bought', by: who }); return '';
+      give(s, a, c.t, 1); s.ev.push({ k: 'bought', by: who }); return '';
     }
     case 'throw': {
       const d = THROW[c.t]; if (!a || !d || !(isFinite(c.x) && isFinite(c.y))) return 'WHAT?';
       if (a.st !== 'foot' && a.st !== 'down') return 'NOT FROM IN THERE';
-      if (!(s.thr[c.t] > 0)) return 'NONE LEFT'; if (a.tcd > 0) return '';
+      if (!(a.thr[c.t] > 0)) return 'NONE LEFT'; if (a.tcd > 0) return '';
       const far = a.st === 'down' ? THROW_R * .6 : THROW_R, dx = c.x - a.x, dy = c.y - a.y, l = hyp(dx, dy), k = l > far ? far / l : 1;
-      s.thr[c.t]--; a.tcd = .5;
+      a.thr[c.t]--; a.tcd = .5;
       s.fld.push({ k: 'fly', w: c.t, x0: a.x, y0: a.y, x: clamp(a.x + dx * k, 4, W - 4), y: clamp(a.y + dy * k, 4, W - 4), t: .45, by: who });
       s.ev.push({ k: 'throw', by: who, x: a.x, y: a.y }); return '';
     }
@@ -1059,8 +1090,15 @@ export function act(s, c, who = 0) {
     case 'start': if (s.phase !== 'build') return 'THE ROUND IS ON'; s.timer = 0; return '';
     case 'build': {
       const d = BUILD[c.type]; if (!d) return 'WHAT?';
+      if (d.needs && !s.shop) return 'BUILD A WORKSHOP FIRST';
+      if (d.one && (s.blds.some(b => b.type === c.type) || (c.type === 'shop' && s.shop) || (c.type === 'garage' && s.car))) return c.type === 'garage' ? 'YOU HAVE A TRUCK' : 'ONE IS ENOUGH';
       const e = tileFree(s, c.x | 0, c.y | 0) || pay(s, d.cost); if (e) return e;
-      const b = put(s, c.type, c.x | 0, c.y | 0); s.ev.push({ k: 'built', x: b.x, y: b.y }); return '';
+      const b = put(s, c.type, c.x | 0, c.y | 0); s.ev.push({ k: 'built', x: b.x, y: b.y }); if (!b.site) opened(s, b); return '';
+    }
+    case 'repairall': {                                // everything damaged, for as far as the scrap goes
+      const list = hurtBlds(s); if (!list.length) return 'NOTHING IS DAMAGED';
+      let n = 0; for (const b of list) { if (pay(s, repairCost(b))) break; b.hp = b.max; n++; s.ev.push({ k: 'built', x: b.x, y: b.y }); }
+      return n ? '' : 'NOT ENOUGH SCRAP';
     }
     case 'up': case 'repair': case 'sell': {
       const b = bldAt(s, c.x | 0, c.y | 0); if (!b) return 'NOTHING THERE';
@@ -1085,16 +1123,16 @@ export function act(s, c, who = 0) {
     case 'craft': {                                    // the workbench: bandages and bullets out of scrap
       const d = c.what === 'band' ? BAND : c.what === 'ammo' ? AMMO : null; if (!a || !d) return 'WHAT?';
       if (!atBench(s, a)) return 'MAKE IT AT THE WORKBENCH BY THE BUNKER';
-      if (d === BAND && s.band >= 9) return 'THAT IS PLENTY';
+      if (d === BAND && s.band + a.band >= 9) return 'THAT IS PLENTY';
       const e = pay(s, d.cost); if (e) return e;
-      if (d === BAND) s.band++; else { s.res.ammo += AMMO.n; refill(s, a); }
+      if (d === BAND) give(s, a, 'band', 1); else { s.res.ammo += AMMO.n; refill(s, a); }
       s.ev.push({ k: 'bought', by: who }); return '';
     }
     case 'band': {                                     // a bandage on yourself, wherever you are
       if (!a) return 'WHAT?'; if (a.st === 'down') return 'YOU ARE DOWN';
       const me = a, max = a.max;
-      if (me.hp >= max && !me.bleed) return 'YOU ARE NOT HURT'; if (s.band < 1) return 'NO BANDAGES';
-      s.band--; me.bleed = 0; me.hp = Math.min(max, me.hp + BAND.heal); s.ev.push({ k: 'band', by: who }); return '';
+      if (me.hp >= max && !me.bleed) return 'YOU ARE NOT HURT'; if (a.band < 1) return s.band > 0 ? 'YOUR BANDAGES ARE IN THE STASH' : 'NO BANDAGES';
+      a.band--; me.bleed = 0; me.hp = Math.min(max, me.hp + BAND.heal); s.ev.push({ k: 'band', by: who }); return '';
     }
     case 'feast': {
       if (s.feast) return 'ALREADY FEASTING';
@@ -1102,9 +1140,9 @@ export function act(s, c, who = 0) {
       s.feast = true; s.ev.push({ k: 'feast' }); return '';
     }
     case 'buycar': {
-      if (car) return 'YOU HAVE A TRUCK';
+      if (car) return 'YOU HAVE A TRUCK'; if (!s.quick) return 'BUILD A GARAGE FIRST';      // the truck comes with the garage; this is the short way round for the tests
       const e = pay(s, CAR.cost); if (e) return e;
-      s.car = { x: GX, y: GY, a: 0, hp: CAR.hp, max: CAR.hp, fuel: CAR.tank, tank: CAR.tank, cap: CAR.cap, cargo: [], wp: [], at: -1, lt: 0, gcd: 0, cd: 0, slow: 0, wt: 0, by: -1, riders: [], state: 'home', up: { ram: 0, armor: 0, lights: 0, cargo: 0, tank: 0 } };
+      s.car = newCar();
       s.ev.push({ k: 'up', x: GX, y: GY }); return '';
     }
     case 'carup': {

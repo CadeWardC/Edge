@@ -157,6 +157,15 @@ export function bld(g, b, time) {
   } else if (t === 'mine') {
     shadow(g, x + 8, y + 10, 4, 1.6); disc(g, x + 8, y + 8, 3.4); fs(g, '#333c57');
     g.fillStyle = (time * 2 | 0) % 2 ? '#ef7d57' : '#5d275d'; disc(g, x + 8, y + 8, 1.2); g.fill();
+  } else if (t === 'shop') {                             // a shed with a workbench out front and a cog on the wall
+    shadow(g, x + 9, y + 14, 8, 3); block(g, x + .8, y - 2, 14.4, 11, 6, '#c28a52', '#8a5a34', 1.6);
+    g.fillStyle = '#ffcd75'; disc(g, x + 8, y + 3.4, 2.6); g.fill(); g.stroke(); g.fillStyle = '#8a5a34'; disc(g, x + 8, y + 3.4, 1); g.fill();
+    g.fillStyle = '#94b0c2'; rr(g, x + 3, y + 11.2, 10, 2, .6); g.fill(); g.stroke();
+  } else if (t === 'garage') {                           // a tin shed with a roll-up door
+    shadow(g, x + 9, y + 14, 8, 3); block(g, x + .4, y - 3, 15.2, 12, 7, '#94b0c2', '#566c86', 1.6);
+    g.fillStyle = '#333c57'; rr(g, x + 3, y + 9.6, 10, 5.6, .8); g.fill(); g.stroke();
+    g.strokeStyle = 'rgba(244,244,244,.35)'; g.lineWidth = .6; for (const dy of [11.2, 12.8]) line(g, x + 3.6, y + dy, x + 12.4, y + dy);
+    g.fillStyle = '#ffcd75'; g.fillRect(x + 6.4, y + 1, 3.2, 1.4);
   } else {
     shadow(g, x + 9, y + 14, 8, 3);
     const c = t === 'gun' ? ['#d9b877', '#8a5a34'] : t === 'sniper' ? ['#c28a52', '#6e4428'] : t === 'flame' ? ['#566c86', '#333c57'] : ['#94b0c2', '#566c86'];

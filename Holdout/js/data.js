@@ -17,12 +17,14 @@ export const BUILD = {
   wall: { secs: 3, name: 'WALL', names: ['WOOD WALL', 'METAL WALL', 'CONCRETE WALL'], desc: 'Blocks the way. Reinforce it twice.', cost: { scrap: 5 }, up: [{ scrap: 12 }, { scrap: 26 }], hp: [70, 180, 360], block: true },
   gate: { secs: 4, name: 'GATE', desc: 'A wall your own people walk straight through. Zombies have to break it.', cost: { scrap: 8 }, up: [{ scrap: 14 }, { scrap: 28 }], hp: [60, 150, 300], block: true, gate: true },
   gun: { secs: 8, name: 'GUN TOWER', desc: 'Fast, all-round.', cost: { scrap: 25 }, up: [{ scrap: 32 }, { scrap: 60 }], hp: [90, 120, 150], range: [72, 80, 90], dmg: [7, 11, 16], rate: [2.2, 2.8, 3.4], block: true },
-  sniper: { secs: 10, name: 'SNIPER NEST', desc: 'Long range, picks the toughest.', cost: { scrap: 42 }, up: [{ scrap: 44 }, { scrap: 75 }], hp: [80, 100, 120], range: [125, 145, 165], dmg: [42, 75, 120], rate: [.45, .5, .6], block: true },
-  flame: { secs: 10, name: 'FLAMER', desc: 'Burns packs up close. Weak in rain.', cost: { scrap: 44 }, up: [{ scrap: 52 }, { scrap: 90 }], hp: [100, 130, 160], range: [40, 44, 50], dmg: [16, 24, 34], block: true },
-  light: { secs: 6, name: 'SEARCHLIGHT', desc: 'Lit zombies are seen at full range and take +25%.', cost: { scrap: 20 }, up: [{ scrap: 30 }], hp: [60, 80], range: [110, 150], arc: [.3, .42], block: true },
+  sniper: { needs: 'shop', secs: 10, name: 'SNIPER NEST', desc: 'Long range, picks the toughest.', cost: { scrap: 42 }, up: [{ scrap: 44 }, { scrap: 75 }], hp: [80, 100, 120], range: [125, 145, 165], dmg: [42, 75, 120], rate: [.45, .5, .6], block: true },
+  flame: { needs: 'shop', secs: 10, name: 'FLAMER', desc: 'Burns packs up close. Weak in rain.', cost: { scrap: 44 }, up: [{ scrap: 52 }, { scrap: 90 }], hp: [100, 130, 160], range: [40, 44, 50], dmg: [16, 24, 34], block: true },
+  light: { needs: 'shop', secs: 6, name: 'SEARCHLIGHT', desc: 'Lit zombies are seen at full range and take +25%.', cost: { scrap: 20 }, up: [{ scrap: 30 }], hp: [60, 80], range: [110, 150], arc: [.3, .42], block: true },
   fire: { secs: 3, name: 'CAMPFIRE', desc: 'Light in the dark: what comes near is seen. Sit by it and wounds close.', cost: { scrap: 10 }, up: [], hp: [40], light: 64, warm: 40, heal: 3 },
   wire: { secs: 2, name: 'BARBED WIRE', names: ['BARBED WIRE', 'RAZOR WIRE'], desc: 'Slows and cuts. Stops dogs dead.', cost: { scrap: 4 }, up: [{ scrap: 9 }], hp: [45, 110] },
-  mine: { secs: 2, name: 'LANDMINE', desc: 'One big bang.', cost: { scrap: 6 }, up: [], hp: [1], dmg: 75, rad: 26 },
+  mine: { secs: 2, name: 'LANDMINE', desc: 'One big bang.', cost: { scrap: 6 }, up: [], hp: [1], dmg: 75, rad: 26, needs: 'shop' },
+  shop: { secs: 10, name: 'WORKSHOP', desc: 'Unlocks snipers, flamers, searchlights and mines, and the bigger weapons at the bench.', cost: { scrap: 25 }, up: [], hp: [140], block: true, one: true },
+  garage: { secs: 12, name: 'GARAGE', desc: 'Puts the pickup truck back on the road: it carries far more than your pack and brings survivors home.', cost: { scrap: 50 }, up: [], hp: [160], block: true, one: true },
 };
 export const SELL = .75;
 
@@ -70,7 +72,7 @@ export const BENCH_R = 60;                                  // how close to the 
 
 // A player on foot: how fast they walk, how far and how hard they shoot, how quickly they patch up what they stand
 // next to, how close they must be to climb into the truck, and how long they lie there when they go down (longer with friends, who can get them up), and how fast they crawl.
-export const PLAYER = { hp: 100, spd: 36, work: 34, fix: 9, reach: 26, down: 8, downMp: 14, crawl: 14, revive: 2.5, bag: 4, ammo: 60 };
+export const PLAYER = { hp: 100, spd: 36, work: 34, fix: 9, reach: 26, down: 8, downMp: 14, crawl: 14, revive: 2.5, bag: 4, ammo: 60, slots: 8, stack: 3 };      // slots: what the pack holds; a weapon, a loot crate, or up to `stack` of one small thing each take one
 
 
 // What a player carries, one at a time. dmg is per hit, rate in hits a second, noise is what each one adds to the
@@ -79,9 +81,9 @@ export const WEAPON = {
   pistol: { name: 'PISTOL', desc: 'What everybody starts with.', use: 1, dmg: 9, rate: 2.2, range: 74, noise: .25 },
   bat: { name: 'SPIKED BAT', desc: 'Hits up to three at arm\'s length and knocks them back.', cost: { scrap: 15 }, dmg: 20, rate: 1.7, range: 22, noise: 0, melee: true, kb: 9 },
   crossbow: { name: 'CROSSBOW', desc: 'A long reach and a hard hit, slow to load.', cost: { scrap: 35 }, use: 1, dmg: 32, rate: .85, range: 105, noise: 0 },
-  shotgun: { name: 'SHOTGUN', desc: 'A wide blast that throws them back.', cost: { scrap: 50 }, use: 2, dmg: 15, rate: 1, range: 54, noise: 1.1, cone: .6, kb: 6 },
-  rifle: { name: 'ASSAULT RIFLE', desc: 'Fast and far.', cost: { scrap: 80 }, use: 1, dmg: 12, rate: 4, range: 90, noise: .4 },
-  flamer: { name: 'FLAMETHROWER', desc: 'Burns a crowd up close. Weak in rain.', cost: { scrap: 60 }, use: .25, dmg: 7.5, rate: 5, range: 42, noise: .08, flame: true },
+  shotgun: { needs: 'shop', name: 'SHOTGUN', desc: 'A wide blast that throws them back.', cost: { scrap: 50 }, use: 2, dmg: 15, rate: 1, range: 54, noise: 1.1, cone: .6, kb: 6 },
+  rifle: { needs: 'shop', name: 'ASSAULT RIFLE', desc: 'Fast and far.', cost: { scrap: 80 }, use: 1, dmg: 12, rate: 4, range: 90, noise: .4 },
+  flamer: { needs: 'shop', name: 'FLAMETHROWER', desc: 'Burns a crowd up close. Weak in rain.', cost: { scrap: 60 }, use: .25, dmg: 7.5, rate: 5, range: 42, noise: .08, flame: true },
 };
 // Things to throw. The camp shares one stock of each.
 // What is left when the bullets are gone.
@@ -91,7 +93,7 @@ export const THROW = {
   decoy: { name: 'NOISEMAKER', desc: 'Drags zombies to the spot.', cost: { scrap: 8 }, rad: 120, secs: 8 },
   flare: { name: 'FLARE', desc: 'Lights the dark: +25% damage in its glow.', cost: { scrap: 5 }, rad: 76, secs: 16 },
 };
-export const THROW_R = 120, START_THROW = { molotov: 1, decoy: 1, flare: 1 };
+export const THROW_R = 120, START_THROW = { molotov: 1, decoy: 0, flare: 0 }, STASH_THROW = { molotov: 0, decoy: 1, flare: 1 };      // what each player sets out with, and what waits in the stash at the bunker
 // The way out: three radio parts from the places, a tower at the camp, and one last night until the helicopter.
 export const RADIO = { parts: 3, cost: { scrap: 80 }, secs: 100, weight: 4 };
 // Kills in a row fill the rage bar; full, it makes a player faster on their feet and on the trigger for a while.

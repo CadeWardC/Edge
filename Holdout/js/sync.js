@@ -13,7 +13,7 @@ export function snap(s) {
     t: r2(s.t), round: s.round, phase: s.phase, kind: s.kind, timer: r1(s.timer), roundT: r2(s.roundT), endless: s.endless,
     res: { ...s.res }, surv: s.surv, hq: { hp: r1(s.hq.hp), max: s.hq.max }, fed: s.fed, feast: s.feast, kills: s.kills,
     wx: s.wx, night: s.night, edges: s.edges, next: s.next, qn: s.q.length,
-    noise: r1(s.noise), own: s.own, thr: s.thr, band: s.band, parts: s.parts, radio: s.radio,
+    noise: r1(s.noise), own: s.own, thr: s.thr, band: s.band, shop: s.shop, parts: s.parts, radio: s.radio,
     fi: s.finds.map(o => [o.id, r1(o.x), r1(o.y), o.k]), fo: s.fol.map(f => [f.id, r1(f.x), r1(f.y), f.to, f.ride, f.dir, f.moving ? 1 : 0]),
     c: s.coins.map(o => [o.id, r1(o.x), r1(o.y), o.v, r1(o.t)]),
     f: s.fld.map(o => [o.k, r1(o.x), r1(o.y), r2(o.t), o.w || 0, o.x0 == null ? 0 : r1(o.x0), o.y0 == null ? 0 : r1(o.y0)]),
@@ -21,7 +21,7 @@ export function snap(s) {
     z: s.zs.map(z => [z.id, z.type, r1(z.x), r1(z.y), r1(z.hp), r1(z.max), z.dir, z.lit > 0 ? 1 : 0, z.lurk < 0 ? -1 : 0]),
     car: c && { ...c, riders: (c.riders || []).slice(), x: r1(c.x), y: r1(c.y), a: r2(c.a), hp: r1(c.hp), fuel: r1(c.fuel), up: { ...c.up } },
     p: s.pois.map(p => [p.surv, p.crates, p.part, p.zin.filter(z => z.hp > 0).map(z => [z.id, z.type, r1(z.x), r1(z.y), r1(z.hp), r1(z.max), z.dir, z.awake ? 1 : 0])]),
-    a: s.ps.map(a => [r1(a.x), r1(a.y), r1(a.hp), a.st, a.dir, a.moving ? 1 : 0, a.gone ? 1 : 0, a.gx == null ? null : Math.round(a.gx), a.gx == null ? null : Math.round(a.gy), r1(a.t), a.fix ? r1(a.fix) : 0, a.stick ? 1 : 0, a.w, r2(a.rage), r1(Math.max(0, a.fury)), r1(a.rv), a.bag, Math.floor(a.ammo), r2(Math.max(0, a.search || 0)), a.bleed ? 1 : 0, a.quiet ? 1 : 0, a.seen > s.t ? 1 : 0]),
+    a: s.ps.map(a => [r1(a.x), r1(a.y), r1(a.hp), a.st, a.dir, a.moving ? 1 : 0, a.gone ? 1 : 0, a.gx == null ? null : Math.round(a.gx), a.gx == null ? null : Math.round(a.gy), r1(a.t), a.fix ? r1(a.fix) : 0, a.stick ? 1 : 0, a.w, r2(a.rage), r1(Math.max(0, a.fury)), r1(a.rv), a.bag, Math.floor(a.ammo), r2(Math.max(0, a.search || 0)), a.bleed ? 1 : 0, a.quiet ? 1 : 0, a.seen > s.t ? 1 : 0, a.guns, a.band, a.thr]),
   };
 }
 
@@ -42,7 +42,7 @@ function zombiesInto(list, rows, inside) {
 }
 
 export function apply(s, m) {
-  for (const k of ['t', 'round', 'phase', 'kind', 'timer', 'roundT', 'endless', 'res', 'surv', 'hq', 'fed', 'feast', 'kills', 'wx', 'night', 'edges', 'next', 'noise', 'own', 'thr', 'band', 'parts', 'radio']) s[k] = m[k];
+  for (const k of ['t', 'round', 'phase', 'kind', 'timer', 'roundT', 'endless', 'res', 'surv', 'hq', 'fed', 'feast', 'kills', 'wx', 'night', 'edges', 'next', 'noise', 'own', 'thr', 'band', 'shop', 'parts', 'radio']) s[k] = m[k];
   s.finds = (m.fi || []).map(([id, x, y, k]) => ({ id, x, y, k }));
   { const old = new Map(s.fol.map(f => [f.id, f])); s.fol = (m.fo || []).map(([id, x, y, to, ride, dir, mv]) => { const f = old.get(id) || { id, x, y }; f.nx = x; f.ny = y; f.to = to; f.ride = ride; f.dir = dir; f.moving = !!mv; return f; }); }
   s.coins = m.c.map(([id, x, y, v, t]) => ({ id, x, y, v, t }));
@@ -63,7 +63,7 @@ export function apply(s, m) {
     const c = s.car || (s.car = {}), { x, y, ...rest } = m.car;
     Object.assign(c, rest); aim(c, x, y, 60);
   }
-  m.a.forEach(([x, y, hp, st, dir, moving, gone, gx, gy, t, fix, stick, w, rage, fury, rv, bag, ammo, search, bleed, quiet, seen], i) => { const a = s.ps[i]; if (!a) return; if (a.st !== st) a.x = null; aim(a, x, y, 50); Object.assign(a, { hp, st, dir, moving: !!moving, gone: !!gone, gx, gy, t, fix, stick: !!stick, want: null, w, rage, fury, rv, bag: bag || [], ammo: ammo || 0, search: search || 0, bleed: bleed || 0, quiet: !!quiet, seen: seen ? m.t + .5 : 0 }); a.inp = within(s, a.x, a.y); });
+  m.a.forEach(([x, y, hp, st, dir, moving, gone, gx, gy, t, fix, stick, w, rage, fury, rv, bag, ammo, search, bleed, quiet, seen, guns, band, thr], i) => { const a = s.ps[i]; if (!a) return; if (a.st !== st) a.x = null; aim(a, x, y, 50); Object.assign(a, { hp, st, dir, moving: !!moving, gone: !!gone, gx, gy, t, fix, stick: !!stick, want: null, w, rage, fury, rv, bag: bag || [], ammo: ammo || 0, search: search || 0, bleed: bleed || 0, quiet: !!quiet, seen: seen ? m.t + .5 : 0, guns: guns || ['pistol'], band: band || 0, thr: thr || {} }); a.inp = within(s, a.x, a.y); });
   m.p.forEach(([surv, crates, part, z], i) => { const p = s.pois[i], n = p.crates.length; p.surv = surv; p.crates = crates; p.part = part; p.zin = zombiesInto(p.zin, z || [], true); if (n !== crates.length) paint(s, p); });
 }
 
