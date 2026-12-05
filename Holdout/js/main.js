@@ -165,7 +165,7 @@ function foreText() {
   const f = s.next;
   return [`TONIGHT: <em>${f.kind === 'boss' ? ZOM[bossOf(f.round)].boss : KIND[f.kind]}</em>${WX[f.wx]} · FROM <s>${f.kind === 'final' ? 'EVERY SIDE' : f.edges.map(e => EDGES[e][0]).join(' + ')}${WHY[f.why || '']}</s>`, noise, radio, buff].filter(Boolean).join(' · ');
 }
-let regNow = -1;
+let regNow = -1, pin = null;
 $('chipHp').addEventListener('click', () => { const a = s && s.ps[me]; if (a && (a.bleed || a.hp < a.max) && cmd({ k: 'band' })) sfx('up'); });
 function hud() {
   const a = s.ps[me], I = mine(s), day = $('chipDay'), hp = $('chipHp');
@@ -283,7 +283,7 @@ function best() { const b = +store.get('best') || 0, w = +store.get('wins') || 0
 function start(seed = (Math.random() * 2 ** 31) | 0, n = 1) { duskFor = -1;
   demo = null; s = create(seed, n); s.me = me; inBy = 0; evOut = []; sent = { x: 0, y: 0, at: 0 }; shot = { x: 0, y: 0, at: 0 }; aim = null; slow = 0;
   $('oAgain').hidden = net === 'guest';
-  R.setWorld(s); R.cam.sc = R.cam.def; follow = true;
+  R.setWorld(s); R.cam.sc = R.cam.def; follow = true; pin = null;
   speed = 2; acc = 0; paused = false; cache = new WeakMap();
   for (const id of ['menu', 'lobby', 'over', 'pause', 'help']) show(id, false);
   show('hud', true); document.body.classList.add('playing');
@@ -464,6 +464,12 @@ function tap(cx, cy, kind) {
     else if (kind !== 'mouse') hover = [tx, ty];
     return;
   }
+  if (R.cam.sc < R.cam.def * .7) {                      // on the map a tap sets the pin, and a tap on the pin takes it away
+    const h = within(s, wx, wy), q = h >= 0 && R.known(s.pois[h].tx, s.pois[h].ty) ? s.pois[h] : null;
+    if (pin && Math.hypot(pin.x - wx, pin.y - wy) < finger * 1.6) { pin = null; toast('PIN REMOVED'); }
+    else { pin = q ? { x: q.x, y: q.y + 14 } : { x: wx, y: wy }; sfx('up'); toast(q ? `PIN: ${POI[q.type].name}` : 'PIN SET. TAP IT AGAIN TO REMOVE'); }
+    return;
+  }
   let pi = -1, pd = finger + 14;
   pi = within(s, wx, wy); if (pi >= 0 && (!R.known(s.pois[pi].tx, s.pois[pi].ty) || within(s, s.ps[me].x, s.ps[me].y) === pi)) pi = -1;
   if (pi >= 0) {
@@ -532,7 +538,7 @@ function frame(now) {
   flash = Math.max(0, flash - dt);
   const top = demo ? 0 : $('top').offsetHeight, bottom = demo ? 0 : $('bottom').offsetHeight;
   R.cam.top += (top - R.cam.top) * Math.min(1, dt * 10); R.cam.bot += (bottom - R.cam.bot) * Math.min(1, dt * 10);
-  R.draw(ctx, s, { dt: paused ? 0 : dt, time, build: demo ? '' : build, hover, hoverOk: !!(hover && build && !tileFree(s, hover[0], hover[1])), sel: demo ? null : sel, drive, flash, top, bottom, aim: aim && aim.moved ? aim : null, shoot: shoot.x || shoot.y ? shoot : null, nome: !!demo, names: net ? names : null });
+  R.draw(ctx, s, { dt: paused ? 0 : dt, time, build: demo ? '' : build, hover, hoverOk: !!(hover && build && !tileFree(s, hover[0], hover[1])), sel: demo ? null : sel, drive, flash, top, bottom, aim: aim && aim.moved ? aim : null, shoot: shoot.x || shoot.y ? shoot : null, nome: !!demo, names: net ? names : null, pin: demo ? null : pin });
 }
 
 // ---- playing together: one phone hosts and runs the game, up to three more join with its four letters ----

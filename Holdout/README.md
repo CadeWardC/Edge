@@ -61,6 +61,8 @@ or with up to three friends holding the same camp, each on their own phone.
   the bunker, or rested by a campfire. Nights are dark: a torch lights the way you face, and a campfire lights
   the ground for the towers and mends whoever sits by it. Rain makes mud off the roads and muffles shots; fog
   shortens how far the wanderers see.
+- **The map**: the MAP tab zooms out over what has been seen, with the quarters named. Tap to plant a pin; an
+  arrow at the edge of the screen then points to it with the distance.
 - **Houses**: every place is a building on the map itself. Walk in through the door and the roof fades; there is
   no separate screen. Stand still beside a crate to search it. The bag holds four crates and slows you down; walk
   up to the truck and it goes into the back, or carry it home. Zombies wait in the rooms and wake when they see

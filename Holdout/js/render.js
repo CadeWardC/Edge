@@ -408,13 +408,23 @@ export function draw(g, s, ui) {
   for (let i = pops.length - 1; i >= 0; i--) { const p = pops[i]; p.life -= dt; if (p.life <= 0) { pops.splice(i, 1); continue; } p.y -= 14 * dt; const [x, y] = U(p.x, p.y); g.globalAlpha = Math.min(1, p.life * 3); word(p.text, p.color, x, y); }
   g.globalAlpha = 1;
 
-  // badges at the edge of the screen for what matters off it
+  if (sc < cam.def * .7) {                               // the map: the quarters of the country by name
+    const off = (s.seed % 628) / 100;
+    REGION.forEach((r, i) => { const a = (i + .5) * 1.5708 - off, [x, y] = U(HQX + Math.cos(a) * 21 * T, HQY + Math.sin(a) * 21 * T); word(r.name, 'rgba(244,244,244,.6)', x, y); });
+  }
   const top = ui.top + 16, bot = uh - ui.bottom - 16;
   const edge = (wx, wy, icon, col) => {
     const [x, y] = U(wx, wy);
     if (x > 12 && x < uw - 12 && y > top && y < bot) return;
     badge(g, Math.max(15, Math.min(uw - 15, x)), Math.max(top, Math.min(bot, y)), icon, col);
   };
+  if (ui.pin) {                                          // the pin: a flag where it stands, an arrow and the distance when it is off the screen
+    const [x, y] = U(ui.pin.x, ui.pin.y), me = s.ps[s.me], inx = x > 14 && x < uw - 14 && y > top && y < bot, px = Math.max(18, Math.min(uw - 18, x)), py = Math.max(top, Math.min(bot, y));
+    g.lineWidth = 2; g.strokeStyle = INK; g.fillStyle = '#ef5d5d'; g.lineJoin = 'round';
+    if (inx) { g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - 20); g.stroke(); g.beginPath(); g.moveTo(x, y - 20); g.lineTo(x + 12, y - 15); g.lineTo(x, y - 10); g.closePath(); g.fill(); g.stroke(); g.fillStyle = INK; g.beginPath(); g.arc(x, y, 2.4, 0, 7); g.fill(); }
+    else { const a = Math.atan2(y - py, x - px); g.save(); g.translate(px, py); g.rotate(a); g.beginPath(); g.moveTo(9, 0); g.lineTo(-6, -7); g.lineTo(-2, 0); g.lineTo(-6, 7); g.closePath(); g.fill(); g.stroke(); g.restore(); }
+    if (me && !inx) word(Math.round(Math.hypot(me.x - ui.pin.x, me.y - ui.pin.y) / T) + ' m', '#ffb3b3', Math.max(34, Math.min(uw - 34, px)), py + (py > uh / 2 ? -16 : 16));
+  }
   if (s.phase === 'wave' && s.t - s.roundT < 9 && blink) for (const e of s.edges) edge(HQX + EDGES[e][1] * 17 * T, HQY + EDGES[e][2] * 17 * T, 'skull', '#e8788a');
   for (const z of s.zs) if (ZOM[z.type].boss) edge(z.x, z.y, 'skull', PAL.o);
   if (ui.drive) s.pois.forEach(p => { if ((p.crates.length || p.surv) && known(p.tx, p.ty)) edge(p.x, p.y, p.part === 1 ? 'radio' : POI[p.type].icon, p.part === 1 ? PAL.c : PAL.w); });
