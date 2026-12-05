@@ -31,6 +31,7 @@ const costH = cost => Object.entries(cost).map(([k, v]) => ic(k) + v).join(' ');
 let cache = new WeakMap();
 function set(el, html, prop = 'innerHTML') { if (cache.get(el) !== html) { cache.set(el, html); el[prop] = html; } }
 let toastT = 0, bannerT = 0;
+let heardTold = false;
 function toast(msg, bad) { const t = $('toast'); t.textContent = msg; t.className = bad ? 'bad' : ''; t.hidden = false; toastT = 2.2; }
 function banner(title, sub, bad, secs = 2.6) { const b = $('banner'); b.firstElementChild.textContent = title; b.lastElementChild.textContent = sub || ''; b.className = bad ? 'bad' : ''; b.hidden = true; void b.offsetWidth; b.hidden = false; bannerT = secs; }
 // Everything a player does goes through here. A guest tries it on their own copy first, so a plain "no" is
@@ -192,7 +193,8 @@ function hud() {
   bb.hidden = !boss;
   if (boss) { bb.firstElementChild.style.width = Math.max(0, boss.hp / boss.max * 100).toFixed(0) + '%'; set($('bossTxt'), ZOM[boss.type].boss, 'textContent'); }
   const ready = s.thr[thrSel] ? thrSel : Object.keys(THROW).find(k => s.thr[k]);       // one thing in hand to throw, if there is anything
-  for (const k in THROW) { const b = $('th_' + k); set(b.lastElementChild, String(s.thr[k]), 'textContent'); b.hidden = k !== ready; }
+  for (const k in THROW) { const b = $('th_' + k); set(b.lastElementChild, String(s.thr[k]), 'textContent'); b.hidden = !s.thr[k]; b.classList.toggle('on', k === ready); }
+  { const b = $('bBand'), hurt = a && (a.bleed || h < mx); set(b.lastElementChild, String(s.band), 'textContent'); b.classList.toggle('no', !s.band); b.classList.toggle('want', !!hurt && s.band > 0 && (a.bleed || h < mx * .5)); }
   $('bPack').classList.toggle('fury', !!a && a.fury > 0);
 }
 
@@ -235,6 +237,9 @@ function events() {
       case 'loot': sfx('loot'); break;
       case 'find': if (e.by === me) sfx('pick'); break;
       case 'spot': if (e.by === me) sfx('die'); break;
+      case 'scream': sfx('roar'); if (e.by === me) toast('A SCREAMER SAW YOU: THEY ARE ALL COMING', true); break;
+      case 'burst': sfx('boom'); break;
+      case 'heard': if (e.by === me && !heardTold) { heardTold = true; toast('THEY HEARD THAT SHOT. A BLADE IS QUIET', true); } break;
       case 'bleed': if (e.by === me) toast(s.band ? 'YOU ARE BLEEDING. TAP YOUR HEALTH TO BANDAGE IT' : 'YOU ARE BLEEDING AND OUT OF BANDAGES. GET TO A FIRE'); break;
       case 'met': sfx('loot'); if (e.by === me) toast('SOMEBODY ALIVE. LEAD THEM BACK TO THE CAMP'); break;
       case 'lost': if (e.by === me) toast('THEY STAYED BEHIND'); break;
@@ -444,6 +449,8 @@ function sendAim(now) {
   shot = { x, y, at: now }; cmd({ k: 'aim', x, y }, true);
 }
 
+{ const b = document.createElement('button'); b.id = 'bBand'; b.className = 'thr'; b.setAttribute('aria-label', 'Use a bandage'); b.innerHTML = `${ic('band')}<b>0</b>`; $('thr').appendChild(b);
+  press(b, () => { if (cmd({ k: 'band' })) sfx('up'); }); }
 // ---- things to throw: drag from a button to where it should land and let go, or just tap the button ----
 for (const k in THROW) {
   const b = document.createElement('button'); b.id = 'th_' + k; b.className = 'thr'; b.setAttribute('aria-label', 'Throw a ' + THROW[k].name.toLowerCase());

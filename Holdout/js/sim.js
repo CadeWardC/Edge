@@ -167,7 +167,7 @@ function roam(s) {
     const at = open(s, 19, 170); if (!at) continue;
     const r = region(s, at[0], at[1]); if (rnd(s) > REGION[r].roam / 1.5) continue;
     const pack = 1 + Math.floor(rnd(s) * Math.min(5, 2.2 + s.round * .4));      // they drift about in packs
-    for (let j = 0; j < pack && k < want; j++, k++) spawn(s, r === 0 && rnd(s) < .3 ? 'dog' : s.round >= 2 && rnd(s) < .25 ? 'runner' : 'walker', at[0] + (rnd(s) - .5) * 44, at[1] + (rnd(s) - .5) * 44, mul, 99);
+    for (let j = 0; j < pack && k < want; j++, k++) spawn(s, j === 0 && s.round >= 1 && rnd(s) < .3 ? 'screamer' : r === 0 && rnd(s) < .3 ? 'dog' : s.round >= 2 && rnd(s) < .25 ? 'runner' : 'walker', at[0] + (rnd(s) - .5) * 44, at[1] + (rnd(s) - .5) * 44, mul, 99);
     k--;
   }
 }
@@ -418,6 +418,8 @@ function startRound(s) {
   if (size >= 2) w.runner = 2 + size * .4;
   if (size >= 4) w.dog = 1 + size * .35;
   if (size >= 6) w.brute = .5 + size * .15;
+  if (size >= 3) w.bloater = .5 + size * .08;
+  if (f.kind !== 'scav') { let k = 3 + round; for (const z of s.zs) if (k > 0 && z.lurk === 99 && hyp(z.x - HQX, z.y - HQY) < ROAM.join) { z.lurk = -1; z.hunt = false; k--; } }      // dark: the ones wandering near the camp come in with the rest
   for (let i = 0; i < n; i++) q.push({ t: s.t + 2 + i / n * dur + rnd(s) * 1.5, type: weighted(s, w), e: f.why === 'breach' && rnd(s) < .5 ? f.edges[0] : f.edges[Math.floor(rnd(s) * f.edges.length)], lat: (rnd(s) - .5) * 14, mul });
   if (f.kind === 'boss' || fin) {
     const tier = Math.max(1, Math.ceil(round / 5)), type = bossOf(round), bm = Math.pow(BOSS_GROW, tier - 1) * (1 + .3 * (s.np - 1)), e = f.edges[0], lat = (rnd(s) - .5) * 6, t = s.t + (fin ? 30 : 7);
@@ -507,6 +509,18 @@ function hurt(s, z, dmg, by) {
   if (s.coins.length > 140) s.coins.splice(0, s.coins.length - 140);
   if (by != null) credit(s, by, !!d.boss);
   s.ev.push({ k: 'die', x: z.x, y: z.y, type: z.type, boss: !!d.boss, c, by });
+  if (d.burst) (s.pops ||= []).push({ x: z.x, y: z.y, by });
+}
+// A bloater that has died goes off: whatever stands close is caught in it, theirs and yours.
+function pops(s) {
+  if (!s.pops || !s.pops.length) return;
+  const b = ZOM.bloater.burst, all = s.pops; s.pops = [];
+  for (const o of all) {
+    s.ev.push({ k: 'burst', x: o.x, y: o.y });
+    for (const z of s.zs) if (z.hp > 0 && hyp(z.x - o.x, z.y - o.y) < b.rad + ZOM[z.type].r) hurt(s, z, b.dmg * (ZOM[z.type].boss ? .3 : 1), o.by);
+    for (const a of s.ps) if (a.st === 'foot' && hyp(a.x - o.x, a.y - o.y) < b.rad) { a.hp -= b.dmg * .5; s.ev.push({ k: 'phit', x: a.x, y: a.y, by: a.id }); }
+    for (const q of s.blds.slice()) if (!q.site && hyp(q.x - o.x, q.y - o.y) < b.rad) hitBld(s, q, b.dmg * .5);
+  }
 }
 function boom(s, x, y, rad, dmg) {
   for (const z of s.zs) if (hyp(z.x - x, z.y - y) < rad + ZOM[z.type].r) hurt(s, z, dmg);
@@ -519,6 +533,7 @@ function hitBld(s, b, dmg) {
 }
 
 function zombies(s) {
+  pops(s);
   const car = s.car && s.car.state === 'out' ? s.car : null, g = s.grid, lures = s.fld.filter(o => o.k === 'decoy');
   for (const z of s.zs) {
     if (z.hp <= 0) continue;
@@ -539,6 +554,10 @@ function zombies(s) {
       if (l < dp && (l < dp * k || (!a.quiet && a.moving && l < SNEAK.steps))) { dp = l; pl = a; }
     }
     if (pl && !z.hunt) s.ev.push({ k: 'spot', x: z.x, y: z.y, by: pl.id });
+    if (pl && !z.hunt && d.scream && !(z.cry > s.t)) {      // a screamer has seen you: the whole neighbourhood knows where you are
+      z.cry = s.t + 8; loud(s, 3); s.ev.push({ k: 'scream', x: z.x, y: z.y, by: pl.id });
+      for (const q of s.zs) if (q !== z && q.lurk === 99 && !q.hunt && hyp(q.x - z.x, q.y - z.y) < d.scream) { q.wx = pl.x; q.wy = pl.y; q.wt = q.heard = s.t + 10; }
+    }
     if (pl) pl.seen = s.t + .5;
     z.hunt = !!pl;
     z.chase = dc < (z.chase ? 110 : 55);
@@ -551,7 +570,7 @@ function zombies(s) {
         z.wx = clamp(z.x + Math.cos(a) * l, 24, W - 24); z.wy = clamp(z.y + Math.sin(a) * l, 24, W - 24); z.wt = s.t + 4 + rnd(s) * 7;
         if (s.roof[(z.wx / T | 0) + (z.wy / T | 0) * N]) { z.wx = z.x; z.wy = z.y; }
       }
-      tx = z.wx; ty = z.wy; spd *= hyp(tx - z.x, ty - z.y) < 3 ? 0 : z.heard > s.t ? .8 : .4;
+      tx = z.wx; ty = z.wy; spd *= hyp(tx - z.x, ty - z.y) < 3 ? 0 : z.heard > s.t ? ROAM.rush : .4;
     }
     else if (z.lurk >= 0) {
       if (z.wt <= s.t) { z.wx = z.hx + (rnd(s) - .5) * 44; z.wy = z.hy + (rnd(s) - .5) * 30; z.wt = s.t + 2 + rnd(s) * 4; }
@@ -762,7 +781,7 @@ function fire(s, a, w, z, ang = Math.atan2(z.y - a.y, z.x - a.x), foes = s.zs) {
   };
   if (Math.abs(px - a.x) > 1) a.dir = px > a.x ? 1 : -1;
   loud(s, w.noise);
-  if (w.noise >= .2 && foes === s.zs) for (const q of s.zs) if (q.lurk === 99 && !q.hunt && hyp(q.x - a.x, q.y - a.y) < ROAM.hear * (wet ? .5 : 1) * Math.min(1.4, .6 + w.noise)) { q.wx = a.x; q.wy = a.y; q.wt = q.heard = s.t + 7; s.ev.push({ k: 'heard', x: q.x, y: q.y }); }      // a shot carries: the ones wandering nearby come to look
+  if (w.noise >= .2 && foes === s.zs) for (const q of s.zs) if (q.lurk === 99 && !q.hunt && hyp(q.x - a.x, q.y - a.y) < ROAM.hear * (wet ? .5 : 1) * Math.min(1.4, .6 + w.noise)) { q.wx = a.x; q.wy = a.y; q.wt = q.heard = s.t + 9; s.ev.push({ k: 'heard', x: q.x, y: q.y, by: a.id }); }      // a shot carries: the ones wandering nearby come to look
   if (w.melee) {
     let n = 0;
     for (const o of foes) if (o.hp > 0 && n < 3 && hyp(o.x - a.x, o.y - a.y) < w.range + ZOM[o.type].r + 3) { const un = !(o.in ? o.awake : o.hunt) && !ZOM[o.type].boss; if (un) s.ev.push({ k: 'sneak', x: o.x, y: o.y, by: a.id }); hit(o, w.dmg * (un ? SNEAK.kill : 1)); n++; }

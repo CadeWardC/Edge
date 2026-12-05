@@ -3,7 +3,7 @@
 // gives the same run, a camp nobody tends falls, a tended one holds, and nonsense commands are refused.
 import { create as make, step, act, left, bldAt, forecast, room, within, DT, IW, IH, DOOR } from '../js/sim.js';
 import { snap, apply, ease } from '../js/sync.js';
-import { C, N, W, GX, GY, HQX, HQY, PLAYER, BUILD, CARUP, ZOM, WEAPON, THROW, RADIO, COIN, CRATE } from '../js/data.js';
+import { C, N, W, GX, GY, HQX, HQY, PLAYER, BUILD, CARUP, ZOM, WEAPON, THROW, RADIO, COIN, CRATE, ROAM } from '../js/data.js';
 
 // Most of these build things to see what they then do, so they are put up at once; the whole runs below build them by hand.
 const create = (...a) => { const s = make(...a); s.quick = true; return s; };
@@ -563,6 +563,20 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   act(s, { k: 'bail' }, 1); ok(c.by === 2 && c.riders.join() === '0', 'a driver who leaves the game hands it over too');
   const solo = create(62); solo.timer = 1e9; solo.zs = []; solo.res.scrap = 500; act(solo, { k: 'buycar' }); solo.ps[0].x = solo.car.x + 8; solo.ps[0].y = solo.car.y + 8; act(solo, { k: 'board' });
   solo.zs.push({ ...z, id: solo.id++, x: solo.car.x + 40, y: solo.car.y, hp: 5000 }); wait(solo, 2); ok(solo.zs[0].hp < 5000, 'alone, the driver\'s gun still fires by itself');
+}
+{
+  // quiet days, loud nights: a screamer gives you away, a bloater goes off over everything near it, and the dark brings the wanderers in
+  const s = create(71); s.timer = 1e9; s.zs = []; const a = s.ps[0]; a.x = HQX + 500; a.y = HQY + 300;
+  const mk = (type, x, y, lurk, hp = ZOM[type].hp) => { const z = { id: s.id++, type, x, y, hp, max: hp, spd: 0, cd: 9, hitcd: 0, ox: 0, oy: 0, lit: 0, lurk, hx: x, hy: y, wx: x, wy: y, wt: 1e9, chase: false, dir: -1, e: -1 }; s.zs.push(z); return z; };
+  const sc = mk('screamer', a.x + 40, a.y, 99), far = mk('walker', a.x + 200, a.y, 99, 500); far.dir = 1; s.ev = []; step(s); step(s);
+  ok(s.ev.some(e => e.k === 'scream') && far.heard > s.t && Math.abs(far.wx - a.x) < 2, 'a screamer that sees you brings the ones out of sight');
+  s.zs = []; s.ev = []; const bl = mk('bloater', a.x + 60, a.y, 9), near = mk('walker', a.x + 75, a.y, 9), off = mk('walker', a.x + 140, a.y, 9); a.hp = a.max;
+  act(s, { k: 'aim', x: 1, y: 0 }); for (let i = 0; i < 12 / DT && !s.ev.some(e => e.k === 'burst'); i++) { a.ammo = 60; step(s); }
+  ok(s.ev.some(e => e.k === 'burst') && near.hp <= 0 && off.hp > 0 && a.hp === a.max, 'a bloater shot at a distance takes its neighbours with it and not you');
+  act(s, { k: 'aim', x: 0, y: 0 }); s.zs = []; s.ev = []; const b2 = mk('bloater', a.x + 12, a.y, 9, 1); b2.cd = 9; act(s, { k: 'aim', x: 1, y: 0 }); for (let i = 0; i < 3 / DT && !s.ev.some(e => e.k === 'burst'); i++) step(s); step(s);
+  ok(a.hp < a.max, 'one that bursts beside you hurts');
+  act(s, { k: 'aim', x: 0, y: 0 }); s.zs = []; const w1 = mk('walker', HQX + 200, HQY, 99), w2 = mk('walker', HQX + 900, HQY, 99); a.x = HQX; a.y = HQY + 30; s.timer = 0; for (let i = 0; i < 2 / DT && s.phase === 'build'; i++) step(s);
+  ok(s.phase !== 'build' && w1.lurk === -1 && w2.lurk === 99 && ROAM.join > 0, 'when night falls the wanderers near the camp come in with the wave');
 }
 if (failed) { console.error(failed + ' failed'); process.exit(1); }
 console.log('all good');

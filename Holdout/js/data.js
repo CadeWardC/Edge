@@ -35,6 +35,8 @@ export const ZOM = {
   butcher: { hp: 720, spd: 10, dmg: 30, rate: .8, r: 10, drop: 30, wire: .9, smash: 2, boss: 'THE BUTCHER' },
   alpha: { hp: 520, spd: 30, dmg: 14, rate: 1.5, r: 9, drop: 30, wire: .45, cut: 2, boss: 'THE ALPHA HOUND' },
   colossus: { hp: 1500, spd: 9, dmg: 45, rate: .7, r: 13, drop: 45, wire: 1, smash: 2.5, boss: 'THE COLOSSUS' },
+  screamer: { hp: 18, spd: 20, dmg: 3, rate: 1, r: 4, drop: 2, wire: .5, scream: 230 },      // wanders by day: when it sees you, every wanderer in earshot comes
+  bloater: { hp: 70, spd: 12, dmg: 8, rate: .8, r: 6, drop: 3, wire: .6, burst: { rad: 30, dmg: 28 } },      // comes at night: bursts when it dies, over friend and foe alike
   warden: { hp: 130, spd: 22, dmg: 12, rate: .9, r: 7, drop: 9, wire: .8 },      // guards a radio part, indoors
 };
 // The boss of every fifth round, in turn, each time around half as tough again.
@@ -104,6 +106,6 @@ export const REGION = [
   { name: 'THE MARSH', trees: .12, tint: 'rgba(40,96,120,.28)', find: { scrap: 1, food: 1, ammo: 2, band: 3 }, roam: 1 },
 ];
 export const FIND = { scrap: 6, food: 2, ammo: 12, band: 1, n: 80, keep: 55 };      // what one small find is worth, how many lie about at first and how many each morning tops up to
-export const ROAM = { base: 18, round: 3, max: 48, see: 60, keep: 90, hear: 150 };   // the ones that wander: how many, how far they see, and how far a shot carries
+export const ROAM = { base: 18, round: 3, max: 48, see: 60, keep: 90, hear: 200, rush: 1.1, join: 24 * 16 };   // the ones that wander: how many, how far they see, and how far a shot carries
 export const WOUND = { chance: .22, hard: .5, rate: 1.2, floor: 12 };      // a bite may open a wound: it bleeds you down to the floor until it is bandaged or you sit by a fire
 export const SNEAK = { push: .6, seen: .5, behind: .55, steps: 44, kill: 3 };   // creeping: how far the stick may be pushed, how much less they see of you, less again from behind; how far running feet carry; and what a blade does to one that has not noticed

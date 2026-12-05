@@ -139,6 +139,8 @@ export function fx(s, e) {
     case 'phit': burst(e.x, e.y - 6, PAL.r, 4, 40, .3); if (e.by === s.me) { hurtT = .2; kick(1.4, .1); } break;
     case 'pdown': burst(e.x, e.y - 6, PAL.r, 14, 60); break;
     case 'pup': burst(e.x, e.y - 6, PAL.g, 12, 50); if (e.friend != null) pop(e.x, e.y - 24, 'Up you get!', PAL.g); break;
+    case 'scream': pop(e.x, e.y - 26, 'SCREEECH!', '#ef5d5d'); burst(e.x, e.y - 6, '#f4f4f4', 14, 90); kick(2, .2); break;
+    case 'burst': burst(e.x, e.y, '#a7f070', 26, 100); burst(e.x, e.y, '#38b764', 14, 50, 1); splats.push({ x: e.x, y: e.y, r: 11, life: 20, c: 'rgba(56,183,100,.45)' }); kick(2, .2); break;
     case 'spot': pop(e.x, e.y - 20, '!', '#ef5d5d'); break;
     case 'heard': pop(e.x, e.y - 20, '?', '#ffcd75'); break;
     case 'sneak': pop(e.x, e.y - 24, 'SNEAK ATTACK', '#73eff7'); break;

@@ -96,6 +96,7 @@ const ZLOOK = {
   walker: { k: 'man', s: 1, skin: '#9bd06a', shirt: '#8a6fa8' }, runner: { k: 'man', s: .95, skin: '#d8e6a0', shirt: '#b13e53', lean: .25 },
   brute: { k: 'man', s: 1.5, skin: '#7fbf5a', shirt: '#c28a52', wide: 1.35 }, dog: { k: 'dog', s: 1, fur: '#566c86' },
   butcher: { k: 'man', s: 2.5, skin: '#c6d98a', shirt: '#f4f4f4', wide: 1.35, apron: '#b13e53' }, alpha: { k: 'dog', s: 2.2, fur: '#333c57', eye: '#ffcd75' },
+  screamer: { k: 'man', s: 1.05, skin: '#f4f4f4', shirt: '#333c57', eye: '#ef5d5d', lean: .15 }, bloater: { k: 'man', s: 1.5, skin: '#c6d98a', shirt: '#5d8a3a', wide: 1.7 },
   warden: { k: 'man', s: 1.9, skin: '#8fd3c8', shirt: '#29366f', wide: 1.3, eye: '#ef7d57' },
   colossus: { k: 'man', s: 3.6, skin: '#b48ad0', shirt: '#333c57', wide: 1.4, eye: '#ef7d57' },
 };
