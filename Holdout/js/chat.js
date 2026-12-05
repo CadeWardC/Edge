@@ -29,6 +29,15 @@ export const clean = (s, n = MAX) => (typeof s === 'string' ? s : '').replace(/[
 const colour = c => typeof c === 'string' && /^#[0-9a-f]{3,8}$/i.test(c) ? c : '#ffd166';
 
 // send(text): hand a line to the room. active(): is there a room to talk in? place: where the button sits (CSS).
+// A press that works with another finger already on the screen: phones send no "click" then, so a button is
+// fired by its own finger going down and coming up on it, and the click that may follow is ignored.
+function press(e, fn) {
+  let id = null, x = 0, y = 0, at = -1e9;
+  e.addEventListener('pointerdown', ev => { id = ev.pointerId; x = ev.clientX; y = ev.clientY; });
+  e.addEventListener('pointerup', ev => { if (ev.pointerId !== id) return; id = null; if (ev.pointerType !== 'mouse' && Math.hypot(ev.clientX - x, ev.clientY - y) < 14 && !e.disabled) { at = performance.now(); fn(ev); } });
+  e.addEventListener('pointercancel', () => { id = null; });
+  e.addEventListener('click', ev => { if (performance.now() - at > 700) fn(ev); });
+}
 export function makeChat({ send, active, place = { top: 'calc(max(10px, env(safe-area-inset-top)) + 54px)', right: 'max(12px, env(safe-area-inset-right))' }, phrases = PHRASES }) {
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; };
   document.head.append(Object.assign(el('style'), { textContent: CSS }));
@@ -66,8 +75,8 @@ export function makeChat({ send, active, place = { top: 'calc(max(10px, env(safe
     peek.textContent = ''; peek.append(...line(name, colour(m.c), text).childNodes); peek.hidden = false;
     clearTimeout(hide); hide = setTimeout(() => { peek.hidden = true; }, 4500);
   }
-  btn.onclick = () => setOpen(!open);
-  x.onclick = () => setOpen(false);
+  press(btn, () => setOpen(!open));
+  press(x, () => setOpen(false));
   form.onsubmit = e => { e.preventDefault(); say(box.value); box.value = ''; };
   // Typing must not reach the game's own keys.
   for (const t of ['keydown', 'keyup', 'keypress']) box.addEventListener(t, e => { e.stopPropagation(); if (t === 'keydown' && e.key === 'Escape') setOpen(false); });

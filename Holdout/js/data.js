@@ -52,7 +52,7 @@ export const POI = {
 };
 export const CRATE = { scrap: 14, food: 6, ammo: 24 };   // what one crate is worth at camp
 
-export const CAR = { cost: { scrap: 60 }, hp: 100, tank: 100, cap: 6, spd: 62, turn: 1.3, burn: .04 };
+export const CAR = { cost: { scrap: 60 }, hp: 100, tank: 100, cap: 6, seats: 4, spd: 62, turn: 1.3, burn: .04 };
 export const CARUP = {
   ram: { name: 'RAM PLOW', desc: 'Smash through zombies unharmed.', cost: [{ scrap: 50 }] },
   armor: { name: 'ARMOR PLATING', desc: '+50 hull, 25% less damage.', cost: [{ scrap: 50 }, { scrap: 85 }] },

@@ -664,7 +664,7 @@ function towers(s) {
 const dark = s => s.night > .4 && !s.car.up.lights;
 // whoever stays with the truck shoots at what gets close
 function guard(s, c) {
-  if (c.by >= 0) { if (c.hp <= 0) wreck(s, c); return; }      // with a driver in it, the driver does the shooting
+  if (c.by >= 0 || s.ps.reduce((n, q) => n + (q.gone ? 0 : 1), 0) > 1) { if (c.hp <= 0) wreck(s, c); return; }      // with a driver in it, or friends in the game, the truck does no shooting of its own
   c.cd -= DT;
   if (c.cd > 0) return;
   let near = null, nd = 46;
@@ -737,14 +737,14 @@ function truck(s) {
 // ---- the players: one each, on foot unless they are driving the truck or inside a place ----
 function alight(s, c, hurtBy = 0, id = c.by) {         // out of either seat; if the driver goes, whoever rode along takes the wheel
   const a = s.ps[id];
-  if (c.rider === id) c.rider = -1; else if (c.by === id) { c.by = c.rider >= 0 ? c.rider : -1; c.rider = -1; }
+  const r = c.riders.indexOf(id); if (r >= 0) c.riders.splice(r, 1); else if (c.by === id) c.by = c.riders.length ? c.riders.shift() : -1;
   if (!a || a.st !== 'car') return;
   a.st = 'foot'; a.x = clamp(c.x + 12 * (a.id % 2 ? -1 : 1), 6, W - 6); a.y = clamp(c.y + 12, 6, W - 6); a.gx = null; a.want = null; a.hp -= hurtBy;
 }
 function board(s, a) {
   const c = s.car;
-  if (!c || c.state === 'wreck' || (c.by >= 0 && c.by !== a.id && c.rider >= 0 && c.rider !== a.id)) { a.want = null; return false; }
-  if (c.by < 0 || c.by === a.id) c.by = a.id; else { c.rider = a.id; a.want = null; }      // the second one in rides along
+  if (!c || c.state === 'wreck' || (c.by >= 0 && c.by !== a.id && c.riders.length >= CAR.seats - 1 && !c.riders.includes(a.id))) { a.want = null; return false; }
+  if (c.by < 0 || c.by === a.id) c.by = a.id; else { if (!c.riders.includes(a.id)) c.riders.push(a.id); a.want = null; }      // whoever gets in after the driver rides along
   a.st = 'car'; a.gx = null; a.moving = false;
   if (a.bag.length) stow(s, a, c);                       // what they carry goes in the back
   const w = a.want; a.want = null;
@@ -827,8 +827,28 @@ function spill(s, a) {
 }
 function players(s) {
   const c = s.car, g = s.grid;
-  if (c && c.rider == null) c.rider = -1;
+  if (c && !c.riders) c.riders = [];
+  const multi = s.ps.reduce((n, q) => n + (q.gone ? 0 : 1), 0) > 1;      // with friends in the game nothing shoots for you from the truck: somebody has to ride along
   while (c && c.state === 'wreck' && c.by >= 0) alight(s, c, 30);
+  const trigger = a => {
+    a.cd -= DT;
+    if (a.cd <= 0) {
+      const w = a.ax || a.ay ? gun(s, a) : WEAPON[a.w] || WEAPON.pistol, vis = w.melee ? 1 : visMul(s), cd = 1 / (w.rate * fireMul(s) * (a.fury > 0 ? RAGE.rate : 1));
+      if (a.ax || a.ay) {                                // the aiming stick: shoot that way, at the nearest thing in the line of fire
+        const ang = Math.atan2(a.ay, a.ax), wide = w.melee ? 1.1 : w.flame ? .5 : .32;
+        const here = s.pois[a.inp], at = here ? room(here, a.x, a.y) : -1, foes = here && here.zin.length ? s.zs.concat(here.zin.filter(o => { const zt = room(here, o.x, o.y); return zt >= 0 && los(here, zt, at); })) : s.zs;      // indoors, what is in the same rooms
+        if (here && w.noise > 0) for (const o of here.zin) o.awake = true;
+        let z = null, zd = 1e9;
+        for (const o of foes) {
+          const l = hyp(o.x - a.x, o.y - a.y);
+          if (o.hp <= 0 || l >= zd || l > (o.lit > 0 ? w.range : w.range * vis) + ZOM[o.type].r) continue;
+          const da = Math.atan2(o.y - a.y, o.x - a.x) - ang;
+          if (l < 10 || Math.abs(Math.atan2(Math.sin(da), Math.cos(da))) < wide) { zd = l; z = o; }
+        }
+        a.cd = cd; spend(a, w); fire(s, a, w, z, w.cone || !z ? ang : undefined, foes);
+      } else a.cd = 0;                                   // hands off it: nobody shoots for you
+    }
+  };
   for (const a of s.ps) {
     if (a.gone) continue;
     const push = Math.min(1, hyp(a.jx || 0, a.jy || 0));                      // how far the stick is pushed, if it is
@@ -857,7 +877,7 @@ function players(s) {
         if (i >= 0) { c.at = i; s.ev.push({ k: 'parked', poi: i }); } else if (c.state === 'out' && hyp(c.x - GX, c.y - GY) < 30) c.wp.push({ x: GX, y: GY, poi: -1, home: true });
       }
     }
-    if (a.st === 'car' && c && (c.by === a.id || c.rider === a.id) && c.state !== 'wreck') {      // in the truck, driving or riding along: the gun fires by itself at what is closest
+    if (a.st === 'car' && c && c.by === a.id && !multi && c.state !== 'wreck') {      // alone at the wheel, the gun fires by itself at what is closest
       a.x = c.x; a.y = c.y; a.cd -= DT;
       if (a.cd <= 0) {
         if (c.state === 'home') refill(s, a);
@@ -866,7 +886,11 @@ function players(s) {
       }
     }
     if (a.bleed && a.st !== 'down' && a.hp > WOUND.floor) a.hp = Math.max(WOUND.floor, a.hp - WOUND.rate * DT);
-    if (a.st !== 'foot') { if (c) { a.x = c.x; a.y = c.y; } continue; }
+    if (a.st !== 'foot') {
+      if (c) { a.x = c.x; a.y = c.y; }
+      if (multi && c && a.st === 'car' && c.by !== a.id && c.state !== 'wreck') { if (c.state === 'home') refill(s, a); trigger(a); }      // riding along: the right stick shoots, as it does on foot
+      continue;
+    }
     if (push) { a.gx = clamp(a.x + a.jx / push * 24, 6, W - 6); a.gy = clamp(a.y + a.jy / push * 24, 6, W - 6); a.want = null; a.stick = true; }
     else if (a.stick) { a.stick = false; a.gx = null; }
     if (a.want && c) { a.gx = c.x; a.gy = c.y; if (hyp(c.x - a.x, c.y - a.y) < PLAYER.reach) { board(s, a); if (a.st !== 'foot') continue; } }
@@ -892,23 +916,7 @@ function players(s) {
     if (a.bag.length && c && c.state === 'out' && hyp(a.x - c.x, a.y - c.y) < PLAYER.reach) stow(s, a, c);
     if (a.bag.length && hyp(a.x - HQX, a.y - HQY) < 52) { unload(s, a.bag.splice(0)); }      // home with the bag
     if (hyp(a.x - HQX, a.y - HQY) < 52) { refill(s, a); a.bleed = 0; }      // and somebody at the bunker sees to a wound
-    a.cd -= DT;
-    if (a.cd <= 0) {
-      const w = a.ax || a.ay ? gun(s, a) : WEAPON[a.w] || WEAPON.pistol, vis = w.melee ? 1 : visMul(s), cd = 1 / (w.rate * fireMul(s) * (a.fury > 0 ? RAGE.rate : 1));
-      if (a.ax || a.ay) {                                // the aiming stick: shoot that way, at the nearest thing in the line of fire
-        const ang = Math.atan2(a.ay, a.ax), wide = w.melee ? 1.1 : w.flame ? .5 : .32;
-        const here = s.pois[a.inp], at = here ? room(here, a.x, a.y) : -1, foes = here && here.zin.length ? s.zs.concat(here.zin.filter(o => { const zt = room(here, o.x, o.y); return zt >= 0 && los(here, zt, at); })) : s.zs;      // indoors, what is in the same rooms
-        if (here && w.noise > 0) for (const o of here.zin) o.awake = true;
-        let z = null, zd = 1e9;
-        for (const o of foes) {
-          const l = hyp(o.x - a.x, o.y - a.y);
-          if (o.hp <= 0 || l >= zd || l > (o.lit > 0 ? w.range : w.range * vis) + ZOM[o.type].r) continue;
-          const da = Math.atan2(o.y - a.y, o.x - a.x) - ang;
-          if (l < 10 || Math.abs(Math.atan2(Math.sin(da), Math.cos(da))) < wide) { zd = l; z = o; }
-        }
-        a.cd = cd; spend(a, w); fire(s, a, w, z, w.cone || !z ? ang : undefined, foes);
-      } else a.cd = 0;                                   // hands off it: nobody shoots for you
-    }
+    trigger(a);
     if (!a.moving) for (const b of s.blds) if (b.hp < b.max && b.type !== 'wire' && b.type !== 'mine' && hyp(b.x - a.x, b.y - a.y) < 22) { b.hp = Math.min(b.max, b.hp + PLAYER.fix * repairMul(s) * DT); a.fix = s.t; break; }
     if (a.hp > 0 && hyp(a.x - HQX, a.y - HQY) < 44) a.hp = Math.min(a.max, a.hp + 5 * DT);
     if (a.hp <= 0) { a.st = 'down'; a.bleed = 0; a.t = s.np > 1 ? PLAYER.downMp : PLAYER.down; a.rv = 0; a.rage = 0; a.fury = 0; a.gx = null; a.want = null; spill(s, a); s.ev.push({ k: 'pdown', by: a.id, x: a.x, y: a.y }); }
@@ -993,7 +1001,7 @@ export function act(s, c, who = 0) {
     case 'board': case 'exit': {
       if (!a || !car) return 'NO TRUCK'; if (a.st === 'down') return 'YOU ARE DOWN';
       if (c.k === 'exit') { if (a.st !== 'car') return 'NOT IN THE TRUCK'; if (car.by === a.id && car.state === 'out') { car.wp = []; if (car.at < 0) car.idle = true; } alight(s, car, 0, a.id); return ''; }
-      if (a.st !== 'foot') return ''; if (car.state === 'wreck') return 'THE TRUCK IS BEING TOWED HOME'; if (car.by >= 0 && car.rider >= 0) return 'THE TRUCK IS FULL';
+      if (a.st !== 'foot') return ''; if (car.state === 'wreck') return 'THE TRUCK IS BEING TOWED HOME'; if (car.by >= 0 && car.riders.length >= CAR.seats - 1) return 'THE TRUCK IS FULL';
       a.want = { k: 'board' }; if (hyp(car.x - a.x, car.y - a.y) < PLAYER.reach) board(s, a); return '';
     }
     case 'arm': {                                      // take a weapon the camp has, or buy it first
@@ -1077,7 +1085,7 @@ export function act(s, c, who = 0) {
     case 'buycar': {
       if (car) return 'YOU HAVE A TRUCK';
       const e = pay(s, CAR.cost); if (e) return e;
-      s.car = { x: GX, y: GY, a: 0, hp: CAR.hp, max: CAR.hp, fuel: CAR.tank, tank: CAR.tank, cap: CAR.cap, cargo: [], wp: [], at: -1, lt: 0, gcd: 0, cd: 0, slow: 0, wt: 0, by: -1, rider: -1, state: 'home', up: { ram: 0, armor: 0, lights: 0, cargo: 0, tank: 0 } };
+      s.car = { x: GX, y: GY, a: 0, hp: CAR.hp, max: CAR.hp, fuel: CAR.tank, tank: CAR.tank, cap: CAR.cap, cargo: [], wp: [], at: -1, lt: 0, gcd: 0, cd: 0, slow: 0, wt: 0, by: -1, riders: [], state: 'home', up: { ram: 0, armor: 0, lights: 0, cargo: 0, tank: 0 } };
       s.ev.push({ k: 'up', x: GX, y: GY }); return '';
     }
     case 'carup': {
@@ -1105,7 +1113,7 @@ export function act(s, c, who = 0) {
       return '';
     }
     case 'bail':                                       // the player inside has left the game: nobody is in there any more
-      if (car && car.by === who && car.rider >= 0) { car.by = car.rider; car.rider = -1; }      // whoever rode along takes the wheel
+      if (car && car.by === who && car.riders.length) car.by = car.riders.shift();      // whoever rode along takes the wheel
       else if (car && car.by === who) { car.by = -1; car.idle = false; if (car.state === 'out' && !car.wp.length) car.wp.push({ x: GX, y: GY, poi: -1, home: true }); }
       if (a && a.st === 'car' && car) alight(s, car, 0, a.id);
       if (a) { spill(s, a); a.gone = true; a.st = 'down'; a.t = 1e9; }

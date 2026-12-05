@@ -47,8 +47,17 @@ const mine = () => null;                               // there is no other scre
 let ups = [], tab = 'arms', thrSel = 'molotov', duskFor = -1;
 const TABS = { arms: 'ITEMS', bench: 'BENCH', build: 'BUILD', car: 'TRUCK', camp: 'CAMP' };
 const P = $('panel');
+// A press that works with another finger already on the screen: phones send no "click" then, so a button is
+// fired by its own finger going down and coming up on it, and the click that may follow is ignored.
+function press(e, fn) {
+  let id = null, x = 0, y = 0, at = -1e9;
+  e.addEventListener('pointerdown', ev => { id = ev.pointerId; x = ev.clientX; y = ev.clientY; });
+  e.addEventListener('pointerup', ev => { if (ev.pointerId !== id) return; id = null; if (ev.pointerType !== 'mouse' && Math.hypot(ev.clientX - x, ev.clientY - y) < 14 && !e.disabled) { at = performance.now(); fn(ev); } });
+  e.addEventListener('pointercancel', () => { id = null; });
+  e.addEventListener('click', ev => { if (performance.now() - at > 700) fn(ev); });
+}
 function el(tag, cls, html, parent = P) { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; parent.appendChild(e); return e; }
-function btn(parent, html, fn, fresh) { const b = el('button', '', html, parent); b.onclick = () => { unlock(); sfx('tap'); fn(b); refresh(); }; if (fresh) ups.push(() => fresh(b)); return b; }
+function btn(parent, html, fn, fresh) { const b = el('button', '', html, parent); press(b, () => { unlock(); sfx('tap'); fn(b); refresh(); }); if (fresh) ups.push(() => fresh(b)); return b; }
 function head(title) { const h = el('h3', '', `<span>${title}</span>`); btn(h, 'X', () => open('')); return h.firstChild; }
 function refresh() { for (const f of ups) f(); }
 function open(name, keep) {
@@ -89,7 +98,7 @@ function open(name, keep) {
       btn(g, `FIX UP THE TRUCK<small>${costH(CAR.cost)}</small>`, () => { if (cmd({ k: 'buycar' })) { open('car'); toast('TAP A MARKED PLACE TO SEND THE TRUCK'); } }, x => x.classList.toggle('no', !!missing(s, CAR.cost)));
     } else {
       const c = s.car, t = head(''), g = el('div', 'grid');
-      btn(g, '', () => cmd({ k: c.by === me || c.rider === me ? 'exit' : 'board' }), x => { const inIt = c.by === me || c.rider === me; x.innerHTML = inIt ? 'GET<br>OUT' : c.by >= 0 ? 'RIDE<br>ALONG' : 'GET<br>IN'; x.classList.toggle('no', c.state === 'wreck' || (!inIt && c.by >= 0 && c.rider >= 0)); });
+      btn(g, '', () => cmd({ k: c.by === me || c.riders.includes(me) ? 'exit' : 'board' }), x => { const inIt = c.by === me || c.riders.includes(me); x.innerHTML = inIt ? 'GET<br>OUT' : c.by >= 0 ? 'RIDE<br>ALONG' : 'GET<br>IN'; x.classList.toggle('no', c.state === 'wreck' || (!inIt && c.by >= 0 && c.riders.length >= CAR.seats - 1)); });
       btn(g, 'DRIVE<br>HOME', () => cmd({ k: 'home' }), x => x.classList.toggle('no', c.state !== 'out' || (c.by >= 0 && c.by !== me)));
       btn(g, '', () => { garage = !garage; open('car', true); }, x => { x.textContent = garage ? 'CLOSE GARAGE' : 'GARAGE'; x.classList.toggle('on', garage); });
       if (garage) {
@@ -100,7 +109,7 @@ function open(name, keep) {
       ups.push(() => {
         set(t, `TRUCK · HULL ${Math.ceil(c.hp)}/${c.max} · FUEL ${Math.round(c.fuel)}/${c.tank} · CARGO ${c.cargo.length}/${c.cap}`, 'textContent');
         const other = c.by >= 0 && c.by !== me;
-        const m = c.state === 'wreck' ? '<b>Wrecked.</b> It is being towed home; the cargo is lost.' : other ? c.rider === me ? `<b>You are riding with ${nameOf(c.by)}.</b> Your gun fires by itself. Tap GET OUT to climb down.` : c.rider >= 0 ? `<b>${nameOf(c.by)} is driving with ${nameOf(c.rider)}.</b> Both seats are taken.` : `<b>${nameOf(c.by)} is driving.</b> There is a seat beside them: walk up and tap RIDE ALONG.` : c.by !== me ? (garage ? 'Upgrades are fitted while the truck is at camp.' : '<b>Nobody is in it.</b> Tap GET IN, or tap a place you have found and you will walk to the truck and drive there.') : c.at >= 0 ? `<b>Parked at the ${POI[s.pois[c.at].type].name.toLowerCase()}.</b> Tap the place to go inside.` : c.state === 'out' ? (c.wp.length && c.wp[0].home ? '<b>Heading home.</b>' : '<b>You are driving.</b>') + ' Tap a place or the ground to steer; GET OUT to go on foot.' : '<b>You are at the wheel.</b> Tap a place you have found, or the ground to drive into the dark and look for one.';
+        const m = c.state === 'wreck' ? '<b>Wrecked.</b> It is being towed home; the cargo is lost.' : other ? c.riders.includes(me) ? `<b>You are riding with ${nameOf(c.by)}.</b> Push the right stick to shoot; the truck does not shoot for you. Tap GET OUT to climb down.` : c.riders.length >= CAR.seats - 1 ? `<b>${nameOf(c.by)} is driving.</b> Every seat is taken.` : `<b>${nameOf(c.by)} is driving.</b> There is room: walk up and tap RIDE ALONG, and do the shooting.` : c.by !== me ? (garage ? 'Upgrades are fitted while the truck is at camp.' : '<b>Nobody is in it.</b> Tap GET IN, or tap a place you have found and you will walk to the truck and drive there.') : c.at >= 0 ? `<b>Parked at the ${POI[s.pois[c.at].type].name.toLowerCase()}.</b> Tap the place to go inside.` : c.state === 'out' ? (c.wp.length && c.wp[0].home ? '<b>Heading home.</b>' : '<b>You are driving.</b>') + ' Tap a place or the ground to steer; GET OUT to go on foot.' : '<b>You are at the wheel.</b> Tap a place you have found, or the ground to drive into the dark and look for one.';
         if (p.innerHTML !== m) p.innerHTML = m;
       });
     }
@@ -166,7 +175,7 @@ function foreText() {
   return [`TONIGHT: <em>${f.kind === 'boss' ? ZOM[bossOf(f.round)].boss : KIND[f.kind]}</em>${WX[f.wx]} · FROM <s>${f.kind === 'final' ? 'EVERY SIDE' : f.edges.map(e => EDGES[e][0]).join(' + ')}${WHY[f.why || '']}</s>`, noise, radio, buff].filter(Boolean).join(' · ');
 }
 let regNow = -1, pin = null, told = false;
-$('chipHp').addEventListener('click', () => { const a = s && s.ps[me]; if (a && (a.bleed || a.hp < a.max) && cmd({ k: 'band' })) sfx('up'); });
+press($('chipHp'), () => { const a = s && s.ps[me]; if (a && (a.bleed || a.hp < a.max) && cmd({ k: 'band' })) sfx('up'); });
 function hud() {
   const a = s.ps[me], I = mine(s), day = $('chipDay'), hp = $('chipHp');
   { const r = region(s, a.x, a.y); if (r !== regNow) { regNow = r; if (s.t > 2) toast(r < 0 ? 'THE CAMP' : REGION[r].name); } }
@@ -313,7 +322,7 @@ function backdrop() {                                  // behind the menu, a cam
   for (let i = 19; i <= 28; i++) for (const [x, y] of [[i, 18], [i, 29], [18, i], [29, i]]) act(s, { k: 'build', type: i % 5 === 3 ? 'wire' : 'wall', x: x + C - 24, y: y + C - 24 });
   R.setWorld(s, true);
 }
-const click = (id, fn) => { $(id).onclick = () => { unlock(); sfx('tap'); fn(); }; };
+const click = (id, fn) => press($(id), () => { unlock(); sfx('tap'); fn(); });
 click('mPlay', () => start()); click('oAgain', () => net === 'host' ? hostStart() : start()); click('oMenu', menu);
 click('oMore', () => { cmd({ k: 'endless' }); show('over', false); paused = false; });
 let helpFrom = 'menu';
@@ -480,7 +489,7 @@ function tap(cx, cy, kind) {
     toast(drive ? `${name}: PARK BY THE DOOR, GET OUT AND WALK IN` : `${name}: THE DOOR IS AT THE BOTTOM. WALK IN`);
     return;
   }
-  if (c && c.state !== 'wreck' && Math.hypot(c.x - wx, c.y - wy) < finger) { const a = s.ps[me]; if (!drive && (c.by < 0 || c.rider < 0) && a && a.st === 'foot') { if (Math.hypot(c.x - a.x, c.y - a.y) < 30) cmd({ k: 'board' }, true); else toast('WALK UP TO THE TRUCK TO GET IN'); } return open('car'); }
+  if (c && c.state !== 'wreck' && Math.hypot(c.x - wx, c.y - wy) < finger) { const a = s.ps[me]; if (!drive && (c.by < 0 || c.riders.length < CAR.seats - 1) && a && a.st === 'foot') { if (Math.hypot(c.x - a.x, c.y - a.y) < 30) cmd({ k: 'board' }, true); else toast('WALK UP TO THE TRUCK TO GET IN'); } return open('car'); }
   const b = bldAt(s, tx, ty);
   if (b && panel !== 'sel') { sel = b; return open('sel'); }
   if (!b && Math.abs(wx - HQX) < 16 && Math.abs(wy - HQY) < 16 && panel !== 'camp') return open('camp');
@@ -516,7 +525,7 @@ function frame(now) {
     if (bannerT > 0 && (bannerT -= dt) <= 0) $('banner').hidden = true;
     const a = s.ps[me];
     const was = drive; drive = !!(a && a.st === 'car' && s.car && s.car.by === me);
-    if (drive !== was) { hands.clear(); keys.clear(); stick.id = null; steer = 0; thrv = 0; pedal.gas = pedal.brake = false; push(0, 0); shift(1); }
+    if (drive !== was) { for (const id of hands.keys()) { try { stickEl.releasePointerCapture(id); } catch { } } hands.clear(); keys.clear(); stick.id = null; steer = 0; thrv = 0; pedal.gas = pedal.brake = false; push(0, 0); shift(1); }
     if (s.kind === 'final' && s.phase !== 'build' && s.timer < 7 && !mine(s)) { follow = false; R.cam.x += (HQX - R.cam.x) * Math.min(1, dt * 3); R.cam.y += (HQY - 20 - R.cam.y) * Math.min(1, dt * 3); }   // watch it land
     if (follow && a && a.st !== 'in') { R.cam.x += (a.x - R.cam.x) * Math.min(1, dt * 4); R.cam.y += (a.y - R.cam.y) * Math.min(1, dt * 4); }
     const noStick = !!panel || paused || !a || a.st === 'in' || !$('pause').hidden || !$('over').hidden;
@@ -531,7 +540,8 @@ function frame(now) {
     stickEl.style.transform = drive ? `rotate(${steer * 90}deg)` : ''; if (drive) knob.style.transform = '';      // at the wheel, the stick is a steering wheel
     $('acts').hidden = noStick; $('thr').hidden = !a || a.st === 'car';
     if (aim && (noStick || !a || a.st === 'car')) aim = null;
-    const noAim = inAim ? false : noStick || a.st !== 'foot';
+    const riding = a && a.st === 'car' && !drive && s.ps.filter(q => !q.gone).length > 1;      // riding along: the right stick shoots
+    const noAim = inAim ? false : noStick || (a.st !== 'foot' && !riding);
     if (noAim) { if (shoot.x || shoot.y) { shoot.id = null; aimAt(0, 0); } }
     aimEl.hidden = noAim; aimEl.style.bottom = up;
     sendStick(now); sendAim(now);

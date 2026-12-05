@@ -543,21 +543,26 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   ok(N >= 128 && [1, 2, 3, 4].every(seed => { const q = make(seed); return q.pois.every((p, i) => q.pois.every((o, j) => i === j || Math.abs(p.tx - o.tx) >= IW + 6 || Math.abs(p.ty - o.ty) >= IH + 6)); }), 'the map is bigger and the places stand well apart');
 }
 {
-  // two seats in the truck: one drives, one rides along and shoots; if the driver gets out the passenger has the wheel
+  // friends ride along in the truck and do the shooting; with more than one player in the game it never shoots by itself
   const s = create(61, 3); s.timer = 1e9; s.zs = []; s.res.scrap = 500; const [a, b, d] = s.ps;
   act(s, { k: 'buycar' }); const c = s.car; for (const q of s.ps) { q.x = c.x + 10; q.y = c.y + 8; }
   ok(act(s, { k: 'board' }, 0) === '' && c.by === 0 && a.st === 'car', 'the first one in drives');
-  ok(act(s, { k: 'board' }, 1) === '' && c.rider === 1 && b.st === 'car' && c.by === 0, 'the second rides along');
-  ok(/FULL/.test(act(s, { k: 'board' }, 2)) && d.st === 'foot', 'there is no third seat');
+  ok(act(s, { k: 'board' }, 1) === '' && c.riders[0] === 1 && b.st === 'car' && c.by === 0, 'the second rides along');
+  ok(act(s, { k: 'board' }, 2) === '' && c.riders.length === 2 && d.st === 'car', 'and so does the third');
   act(s, { k: 'stick', x: 0, y: -1 }, 0); act(s, { k: 'stick', x: 1, y: 0 }, 1); const x0 = c.x; wait(s, 2);
-  ok(c.x > x0 + 40 && Math.abs(b.x - c.x) < 1 && Math.abs(b.y - c.y) < 1 && Math.abs(c.a) < .01, 'the passenger goes where the truck goes, and their stick steers nothing');
+  ok(c.x > x0 + 40 && Math.abs(b.x - c.x) < 1 && Math.abs(b.y - c.y) < 1 && Math.abs(c.a) < .01, 'a passenger goes where the truck goes, and their stick steers nothing');
   act(s, { k: 'stick', x: 0, y: 0 }, 0); wait(s, .5);
   const z = { id: s.id++, type: 'walker', x: c.x + 40, y: c.y, hp: 5000, max: 5000, spd: 0, cd: 9, hitcd: 0, ox: 0, oy: 0, lit: 0, lurk: 9, hx: c.x, hy: c.y, wx: c.x + 40, wy: c.y, wt: 1e9, chase: false, dir: 1, e: -1 }; s.zs.push(z);
-  s.ev = []; wait(s, 1.5); ok(s.ev.some(e => e.k === 'shot' && e.by === 1) && s.ev.some(e => e.k === 'shot' && e.by === 0), 'both of them shoot from it');
-  s.zs = []; const g = create(61, 3); apply(g, JSON.parse(JSON.stringify(snap(s)))); ok(g.car.rider === 1 && g.ps[1].st === 'car', 'the other phones see who is in which seat');
-  ok(act(s, { k: 'exit' }, 0) === '' && a.st === 'foot' && c.by === 1 && c.rider === -1, 'when the driver gets out, the passenger has the wheel');
-  ok(act(s, { k: 'board' }, 0) === '' && c.rider === 0, 'and the old driver can ride along');
-  act(s, { k: 'bail' }, 1); ok(c.by === 0 && c.rider === -1, 'a driver who leaves the game hands it over too');
+  s.ev = []; wait(s, 2); ok(!s.ev.some(e => e.k === 'shot') && z.hp === 5000, 'with friends in the game nothing in the truck shoots by itself');
+  act(s, { k: 'aim', x: 1, y: 0 }, 1); s.ev = []; wait(s, 1.5); act(s, { k: 'aim', x: 0, y: 0 }, 1);
+  ok(s.ev.some(e => e.k === 'shot' && e.by === 1) && !s.ev.some(e => e.k === 'shot' && e.by !== 1) && z.hp < 5000, 'a passenger shoots with the aiming stick');
+  act(s, { k: 'aim', x: 1, y: 0 }, 0); s.ev = []; wait(s, 1); act(s, { k: 'aim', x: 0, y: 0 }, 0); ok(!s.ev.some(e => e.k === 'shot' && e.by === 0), 'the driver has both hands on the wheel');
+  s.zs = []; const g = create(61, 3); apply(g, JSON.parse(JSON.stringify(snap(s)))); ok(g.car.riders.join() === '1,2' && g.ps[1].st === 'car', 'the other phones see who is in it');
+  ok(act(s, { k: 'exit' }, 0) === '' && a.st === 'foot' && c.by === 1 && c.riders.join() === '2', 'when the driver gets out, the first passenger has the wheel');
+  ok(act(s, { k: 'board' }, 0) === '' && c.riders.includes(0), 'and the old driver can ride along');
+  act(s, { k: 'bail' }, 1); ok(c.by === 2 && c.riders.join() === '0', 'a driver who leaves the game hands it over too');
+  const solo = create(62); solo.timer = 1e9; solo.zs = []; solo.res.scrap = 500; act(solo, { k: 'buycar' }); solo.ps[0].x = solo.car.x + 8; solo.ps[0].y = solo.car.y + 8; act(solo, { k: 'board' });
+  solo.zs.push({ ...z, id: solo.id++, x: solo.car.x + 40, y: solo.car.y, hp: 5000 }); wait(solo, 2); ok(solo.zs[0].hp < 5000, 'alone, the driver\'s gun still fires by itself');
 }
 if (failed) { console.error(failed + ' failed'); process.exit(1); }
 console.log('all good');

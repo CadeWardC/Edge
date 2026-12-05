@@ -19,7 +19,7 @@ export function snap(s) {
     f: s.fld.map(o => [o.k, r1(o.x), r1(o.y), r2(o.t), o.w || 0, o.x0 == null ? 0 : r1(o.x0), o.y0 == null ? 0 : r1(o.y0)]),
     b: s.blds.map(b => [b.type, b.lv, r1(b.hp), b.max, b.tx, b.ty, r2(b.a), b.fire > 0 ? r2(b.fire) : 0, b.site ? r1(b.site) : 0, b.upw ? r1(b.upw) : 0]),
     z: s.zs.map(z => [z.id, z.type, r1(z.x), r1(z.y), r1(z.hp), r1(z.max), z.dir, z.lit > 0 ? 1 : 0, z.lurk < 0 ? -1 : 0]),
-    car: c && { ...c, x: r1(c.x), y: r1(c.y), a: r2(c.a), hp: r1(c.hp), fuel: r1(c.fuel), up: { ...c.up } },
+    car: c && { ...c, riders: (c.riders || []).slice(), x: r1(c.x), y: r1(c.y), a: r2(c.a), hp: r1(c.hp), fuel: r1(c.fuel), up: { ...c.up } },
     p: s.pois.map(p => [p.surv, p.crates, p.part, p.zin.filter(z => z.hp > 0).map(z => [z.id, z.type, r1(z.x), r1(z.y), r1(z.hp), r1(z.max), z.dir, z.awake ? 1 : 0])]),
     a: s.ps.map(a => [r1(a.x), r1(a.y), r1(a.hp), a.st, a.dir, a.moving ? 1 : 0, a.gone ? 1 : 0, a.gx == null ? null : Math.round(a.gx), a.gx == null ? null : Math.round(a.gy), r1(a.t), a.fix ? r1(a.fix) : 0, a.stick ? 1 : 0, a.w, r2(a.rage), r1(Math.max(0, a.fury)), r1(a.rv), a.bag, Math.floor(a.ammo), r2(Math.max(0, a.search || 0)), a.bleed ? 1 : 0, a.quiet ? 1 : 0, a.seen > s.t ? 1 : 0]),
   };
