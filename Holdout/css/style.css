@@ -193,7 +193,7 @@ button:active { transform: translateY(1px); box-shadow: inset 0 2px 0 rgba(0, 0,
 .grid.strip { grid-template-columns: repeat(4, minmax(0, 1fr)); } .grid.strip button small { font-size: 9px; white-space: normal; }
 
 /* one card in the top right: you, then the camp */
-#chipHp { font-size: 12px; gap: 7px; padding: 5px 10px; } #chipHp span { display: flex; align-items: center; gap: 3px; } #chipHp span.low { color: #ef7d57; } #chipHp .ic { margin: 0; } #chipHp u { width: 1px; align-self: stretch; background: rgba(255, 255, 255, .22); }
+#chipHp { font-size: 11.5px; gap: 5px; padding: 5px 8px; } #chipHp span { display: flex; align-items: center; gap: 3px; } #chipHp span.low { color: #ef7d57; } #chipHp .ic { margin: 0; } #chipHp u { width: 1px; align-self: stretch; background: rgba(255, 255, 255, .22); }
 #chipCar { font-size: 11px; min-height: 28px; padding: 4px 10px; gap: 7px; } #chipCar span { display: flex; align-items: center; gap: 3px; } #chipCar span.low { color: #ef7d57; } #chipCar .ic { margin: 0; }
 #chipHp small { font-size: 9px; opacity: .65; margin-left: 1px; }
 
@@ -204,3 +204,7 @@ button:active { transform: translateY(1px); box-shadow: inset 0 2px 0 rgba(0, 0,
 .chop.hit { animation: chopHit .25s; } .chop.miss { animation: chopMiss .25s; }
 @keyframes chopHit { 0% { border-color: #a7f070; transform: scale(1.03); } 100% { border-color: #333c57; transform: none; } }
 @keyframes chopMiss { 0% { border-color: #ef7d57; transform: translateX(-4px); } 50% { transform: translateX(4px); } 100% { border-color: #333c57; transform: none; } }
+
+/* the people of the camp: one card each, coloured by their work */
+#panel h4 { margin: 10px 0 6px; font-size: 12px; letter-spacing: .08em; color: #ffcd75; } #panel h4 small { font-weight: 400; letter-spacing: 0; opacity: .6; margin-left: 6px; color: #f4f4f4; }
+.people button.builder { border-color: #ffcd75; } .people button.cook { border-color: #f4f4f4; } .people button.watch { border-color: #41a6f6; }

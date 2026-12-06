@@ -1,12 +1,12 @@
 // node Holdout/test/sim.test.mjs
 // Plays whole runs without a browser: a boss every fifth round and a scavenging round after it, the same seed
 // gives the same run, a camp nobody tends falls, a tended one holds, and nonsense commands are refused.
-import { create as make, used, fits, step, act, left, bldAt, forecast, room, within, DT, IW, IH, DOOR } from '../js/sim.js';
+import { upkeep, rifles, create as make, used, fits, step, act, left, bldAt, forecast, room, within, DT, IW, IH, DOOR } from '../js/sim.js';
 import { snap, apply, ease, slim } from '../js/sync.js';
-import { C, N, W, GX, GY, HQX, HQY, PLAYER, BUILD, CARUP, ZOM, WEAPON, THROW, RADIO, COIN, CRATE, ROAM, CAR, TREE } from '../js/data.js';
+import { C, N, W, GX, GY, HQX, HQY, PLAYER, BUILD, CARUP, ZOM, WEAPON, THROW, RADIO, COIN, CRATE, ROAM, CAR, TREE, CREW } from '../js/data.js';
 
 // Most of these build things to see what they then do, so they are put up at once; the whole runs below build them by hand.
-const create = (...a) => { const s = make(...a); s.quick = true; s.shop = 1; for (const p of s.ps) p.thr = { molotov: 1, decoy: 1, flare: 1 }; return s; };      // ...with the workshop's things unlocked and one of everything to throw
+const create = (...a) => { const s = make(...a); s.quick = true; s.shop = 1; s.crewN = 1; for (const p of s.ps) p.thr = { molotov: 1, decoy: 1, flare: 1 }; return s; };      // ...with the workshop's things unlocked and one of everything to throw
 let failed = 0;
 const ok = (cond, msg) => { if (!cond) { failed++; console.error('FAIL', msg); } else console.log('ok  ', msg); };
 
@@ -57,6 +57,7 @@ function scavenge(s) {
   if (st.k === 'back') { if (c.state === 'home') st.k = ''; else if (me.st === 'car' ? !c.wp.length : !me.want) act(s, { k: 'home' }); }
 }
 function bot(s, o) {
+  s.crew.forEach((m, i) => { const want = i === 0 ? 'builder' : i === 4 ? 'cook' : 'watch'; if (m.st === 'ok' && m.job !== want) act(s, { k: 'job', id: m.id, job: want }); });      // one builds, the fourth cooks, the rest keep watch
   if (s.hq.hp < s.hq.max - 90) act(s, { k: 'mend' });
   const keep = s.car && !s.radio && !s.endless ? RADIO.cost.scrap : 0, save = s.res.scrap < keep + 30;     // once there is a truck, some materials are put by for the radio
   if (s.parts >= RADIO.parts && s.phase === 'build' && s.round >= (o.call || 9)) act(s, { k: 'radio' });
@@ -517,7 +518,7 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
 }
 {
   // nothing puts itself up: somebody has to stand by it; roads end at the doors; every kind of place is laid out its own way
-  const s = make(41); s.timer = 1e9; s.zs = []; const a = s.ps[0]; s.res.scrap = 500;
+  const s = make(41); s.crewN = 1; s.timer = 1e9; s.zs = []; const a = s.ps[0]; s.res.scrap = 500;      // nobody at the camp is a builder here
   ok(act(s, { k: 'build', type: 'gun', x: C + 5, y: C }) === '', 'a tower is placed');
   const b = s.blds[0]; a.x = HQX - 150; a.y = HQY; wait(s, 12);
   ok(b.site === BUILD.gun.secs, 'left alone it does not build itself');
@@ -654,6 +655,31 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   ok(!a.gone && a.st === 'foot' && a.hp === a.max && a.band === 2 && Math.hypot(a.x - GX, a.y - GY) < 40, 'and with the same code they are back as themselves, at the bunker, with what they carried');
   const f = make(85, 2); apply(f, JSON.parse(JSON.stringify(snap(h))), 1);
   ok(f.map[i] === 0 && !f.ps[1].gone && f.ps[1].band === 2, 'their phone is told the whole camp afresh');
+}
+// ---- the people of the camp: each has a job, and out in the open they can be pulled down ----
+{
+  const s = make(86); s.timer = 1e9; s.zs = []; s.surv = 4; s.res.scrap = 500; const a = s.ps[0]; step(s);
+  const [b1, w1, w2, w3] = s.crew;
+  ok(s.crew.length === 4 && b1.job === 'builder' && w1.job === 'watch' && rifles(s) === Math.min(3, Object.keys(s.own).length + 1), 'the first of them builds, the rest keep watch from the bunker');
+  ok(act(s, { k: 'job', id: w3.id, job: 'cook' }) === '' && act(s, { k: 'job', id: w3.id, job: 'king' }) === 'WHAT WORK?' && act(s, { k: 'job', id: -5, job: 'cook' }) !== '', 'a tap gives somebody other work');
+  ok(upkeep(s) === 3, 'a cook makes four mouths eat like three');
+  a.hp = 20; a.x = HQX; a.y = HQY + 30; wait(s, 2); const fast = a.hp; act(s, { k: 'job', id: w3.id, job: 'watch' }); a.hp = 20; wait(s, 2);
+  ok(fast > a.hp + 5, 'and with a medic at the bunker you are patched up far faster');
+  act(s, { k: 'build', type: 'gun', x: C + 5, y: C }); const g = s.blds.find(b => b.type === 'gun'); a.x = HQX - 150; a.y = HQY;
+  wait(s, BUILD.gun.secs + 8);
+  ok(!g.site && Math.hypot(a.x - g.x, a.y - g.y) > 100, 'the builder walks over and puts up what was marked out, with nobody else near');
+  g.hp = g.max * .5; wait(s, 4); ok(g.hp > g.max * .5 + 10, 'and mends what is broken');
+  g.hp = g.max; wait(s, 6);
+  const z = { id: s.id++, type: 'walker', x: b1.x + 12, y: b1.y, hp: 1e5, max: 1e5, spd: 16, cd: 0, hitcd: 0, ox: 0, oy: 0, lit: 0, lurk: -1, hx: 0, hy: 0, wx: 0, wy: 0, wt: 0, chase: false, dir: 1, e: -1 }; s.zs.push(z);
+  for (let i = 0; i < 40 / DT && b1.st !== 'down'; i++) step(s);
+  ok(b1.st === 'down' && s.ev.length >= 0 && w1.hp === CREW.hp, 'caught in the open a survivor is pulled down; those in the bunker are safe');
+  s.zs = []; ok(act(s, { k: 'job', id: b1.id, job: 'watch' }) === 'THEY ARE DOWN: GET TO THEM', 'and can be given no work');
+  const h = make(86); apply(h, JSON.parse(JSON.stringify(snap(s))));
+  ok(h.crew.length === 4 && h.crew[0].st === 'down' && h.crew[0].job === 'builder' && Math.abs(h.crew[0].x - b1.x) < 1, 'the other phones see them, and where they lie');
+  a.x = b1.x + 6; a.y = b1.y; wait(s, CREW.revive + .2);
+  ok(b1.st === 'ok' && b1.hp > 0 && s.surv === 4, 'a player standing by them gets them up');
+  b1.st = 'down'; b1.t = 1; a.x = HQX - 200; wait(s, 1.5);
+  ok(s.surv === 3 && s.crew.length === 3 && !s.crew.includes(b1), 'left lying too long they are lost');
 }
 if (failed) { console.error(failed + ' failed'); process.exit(1); }
 console.log('all good');

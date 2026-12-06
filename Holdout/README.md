@@ -144,3 +144,7 @@ nonsense commands being refused. The second checks that every file the page and 
 - **Trees, rejoining, a bigger map.** Tap a tree beside you for a timing game that fells it for scrap (and makes
   noise). The map is 176 tiles across. Room codes are four-letter words, and a guest who drops out can join
   again with the same word to get their survivor back.
+
+- **The people of the camp.** Each survivor is a figure with a job set from the CAMP sheet: on watch (shoots from
+  the bunker), builder (puts up and mends), or cook and medic (food goes further, faster healing at the bunker).
+  Those outside can be pulled down and must be revived by a player or are lost.

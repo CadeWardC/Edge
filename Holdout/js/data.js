@@ -109,6 +109,10 @@ export const REGION = [
 ];
 export const FIND = { scrap: 6, food: 2, ammo: 12, band: 1, n: 80, keep: 55 };      // what one small find is worth, how many lie about at first and how many each morning tops up to
 export const ROAM = { base: 28, round: 4, max: 66, see: 60, keep: 90, hear: 200, rush: 1.1, join: 24 * 16 };   // the ones that wander: how many, how far they see, and how far a shot carries
+// The people of the camp. Each has a job: on WATCH they shoot from the bunker; a BUILDER walks out to put up what is
+// marked and mend what is broken; a COOK makes the food go further and patches people up at the bunker far faster.
+export const JOBS = { watch: { name: 'ON WATCH', desc: 'Shoots from the bunker, safe inside' }, builder: { name: 'BUILDER', desc: 'Puts up what you mark out and mends what is broken' }, cook: { name: 'COOK AND MEDIC', desc: 'Food goes a quarter further; you heal far faster at the bunker' } };
+export const CREW = { hp: 40, spd: 30, down: 45, revive: 2.5, fix: 7, cook: .25, cooks: 2, heal: 8, see: 44 };
 export const TREE = { scrap: 3, hits: 3, reach: 30, noise: 1.5, hear: 150 };      // an axe to a tree: what it gives, how many clean swings, and how far the chopping carries
 export const WOUND = { chance: .22, hard: .5, rate: 1.2, floor: 12 };      // a bite may open a wound: it bleeds you down to the floor until it is bandaged or you sit by a fire
 export const SNEAK = { push: .6, seen: .5, behind: .55, steps: 44, kill: 3 };   // creeping: how far the stick may be pushed, how much less they see of you, less again from behind; how far running feet carry; and what a blade does to one that has not noticed

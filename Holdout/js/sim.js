@@ -1,7 +1,7 @@
 // The game itself: the camp, the rounds, the zombies, the towers and the truck. No DOM and no network, so the
 // same code runs in the browser and in the headless tests. Everything the player does comes in through act(),
 // and every random number comes from the seed, so a run can be replayed (and later shared between phones).
-import { T, N, C, W, HQX, HQY, GX, GY, BUILD_R, START, BUILD, SELL, ZOM, BOSSES, BOSS_GROW, POI, CRATE, CAR, CARUP, RES_NAME, BAND, AMMO, MEND, BENCH_R, KNIFE, PLAYER, WEAPON, THROW, THROW_R, START_THROW, STASH_THROW, RADIO, RAGE, COIN, NOISE, DAY, REGION, FIND, ROAM, WOUND, SNEAK, TREE } from './data.js';
+import { T, N, C, W, HQX, HQY, GX, GY, BUILD_R, START, BUILD, SELL, ZOM, BOSSES, BOSS_GROW, POI, CRATE, CAR, CARUP, RES_NAME, BAND, AMMO, MEND, BENCH_R, KNIFE, PLAYER, WEAPON, THROW, THROW_R, START_THROW, STASH_THROW, RADIO, RAGE, COIN, NOISE, DAY, REGION, FIND, ROAM, WOUND, SNEAK, TREE, CREW, JOBS } from './data.js';
 
 export const DT = 1 / 30;
 export const IW = 11, IH = 13, DOOR = 5 + (IH - 1) * IW;      // the inside of a place: tiles across and down, and its door
@@ -79,7 +79,7 @@ export function create(seed, players = 1) {
     grid: new Array(N * N).fill(null), blds: [], zs: [], q: [], car: null, pois: [], map: new Uint8Array(N * N),
     ps: [], sol: new Uint8Array(N * N), roof: new Uint8Array(N * N),
     finds: [], fol: [], noise: 0, own: { pistol: 1 }, thr: { ...STASH_THROW }, coins: [], fld: [], parts: 0, radio: 0, breach: [0, 0, 0, 0], scav: [0, 0, 0, 0], mem: -1,
-    wx: 'clear', night: 0, edges: [], next: null, ev: [], dirty: true, flow: new Float32Array(N * N), nxt: new Int32Array(N * N), cut: [], chops: {},
+    wx: 'clear', night: 0, edges: [], next: null, ev: [], dirty: true, flow: new Float32Array(N * N), nxt: new Int32Array(N * N), cut: [], chops: {}, crew: [],
   };
   for (const [x, y] of [[C - 1, C - 1], [C, C - 1], [C - 1, C], [C, C]]) s.grid[x + y * N] = HQ;
   s.grid[C - 1 + (C + 1) * N] = PAD; s.grid[C + (C + 1) * N] = PAD;
@@ -448,9 +448,11 @@ function startRound(s) {
   s.ev.push({ k: 'round', round, kind: f.kind, boss: f.kind === 'boss' ? ZOM[bossOf(round)].boss : '', loud: Math.round(nm * 100), why: f.why });
 }
 
-export const upkeep = s => s.surv;
+const jobs = (s, job) => s.crew.reduce((n, m) => n + (m.job === job && m.st === 'ok' ? 1 : 0), 0);
+export const cooks = s => Math.min(CREW.cooks, jobs(s, 'cook'));
+export const upkeep = s => Math.max(1, Math.ceil(s.surv * (1 - CREW.cook * cooks(s))));      // a cook makes the food go further
 export const feastCost = s => 8 + 2 * s.surv;
-export const rifles = s => Math.max(1, Math.min(s.surv, Object.keys(s.own).length + 1));
+export const rifles = s => Math.min(s.crew.length ? jobs(s, 'watch') : s.surv, Object.keys(s.own).length + 1);      // those on watch, if the camp has a weapon for them
 // The gun in a player's hands, or the knife when there is nothing left to put in it. A box of ammo in the bag is
 // broken open on the spot.
 function gun(s, a, bag = a.bag) {
@@ -569,6 +571,7 @@ function zombies(s) {
       const l = hyp(z.x - a.x, z.y - a.y), back = (a.x - z.x) * z.dir < 0, k = z.hunt ? 1 : (a.quiet ? SNEAK.seen : 1) * (back ? SNEAK.behind : 1);
       if (l < dp && (l < dp * k || (!a.quiet && a.moving && l < SNEAK.steps))) { dp = l; pl = a; }
     }
+    let cw = null; if (!pl) { let dm = Math.min(dp, CREW.see); for (const m of s.crew) if (m.st === 'ok' && m.job !== 'watch') { const l = hyp(z.x - m.x, z.y - m.y); if (l < dm) { dm = l; cw = m; } } if (cw) dp = dm; }      // nobody of yours in sight: the camp's people will do
     if (pl && !z.hunt) s.ev.push({ k: 'spot', x: z.x, y: z.y, by: pl.id });
     if (pl && !z.hunt && d.scream && !(z.cry > s.t)) {      // a screamer has seen you: the whole neighbourhood knows where you are
       z.cry = s.t + 8; loud(s, 3); s.ev.push({ k: 'scream', x: z.x, y: z.y, by: pl.id });
@@ -579,6 +582,7 @@ function zombies(s) {
     z.chase = dc < (z.chase ? 110 : 55);
     if (lu) { tx = lu.x + z.ox; ty = lu.y + z.oy; direct = true; }                      // a noisemaker: nothing else matters
     else if (pl && dp <= dc && !(Math.abs(z.x - HQX) < 18 + d.r && Math.abs(z.y - HQY) < 18 + d.r)) { tx = pl.x; ty = pl.y; direct = true; if (dp < d.r + 8) atk = pl; }
+    else if (cw) { tx = cw.x; ty = cw.y; direct = true; if (dp < d.r + 8) atk = cw; }
     else if (z.chase) { tx = car.x; ty = car.y; if (dc < d.r + 10) atk = car; }
     else if (wild) {
       if (z.wt <= s.t) {
@@ -613,9 +617,10 @@ function zombies(s) {
     if (atk) {
       if (z.cd <= 0) {
         z.cd = 1 / d.rate;
-        if (z.e >= 0 && atk !== pl && atk !== car) s.breach[z.e] += d.dmg * (atk === HQ ? 3 : 1);      // remembered for the next wave
+        if (z.e >= 0 && atk !== pl && atk !== car && atk !== cw) s.breach[z.e] += d.dmg * (atk === HQ ? 3 : 1);      // remembered for the next wave
         if (atk === HQ) { s.hq.hp -= d.dmg; s.ev.push({ k: 'hqhit' }); }
         else if (atk === pl) { pl.hp -= d.dmg * .55; s.ev.push({ k: 'phit', x: pl.x, y: pl.y, by: pl.id }); wound(s, pl, d); }
+        else if (atk === cw) { cw.hp -= d.dmg * .55; cw.hit = s.t; s.ev.push({ k: 'phit', x: cw.x, y: cw.y }); if (cw.hp <= 0) { cw.hp = 0; cw.st = 'down'; cw.t = CREW.down; cw.rv = 0; s.ev.push({ k: 'cdown', x: cw.x, y: cw.y }); } }
         else if (atk === car) { car.hp -= d.dmg * .6 * (1 - .25 * car.up.armor); s.ev.push({ k: 'carhit', x: car.x, y: car.y }); }
         else hitBld(s, atk, d.dmg * (d.smash || 1));
       }
@@ -683,16 +688,53 @@ function towers(s) {
   }
   // the survivors in the bunker shoot too, one rifle each
   s.hqcd -= DT;
-  if (s.hqcd <= 0) {
+  if (s.hqcd <= 0 && rifles(s) > 0) {
     const z = target(s, HQX, HQY, 84, vis, false);
     if (!z) s.hqcd = .15;
-    else { s.hqcd = 1 / (.9 * rifles(s) * fr); s.ev.push({ k: 'shot', w: 'hq', x: HQX, y: HQY - 8, tx: z.x, ty: z.y - 4 }); hurt(s, z, 8 * (z.lit > 0 ? 1.25 : 1)); }
+    else { s.hqcd = 1 / (2 * rifles(s) * fr); s.ev.push({ k: 'shot', w: 'hq', x: HQX, y: HQY - 8, tx: z.x, ty: z.y - 4 }); hurt(s, z, 8 * (z.lit > 0 ? 1.25 : 1)); }
   }
-  // and they patch up whatever is most damaged
-  let worst = null, wr = 1;
-  for (const b of s.blds) if (b.type !== 'wire' && b.hp < b.max && b.hp / b.max < wr) { wr = b.hp / b.max; worst = b; }
-  if (worst) worst.hp = Math.min(worst.max, worst.hp + s.surv * 2 * repairMul(s) * DT);
   if (s.fed > 0 && s.hq.hp < s.hq.max) s.hq.hp = Math.min(s.hq.max, s.hq.hp + .5 * DT);
+}
+
+// ---- the people of the camp ----
+function crew(s) {
+  const L = s.crew;
+  while (L.length < s.surv) { const n = L.length; L.push({ id: s.id++, n: (s.crewN = (s.crewN || 0) + 1), job: s.crewN === 1 ? 'builder' : 'watch', x: HQX + ((n % 5) - 2) * 9, y: HQY + 26, hp: CREW.hp, st: 'ok', t: 0, rv: 0, dir: 1, moving: false, fix: 0 }); }
+  while (L.length > s.surv) { let i = L.findIndex(m => m.st === 'ok' && m.job === 'watch'); L.splice(i < 0 ? L.length - 1 : i, 1); }      // somebody walked away hungry
+  const g = s.grid, spot = (m, k) => [HQX + (k ? 24 : -24) + ((m.n % 3) - 1) * 7, HQY + 27 + (m.n % 2) * 6];
+  const walk = (m, gx, gy) => {
+    if (!m.path || s.t - m.pt > 1 || hyp(gx - m.px, gy - m.py) > 6) { m.gx = gx; m.gy = gy; route(s, m); }
+    while (m.path.length && clearWay(s, m.x, m.y, ...(m.path.length > 1 ? mid(m.path[1]) : [gx, gy]), false, 4.6)) m.path.shift();
+    const [tx, ty] = m.path.length ? mid(m.path[0]) : [gx, gy], dx = tx - m.x, dy = ty - m.y, l = hyp(dx, dy);
+    if (l < 1.5) { if (m.path.length) m.path.shift(); return; }
+    const mv = Math.min(l, CREW.spd * DT); shove(s, m, dx / l * mv, dy / l * mv); m.moving = true; if (Math.abs(dx) > 1) m.dir = dx > 0 ? 1 : -1;
+  };
+  for (let i = L.length - 1; i >= 0; i--) {
+    const m = L[i]; m.moving = false;
+    if (m.st === 'down') {                               // down: a player kneeling by them gets them up; left too long they are lost
+      m.t -= DT;
+      const f = s.ps.find(a => !a.gone && a.st === 'foot' && hyp(a.x - m.x, a.y - m.y) < 18);
+      m.rv = f ? m.rv + DT : 0;
+      if (m.rv >= CREW.revive) { m.st = 'ok'; m.hp = CREW.hp * .5; m.rv = 0; s.ev.push({ k: 'cup', x: m.x, y: m.y, by: f.id }); }
+      else if (m.t <= 0) { L.splice(i, 1); s.surv--; s.ev.push({ k: 'clost', x: m.x, y: m.y }); }
+      continue;
+    }
+    if (s.t - (m.hit || -9) > 4) m.hp = Math.min(CREW.hp, m.hp + 2 * DT);
+    if (m.job === 'watch') { m.x = HQX; m.y = HQY + 22; m.path = null; continue; }      // inside the bunker, at a loophole
+    if (m.job === 'cook') { const [x, y] = spot(m, 0); if (hyp(x - m.x, y - m.y) > 3) walk(m, x, y); continue; }
+    // a builder: what is marked out first, then whatever is most broken, the nearest of them; but not with the dead upon them
+    const near = (x, y, r) => s.zs.some(z => z.hp > 0 && hyp(z.x - x, z.y - y) < r && clearWay(s, z.x, z.y, x, y, false));      // behind a wall that still stands they keep working
+    let b = null, bd = 1e9;
+    if (near(m.x, m.y, 46)) { m.at = null; const [x, y] = spot(m, 1); if (hyp(x - m.x, y - m.y) > 3) walk(m, x, y); continue; }      // they fall back to the bunker
+    for (const o of s.blds) { if (!(o.site || o.upw) && !(o.hp < o.max - .5 && o.type !== 'wire' && o.type !== 'mine')) continue; const l = hyp(o.x - m.x, o.y - m.y) + (o.site || o.upw ? 0 : 400) + (L.some(q => q !== m && q.at === o) ? 60 : 0); if (l < bd) { bd = l; b = o; } }
+    m.at = b;
+    if (!b) { const [x, y] = spot(m, 1); if (hyp(x - m.x, y - m.y) > 3) walk(m, x, y); continue; }
+    if (hyp(b.x - m.x, b.y - m.y) > 19) { walk(m, b.x + (m.x < b.x ? -13 : 13), b.y + 3); if (hyp(b.x - m.x, b.y - m.y) > 26) continue; }
+    m.fix = s.t; m.dir = b.x >= m.x ? 1 : -1;
+    if (b.site) { b.site = Math.max(0, b.site - DT); if (!b.site) { s.dirty = true; s.ev.push({ k: 'done', x: b.x, y: b.y, type: b.type }); opened(s, b); } }
+    else if (b.upw) { b.upw = Math.max(0, b.upw - DT); if (!b.upw) raise(s, b); }
+    else b.hp = Math.min(b.max, b.hp + CREW.fix * repairMul(s) * DT);
+  }
 }
 
 // ---- the truck ----
@@ -976,7 +1018,7 @@ function players(s) {
     if (hyp(a.x - HQX, a.y - HQY) < 52) { refill(s, a); a.bleed = 0; }      // and somebody at the bunker sees to a wound
     trigger(a);
     if (!a.moving) for (const b of s.blds) if (b.hp < b.max && b.type !== 'wire' && b.type !== 'mine' && hyp(b.x - a.x, b.y - a.y) < 22) { b.hp = Math.min(b.max, b.hp + PLAYER.fix * repairMul(s) * DT); a.fix = s.t; break; }
-    if (a.hp > 0 && hyp(a.x - HQX, a.y - HQY) < 44) a.hp = Math.min(a.max, a.hp + 5 * DT);
+    if (a.hp > 0 && hyp(a.x - HQX, a.y - HQY) < 44) a.hp = Math.min(a.max, a.hp + (5 + CREW.heal * cooks(s)) * DT);
     if (a.hp <= 0) { a.st = 'down'; a.bleed = 0; a.t = s.np > 1 ? PLAYER.downMp : PLAYER.down; a.rv = 0; a.rage = 0; a.fury = 0; a.gx = null; a.want = null; spill(s, a); s.ev.push({ k: 'pdown', by: a.id, x: a.x, y: a.y }); }
   }
 }
@@ -1001,6 +1043,7 @@ export function step(s) {
   towers(s);
   truck(s);
   players(s);
+  crew(s);
   fields(s);
   works(s);
   coins(s);
@@ -1208,6 +1251,12 @@ export function act(s, c, who = 0) {
       s.ev.push({ k: 'chop', x, y, by: who });
       if (n >= TREE.hits - .01) { delete s.chops[i]; s.map[i] = 0; s.cut.push(i); s.res.scrap += TREE.scrap; s.ev.push({ k: 'fell', x, y, by: who, n: TREE.scrap }); }
       return '';
+    }
+    case 'job': {                                      // somebody at the camp is given other work
+      const m = s.crew.find(q => q.id === c.id); if (!m) return 'NOBODY BY THAT NAME';
+      if (!JOBS[c.job]) return 'WHAT WORK?'; if (m.st !== 'ok') return 'THEY ARE DOWN: GET TO THEM';
+      if (m.job === 'watch' && c.job !== 'watch') { m.x = HQX; m.y = HQY + 22; }
+      m.job = c.job; m.path = null; m.at = null; return '';
     }
     case 'back':                                       // somebody who dropped out has found the camp again
       if (a && a.gone) { a.gone = false; a.st = 'foot'; a.hp = a.max; a.t = 0; a.rv = 0; a.jx = a.jy = 0; a.gx = null; a.x = GX + (a.id - (s.np - 1) / 2) * 12; a.y = GY + 16; s.ev.push({ k: 'pup', by: a.id, x: a.x, y: a.y }); }

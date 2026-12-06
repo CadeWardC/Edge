@@ -1,7 +1,7 @@
 // Drawing. The world is drawn as smooth shapes at any zoom; markers and words are drawn at their own fixed size
 // so they read when zoomed out. What nobody on the team has seen yet is black, and what nobody is looking at now
 // is dimmed and shows no zombies.
-import { T, N, W, HQX, HQY, GX, GY, BUILD_R, BUILD, ZOM, POI, THROW, THROW_R, COIN, RADIO, PLAYER, REGION } from './data.js';
+import { T, N, W, HQX, HQY, GX, GY, BUILD_R, BUILD, ZOM, POI, THROW, THROW_R, COIN, RADIO, PLAYER, REGION, CREW } from './data.js';
 import { EDGES, IW, IH, DOOR, within, region } from './sim.js';
 import * as A from './sprites.js';
 import { S, PAL, INK, PCOL, rr } from './sprites.js';
@@ -317,6 +317,16 @@ export function draw(g, s, ui) {
       if (a.st === 'foot' && a.fix && s.t - a.fix < .3 && (ui.time * 6 | 0) % 2) { g.fillStyle = PAL.y; disc(g, a.x + a.dir * 6, a.y - 5, 1.2); }
     }]);
   }
+  for (const m of s.crew || []) {                        // the people of the camp who are out of the bunker
+    if (m.job === 'watch' && m.st === 'ok') continue;
+    list.push([m.y, () => {
+      A.person(g, m.x, m.y, m.dir, m.moving ? ui.time * 12 + m.id : 0, m.job === 'cook' ? PAL.w : '#ef7d57', { down: m.st === 'down', bare: true, hair: ['#6e4428', '#241f2e', '#c9a25a', '#8a8f9c'][m.n % 4] });      // an orange vest for a builder, a white apron for a cook; no gun in their hands
+      if (m.st === 'down') { bar(g, m.x - 7, m.y - 12, 14, m.t / CREW.down, PAL.r); return; }
+      if (m.job === 'cook') { g.fillStyle = PAL.r; g.fillRect(m.x - .6, m.y - 8.2, 1.2, 3.2); g.fillRect(m.x - 1.6, m.y - 7.2, 3.2, 1.2); }      // a red cross on the apron
+      if (s.t - m.fix < .3 && (ui.time * 6 | 0) % 2) { g.fillStyle = PAL.y; disc(g, m.x + m.dir * 6, m.y - 5, 1.2); }
+      if (m.hp < CREW.hp - 1) bar(g, m.x - 6, m.y - 17, 12, m.hp / CREW.hp, PAL.g);
+    }]);
+  }
   const car = s.car;
   if (car) list.push([car.y + 6, () => {
     if (car.state === 'wreck' && Math.random() < .5) parts.push({ x: car.x, y: car.y, vx: (Math.random() - .5) * 10, vy: -20, life: .8, color: PAL.M, r: 2 });
@@ -459,6 +469,7 @@ export function draw(g, s, ui) {
   for (const z of s.zs) if (ZOM[z.type].boss) edge(z.x, z.y, 'skull', PAL.o);
   if (ui.drive) s.pois.forEach(p => { if ((p.crates.length || p.surv) && known(p.tx, p.ty)) edge(p.x, p.y, p.part === 1 ? 'radio' : POI[p.type].icon, p.part === 1 ? PAL.c : PAL.w); });
   for (const a of s.ps) if (!a.gone && a.st === 'down' && a.id !== s.me) edge(a.x, a.y, 'heart', PAL.o);
+  for (const m of s.crew || []) if (m.st === 'down') { edge(m.x, m.y, 'heart', PAL.r); if ((ui.time * 2 | 0) % 2) { const [x, y] = U(m.x, m.y - 22); word('HELP!', PAL.o, x, y); } }
   if (car && car.state === 'out' && !ui.drive) edge(car.x, car.y, 'truck', PAL.y);
   if (meA && meA.st !== 'car' && !ui.nome) edge(HQX, HQY, 'heart', PAL.g);
 

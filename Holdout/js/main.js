@@ -1,6 +1,6 @@
 // The page: menus, the HUD, touch controls and the game loop. The game itself is in sim.js; this file only
 // turns taps into commands (act) and what happened (s.ev) into pictures, sounds and words.
-import { T, N, C, TREE, BUILD_R, HQX, HQY, GX, GY, RES, BUILD, POI, CAR, CARUP, BAND, AMMO, MEND, PLAYER, ZOM, WEAPON, THROW, THROW_R, RADIO, DAY, REGION } from './data.js';
+import { T, N, C, TREE, JOBS, CREW, BUILD_R, HQX, HQY, GX, GY, RES, BUILD, POI, CAR, CARUP, BAND, AMMO, MEND, PLAYER, ZOM, WEAPON, THROW, THROW_R, RADIO, DAY, REGION } from './data.js';
 import { create, step, act, missing, used, tileFree, bldAt, repairCost, hurtBlds, sellValue, left, upkeep, feastCost, garageOf, rifles, fireMul, todName, bossOf, within, atBench, region, waveMul, EDGES, DT } from './sim.js';
 import { snap, apply, ease, slim } from './sync.js';
 import { hostRoom, joinRoom, makeCode } from './net.js';
@@ -191,10 +191,20 @@ function open(name, keep) {
     const fo = el('p', 'fore'); ups.push(() => set(fo, foreText()));
     btn(g, '', () => { if (cmd({ k: 'feast' })) sfx('up'); }, x => { x.innerHTML = s.feast ? 'FEASTING<em>+30% fire rate, repairs x2 this round</em>' : `FEAST<em>+30% fire rate, repairs x2 for a round</em><small>${costH({ food: feastCost(s) })}</small>`; x.classList.toggle('no', s.feast || !!missing(s, { food: feastCost(s) })); });
     btn(g, '', () => { if (cmd({ k: 'mend' })) sfx('up'); }, x => { x.innerHTML = `PATCH THE BUNKER<em>Mends it by ${MEND.heal}</em><small>${costH(MEND.cost)}</small>`; x.classList.toggle('no', s.hq.hp >= s.hq.max || !!missing(s, MEND.cost)); });
+    // the people: one card each, a tap gives them other work
+    const ph = el('h4', '', 'THE PEOPLE <small>tap one to change their work</small>'), ppl = el('div', 'grid two people'); let sig = ''; P.insertBefore(ppl, g); P.insertBefore(ph, ppl);      // the people come first on the sheet
+    ups.push(() => {
+      const now = s.crew.map(m => m.id + m.job + m.st).join();
+      if (now === sig) return; sig = now; ppl.innerHTML = '';
+      for (const m of s.crew) {
+        const d = JOBS[m.job], order = Object.keys(JOBS), b = el('button', m.st === 'down' ? 'no' : m.job, `SURVIVOR ${m.n}<em>${m.st === 'down' ? 'DOWN: somebody has to get to them' : d.desc}</em><small>${m.st === 'down' ? 'DOWN' : d.name}</small>`, ppl);
+        press(b, () => { unlock(); if (cmd({ k: 'job', id: m.id, job: order[(order.indexOf(m.job) + 1) % order.length] })) sfx('tap'); refresh(); });
+      }
+    });
     ups.push(() => {
       set(t, `CAMP · ${s.surv} SURVIVOR${s.surv === 1 ? '' : 'S'} · ${rifles(s)} RIFLE${rifles(s) === 1 ? '' : 'S'}`, 'textContent');
       const food = s.fed > 0 ? '<b>Well fed:</b> towers fire 15% faster, repairs are half as fast again and the bunker mends itself.' : s.fed < 0 ? '<b>Starving:</b> towers fire 25% slower, repairs crawl and people may leave.' : '<b>Fed.</b> Keep twice a round\'s food in store after the meal to be well fed.';
-      const m = `${food} Each survivor eats 1 food a round (${upkeep(s)} now), fires from the bunker if the camp has a weapon for them, and repairs what is damaged. Bring more home from the places marked SOS.`;
+      const m = `${food} The camp eats ${upkeep(s)} food a round. Builders and cooks work outside and can be pulled down: <b>stand by them to get them up.</b> More people wait at the places marked SOS.`;
       if (p.innerHTML !== m) p.innerHTML = m;
     });
   }
@@ -293,6 +303,9 @@ function events() {
       case 'pdown': sfx('lose'); if (demo) break; if (e.by === me) { buzz(120); banner('YOU ARE DOWN', net ? 'Crawl to a friend to be picked up. You can still throw, and tap to call out a target' : 'You can still crawl and throw. Back on your feet at the camp in a moment', true, 3.4); } else toast(`${nameOf(e.by)} IS DOWN: STAND OVER THEM`, true); break;
       case 'pup': if (e.by === me && !demo) { sfx('up'); follow = true; if (e.friend != null) toast(`${nameOf(e.friend)} GOT YOU UP`); } break;
       case 'growl': sfx('die'); break;
+      case 'cdown': if (!demo) { banner('SURVIVOR DOWN', 'Stand by them to get them up', true, 2.2); sfx('err'); } break;
+      case 'clost': if (!demo) { toast('A SURVIVOR IS LOST', true); sfx('err'); } break;
+      case 'cup': if (!demo) { toast('BACK ON THEIR FEET'); sfx('up'); } break;
       case 'fell': if (!demo && e.by === me) { toast(`TREE DOWN: +${e.n} SCRAP`); sfx('up'); } break;
       case 'parked': if (!demo) { toast(`AT THE ${POI[s.pois[e.poi].type].name}: GET OUT AND WALK IN`); sfx('up'); } break;
       case 'enter': sfx('build'); break;
