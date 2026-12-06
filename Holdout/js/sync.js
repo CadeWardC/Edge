@@ -1,9 +1,10 @@
-// Playing together: the host's phone runs the game and, ten times a second, tells the others what the camp
+// Playing together: the host's phone runs the game and, twenty times a second, tells the others what the camp
 // looks like. `snap` writes that picture down as small as it will go, `apply` lays it over a guest's copy of the
 // game (made from the same seed, so the map and the rooms already match) and `ease` slides what moves between
-// one picture and the next. No DOM in here, so the tests can run it.
+// one picture and the next. A guest's own survivor does not wait for that: it moves at once (`predict`) and is
+// only pulled back when it and the host disagree. No DOM in here, so the tests can run it.
 import { N, T, BUILD } from './data.js';
-import { paint, within } from './sim.js';
+import { paint, within, predict } from './sim.js';
 
 const r1 = v => Math.round(v * 10) / 10, r2 = v => Math.round(v * 100) / 100;
 
@@ -41,14 +42,22 @@ function zombiesInto(list, rows, inside) {
   return out;
 }
 
-export function apply(s, m) {
+// What rarely changes (things lying about, the insides of places) is left out of a picture when it is the same as
+// in the one before; every so often it goes anyway.
+export function slim(m, last, full) {
+  for (const k of ['fi', 'p', 'b']) { const j = JSON.stringify(m[k]); if (!full && last[k] === j) delete m[k]; last[k] = j; }
+  return m;
+}
+
+export function apply(s, m, me = -1) {
   for (const k of ['t', 'round', 'phase', 'kind', 'timer', 'roundT', 'endless', 'res', 'surv', 'hq', 'fed', 'feast', 'kills', 'wx', 'night', 'edges', 'next', 'noise', 'own', 'thr', 'band', 'shop', 'parts', 'radio']) s[k] = m[k];
-  s.finds = (m.fi || []).map(([id, x, y, k]) => ({ id, x, y, k }));
+  if (m.fi) s.finds = m.fi.map(([id, x, y, k]) => ({ id, x, y, k }));
   { const old = new Map(s.fol.map(f => [f.id, f])); s.fol = (m.fo || []).map(([id, x, y, to, ride, dir, mv]) => { const f = old.get(id) || { id, x, y }; f.nx = x; f.ny = y; f.to = to; f.ride = ride; f.dir = dir; f.moving = !!mv; return f; }); }
   s.coins = m.c.map(([id, x, y, v, t]) => ({ id, x, y, v, t }));
   s.fld = m.f.map(([k, x, y, t, w, x0, y0]) => ({ k, x, y, t, w, x0, y0 }));
   s.q = new Array(m.qn);
   // buildings: keep the ones already known as the same objects, so a panel open on one stays on it
+  if (m.b) {
   const g = s.grid, old = new Map();
   for (const b of s.blds) { old.set(b.type + ',' + b.tx + ',' + b.ty, b); g[b.tx + b.ty * N] = null; }
   s.blds = m.b.map(([type, lv, hp, max, tx, ty, a, fire, site, upw]) => {
@@ -57,25 +66,32 @@ export function apply(s, m) {
     if (BUILD[type]) g[tx + ty * N] = b;
     return b;
   });
+  }
   s.zs = zombiesInto(s.zs, m.z, false);
   if (!m.car) s.car = null;
   else {
-    const c = s.car || (s.car = {}), { x, y, ...rest } = m.car;
+    const c = s.car || (s.car = {}), { x, y, a, ...rest } = m.car;
+    // whoever is driving on this phone keeps their own wheel, nudged toward the host's
+    if (c.a == null || rest.by !== me || me < 0) c.a = a; else { let d = a - c.a; d = Math.atan2(Math.sin(d), Math.cos(d)); c.a += Math.abs(d) > .8 ? d : d * .12; }
     Object.assign(c, rest); aim(c, x, y, 60);
   }
-  m.a.forEach(([x, y, hp, st, dir, moving, gone, gx, gy, t, fix, stick, w, rage, fury, rv, bag, ammo, search, bleed, quiet, seen, guns, band, thr], i) => { const a = s.ps[i]; if (!a) return; if (a.st !== st) a.x = null; aim(a, x, y, 50); Object.assign(a, { hp, st, dir, moving: !!moving, gone: !!gone, gx, gy, t, fix, stick: !!stick, want: null, w, rage, fury, rv, bag: bag || [], ammo: ammo || 0, search: search || 0, bleed: bleed || 0, quiet: !!quiet, seen: seen ? m.t + .5 : 0, guns: guns || ['pistol'], band: band || 0, thr: thr || {} }); a.inp = within(s, a.x, a.y); });
-  m.p.forEach(([surv, crates, part, z], i) => { const p = s.pois[i], n = p.crates.length; p.surv = surv; p.crates = crates; p.part = part; p.zin = zombiesInto(p.zin, z || [], true); if (n !== crates.length) paint(s, p); });
+  m.a.forEach(([x, y, hp, st, dir, moving, gone, gx, gy, t, fix, stick, w, rage, fury, rv, bag, ammo, search, bleed, quiet, seen, guns, band, thr], i) => { const a = s.ps[i]; if (!a) return; if (a.st !== st) a.x = null; aim(a, x, y, 50); const mine = i === me && (a.jx || a.jy); Object.assign(a, { hp, st, dir: mine ? a.dir : dir, moving: mine ? a.moving : !!moving, gone: !!gone, gx, gy, t, fix, stick: !!stick, want: null, w, rage, fury, rv, bag: bag || [], ammo: ammo || 0, search: search || 0, bleed: bleed || 0, quiet: !!quiet, seen: seen ? m.t + .5 : 0, guns: guns || ['pistol'], band: band || 0, thr: thr || {} }); a.inp = within(s, a.x, a.y); });
+  if (m.p) m.p.forEach(([surv, crates, part, z], i) => { const p = s.pois[i], n = p.crates.length; p.surv = surv; p.crates = crates; p.part = part; p.zin = zombiesInto(p.zin, z || [], true); if (n !== crates.length) paint(s, p); });
 }
 
-export function ease(s, dt) {
-  const k = Math.min(1, dt * 12), go = o => { if (o.nx != null) { o.x += (o.nx - o.x) * k; o.y += (o.ny - o.y) * k; } };
+export function ease(s, dt, me = -1) {
+  const k = Math.min(1, dt * 16), go = o => { if (o.nx != null) { o.x += (o.nx - o.x) * k; o.y += (o.ny - o.y) * k; } };
   s.t += dt;
   for (const z of s.zs) go(z);
   for (const b of s.blds) if (b.fire > 0) b.fire -= dt;
   for (const o of s.coins) o.t -= dt;
   for (const f of s.fol) go(f);
   for (const o of s.fld) o.t = Math.max(.01, o.t - dt);
-  if (s.car) go(s.car);
-  for (const a of s.ps) go(a);
+  // This phone's own survivor (or the truck under them) goes where the stick says at once; the host, a moment
+  // behind, only pulls it back by what is more than that moment's worth.
+  const mine = s.ps[me], drive = mine && mine.st === 'car' && s.car && s.car.by === me, lead = mine && predict(s, mine, dt);
+  const pull = (o, slack) => { if (o.nx == null) return; const ex = o.nx - o.x, ey = o.ny - o.y, d = Math.hypot(ex, ey); if (d > slack) { const f = (d - slack) / d * k; o.x += ex * f; o.y += ey * f; } };
+  if (s.car) { if (drive && lead) pull(s.car, 22); else go(s.car); }
+  for (const a of s.ps) { if (a === mine && lead) { if (drive) { a.x = s.car.x; a.y = s.car.y; } else pull(a, 14); } else go(a); }
   for (const p of s.pois) for (const z of p.zin) go(z);
 }

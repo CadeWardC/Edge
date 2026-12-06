@@ -2,7 +2,7 @@
 // turns taps into commands (act) and what happened (s.ev) into pictures, sounds and words.
 import { T, C, BUILD_R, HQX, HQY, GX, GY, RES, BUILD, POI, CAR, CARUP, BAND, AMMO, MEND, PLAYER, ZOM, WEAPON, THROW, THROW_R, RADIO, DAY, REGION } from './data.js';
 import { create, step, act, missing, used, tileFree, bldAt, repairCost, hurtBlds, sellValue, left, upkeep, feastCost, garageOf, rifles, fireMul, todName, bossOf, within, atBench, region, waveMul, EDGES, DT } from './sim.js';
-import { snap, apply, ease } from './sync.js';
+import { snap, apply, ease, slim } from './sync.js';
 import { hostRoom, joinRoom, makeCode } from './net.js';
 import { makeChat, clean, tooSoon } from './chat.js';
 import { S as SPR, bldIcon, initSprites } from './sprites.js';
@@ -15,7 +15,7 @@ let s = null, paused = true, speed = 2, acc = 0, last = 0, time = 0, flash = 0, 
 let panel = '', build = '', sel = null, drive = false, follow = false, garage = false, hover = null, demo = null, aim = null, slow = 0;
 // Playing together: net is '' alone, 'host' on the phone that runs the game, 'guest' on the others.
 let names = [];
-let net = '', room = null, conn = null, code = '', lobby = [], players = [], nextId = 1, me = 0, started = false, evOut = [], lastSnap = 0, inBy = 0;
+let net = '', room = null, conn = null, code = '', lobby = [], players = [], nextId = 1, me = 0, started = false, evOut = [], lastSnap = 0, sentLast = {}, sentFull = -1e9, inBy = 0;
 let sound = store.get('sound') !== '0';
 setSound(sound);
 
@@ -209,7 +209,7 @@ function hud() {
   const h = I ? I.me.hp : a ? a.hp : 0, mx = I ? I.me.max : a ? a.max : 1;
   const wp = a && WEAPON[a.w], am = a ? Math.floor(a.ammo) : 0;
   { const v = k => Math.floor(s.res[k]);                // you, then the camp: health and the rounds in your pockets; scrap, food and people
-    set(hp, `<span>${ic('med')}${a && a.st === 'down' ? 'DOWN' : Math.max(0, Math.ceil(h))}</span>${wp && wp.use ? `<span class="${am < 8 ? 'low' : ''}">${ic('ammo')}${am}</span>` : ''}<u></u><span>${ic('scrap')}${v('scrap')}</span><span class="${v('food') < upkeep(s) ? 'low' : ''}">${ic('food')}${v('food')}</span><span>${ic('surv')}${s.surv}</span>`);
+    set(hp, `<span>${ic('med')}${a && a.st === 'down' ? 'DOWN' : Math.max(0, Math.ceil(h))}</span>${wp && wp.use ? `<span class="${am < 8 ? 'low' : ''}">${ic('ammo')}${am}<small>+${v('ammo')}</small></span>` : ''}<u></u><span>${ic('scrap')}${v('scrap')}</span><span class="${v('food') < upkeep(s) ? 'low' : ''}">${ic('food')}${v('food')}</span><span>${ic('surv')}${s.surv}</span>`);
     hp.className = 'chip' + (h < mx * .35 ? ' low' : '') + (a && a.bleed ? ' bleed' : ''); }
   { const c = s.car, cc = $('chipCar'), inIt = !!c && !!a && a.st === 'car'; cc.hidden = !inIt; if (inIt) set(cc, `<span>${ic('truck')}${Math.ceil(c.hp)}</span><span class="${c.fuel < c.tank * .25 ? 'low' : ''}">${ic('fuel')}${Math.round(c.fuel)}</span><span>${ic('bag')}${c.cargo.length}/${c.cap}</span>`); }
   const boss = s.zs.find(z => ZOM[z.type].boss), bb = $('bossBar');
@@ -572,7 +572,7 @@ function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(.1, (now - last) / 1000 || 0); last = now; time += dt;
   R.fit(cv);
-  if (net === 'guest' && !demo) ease(s, dt * speed);
+  if (net === 'guest' && !demo) ease(s, dt * speed, me);
   else if (!paused) {
     slow = Math.max(0, slow - dt);
     acc += dt * speed * (slow > 0 ? .3 : 1);            // the world holds its breath when a boss falls
@@ -581,9 +581,10 @@ function frame(now) {
     if (acc > DT * 4) acc = 0;                          // a slow phone drops time rather than falling ever further behind
     if (demo && (s.phase === 'over' || s.round > 9)) backdrop();
   }
-  if (net === 'host' && !demo && now - lastSnap >= 100) {
+  if (net === 'host' && !demo && now - lastSnap >= 48) {      // twenty pictures a second, and small ones
     lastSnap = now;
-    const m = { k: 's', s: snap(s), ev: evOut }; evOut = [];
+    const full = now - sentFull > 2000; if (full) sentFull = now;
+    const m = { k: 's', s: slim(snap(s), sentLast, full), ev: evOut }; evOut = [];
     for (const p of lobby) if (p.conn) p.conn.send(m);
   }
   if (!demo) {
@@ -715,7 +716,7 @@ async function join() {
     else if (m.k === 'chat') chat.got(m);
     else if (m.k === 'start') { me = m.you; start(m.seed, m.n); }
     else if (m.k === 'e') { toast(String(m.msg).slice(0, 60), true); sfx('err'); }
-    else if (m.k === 's' && s && !demo) { apply(s, m.s); s.ev = Array.isArray(m.ev) ? m.ev : []; events(); }
+    else if (m.k === 's' && s && !demo) { apply(s, m.s, me); s.ev = Array.isArray(m.ev) ? m.ev : []; events(); }
   };
   c.onclose = () => { if (conn === c) { conn = null; menu(); $('mMsg').textContent = 'The host left the game.'; } };
   c.send({ k: 'name', name: myName() });

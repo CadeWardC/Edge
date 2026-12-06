@@ -728,12 +728,10 @@ function truck(s) {
     c.state = 'out';
   }
   if (c.at >= 0) {                       // parked at a place until whoever went in comes out, or it is sent on
-    const p = s.pois[c.at];
-    if ((c.idle && !c.wp.length) || (!c.wp.length && c.cargo.length < c.cap && (p.surv || p.crates.length))) { guard(s, c); return; }
+    if (!c.wp.length) { guard(s, c); return; }
     c.at = -1;
   }
-  if (!c.wp.length && (c.idle || c.by >= 0)) { guard(s, c); return; }      // it stays where its driver stopped or left it
-  if (!c.wp.length) c.wp.push({ x: homeAt(s)[0], y: homeAt(s)[1], poi: -1, home: true });
+  if (!c.wp.length) { guard(s, c); return; }             // it never drives itself home, full or not: it stays where it was left until somebody takes the wheel
   const w = c.wp[0];
   let tx = w.x, ty = w.y, free = false;                  // walls stop the truck as they stop people; left to itself it finds the way round
   if (!w.stick) {
@@ -770,6 +768,28 @@ function truck(s) {
   guard(s, c);
   if (c.up.lights) for (const z of s.zs) if (hyp(z.x - c.x, z.y - c.y) < 70) z.lit = Math.max(z.lit, .3);
   if (c.hp <= 0) wreck(s, c);
+}
+
+// On a guest's phone: their own survivor, or the truck they are driving, moves at once the way the host is about to
+// move it, rather than wait to be told. The host's word still wins: `ease` pulls it back if the two drift apart.
+export function predict(s, a, dt) {
+  const c = s.car, wet = s.wx === 'rain' || s.wx === 'storm';
+  if (a.st === 'car' && c && c.by === a.id && c.state !== 'wreck') {
+    const gas = -(a.jy || 0); if (Math.abs(gas) <= .15) return false;
+    const rev = gas < 0, g = Math.min(1, Math.abs(gas) * 1.25) * (rev ? .5 : 1), k = rev ? -1 : 1;
+    c.a += (a.jx || 0) * CAR.turn * g * k * dt;
+    const tile = s.map[clamp(c.x / T | 0, 0, N - 1) + clamp(c.y / T | 0, 0, N - 1) * N];
+    const mv = g * CAR.spd * (tile === 2 ? 1.25 : tile === 3 ? .6 : 1) * (dark(s) ? .7 : 1) * (wet ? .88 : 1) * (c.fuel <= 0 ? .3 : 1) * (c.slow > 0 ? .45 : 1) * dt;
+    shove(s, c, Math.cos(c.a) * k * mv, Math.sin(c.a) * k * mv, true); a.x = c.x; a.y = c.y;
+    return true;
+  }
+  const push = Math.min(1, hyp(a.jx || 0, a.jy || 0));
+  if (a.st !== 'foot' || !push) return false;
+  const b = s.grid[clamp(a.x / T | 0, 0, N - 1) + clamp(a.y / T | 0, 0, N - 1) * N], load = a.bag.includes('part') ? .7 : 1 - .05 * a.bag.length;
+  const mv = PLAYER.spd * (a.fury > 0 ? RAGE.spd : 1) * Math.max(.35, push) * (b && b.type === 'wire' ? .6 : 1) * (a.inp < 0 && s.map[(a.x / T | 0) + (a.y / T | 0) * N] !== 2 ? (s.wx === 'storm' ? .85 : s.wx === 'rain' ? .92 : 1) : 1) * load * dt;
+  const went = shove(s, a, a.jx / push * mv, a.jy / push * mv);
+  a.moving = went > mv * .2; if (Math.abs(a.jx) > .2) a.dir = a.jx > 0 ? 1 : -1;
+  return true;
 }
 
 // ---- the players: one each, on foot unless they are driving the truck or inside a place ----

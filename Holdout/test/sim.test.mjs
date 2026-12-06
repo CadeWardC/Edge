@@ -2,7 +2,7 @@
 // Plays whole runs without a browser: a boss every fifth round and a scavenging round after it, the same seed
 // gives the same run, a camp nobody tends falls, a tended one holds, and nonsense commands are refused.
 import { create as make, used, fits, step, act, left, bldAt, forecast, room, within, DT, IW, IH, DOOR } from '../js/sim.js';
-import { snap, apply, ease } from '../js/sync.js';
+import { snap, apply, ease, slim } from '../js/sync.js';
 import { C, N, W, GX, GY, HQX, HQY, PLAYER, BUILD, CARUP, ZOM, WEAPON, THROW, RADIO, COIN, CRATE, ROAM, CAR } from '../js/data.js';
 
 // Most of these build things to see what they then do, so they are put up at once; the whole runs below build them by hand.
@@ -369,7 +369,7 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   ok(within(g, g.ps[1].x, g.ps[1].y) === 3 && g.ps[1].st === 'foot' && g.pois[3].zin.length === h.pois[3].zin.length && g.pois[3].crates.length === h.pois[3].crates.length, 'the guest is seen inside the place, with what lurks there');
   ease(g, .1);
   ok(Math.abs(g.ps[1].x - h.ps[1].x) < 2 && Math.abs(g.ps[1].y - h.ps[1].y) < 2, 'and stands where the host says');
-  ok(JSON.stringify(snap(h)).length < 20000, 'a picture of the camp is small enough to send ten times a second');
+  ok(JSON.stringify(snap(h)).length < 20000, 'a picture of the camp is small enough to send many times a second');
   ok(!act(h, { k: 'bail' }, 1) && h.car.by < 0 && h.ps[1].gone, 'a player who drops out leaves the truck empty');
   sync(); ok(g.ps[1].gone, 'and the guest is told');
 }
@@ -617,6 +617,23 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
     w1.hp = 10; w2.hp = 60; q.res.scrap = 1; ok(act(q, { k: 'repairall' }) === '' && w2.hp === w2.max && w1.hp === 10 && act(q, { k: 'repairall' }) === 'NOT ENOUGH SCRAP', 'short of scrap, the cheapest fixes are made first'); }
   const g = make(81), m = snap(s); apply(g, JSON.parse(JSON.stringify(m)));
   ok(g.shop === 1 && g.ps[0].guns.join() === a.guns.join() && g.ps[0].band === 0 && g.ps[0].thr.molotov === 1, 'the other phones see the pack and the workshop');
+}
+// ---- the truck is driven home, not sent; and a guest's own steps do not wait for the host ----
+{
+  const s = create(83, 2); act(s, { k: 'buycar' }); const c = s.car, a = s.ps[0];
+  a.x = c.x + 8; a.y = c.y; act(s, { k: 'board' }); act(s, { k: 'stick', x: 0, y: -1 }); for (let i = 0; i < 3 / DT; i++) step(s);
+  act(s, { k: 'stick', x: 0, y: 0 }); step(s); step(s); c.cargo = Array(c.cap).fill('scrap'); act(s, { k: 'exit' });
+  const at = [c.x, c.y]; for (let i = 0; i < 20 / DT; i++) step(s);
+  ok(c.state === 'out' && c.x === at[0] && c.y === at[1] && c.cargo.length === c.cap, 'a full truck left out there stays out there: somebody has to drive it back');
+  const h = create(84, 2), g = make(84, 2), last = {}; act(h, { k: 'start' }); step(h);
+  const m1 = slim(snap(h), last, false), m2 = slim(snap(h), last, false), m3 = slim(snap(h), last, true);
+  ok(m1.fi && m1.p && !m2.fi && !m2.p && m3.fi && m3.p, 'what has not changed is left out of the next picture, and sent anyway now and then');
+  apply(g, JSON.parse(JSON.stringify(m1)), 1); const n = g.finds.length; apply(g, JSON.parse(JSON.stringify(m2)), 1);
+  ok(g.finds.length === n && g.blds.length === h.blds.length, 'and a guest keeps what it was not told again');
+  const me = g.ps[1], x0 = me.x; act(g, { k: 'stick', x: 1, y: 0 }, 1); ease(g, .1, 1);
+  ok(me.x > x0 + 3 && g.ps[0].x === h.ps[0].x, 'a guest walks at once, before the host has heard of it');
+  act(h, { k: 'stick', x: 1, y: 0 }, 1); for (let i = 0; i < 1 / DT; i++) { step(h); if (i % 3 === 2) apply(g, JSON.parse(JSON.stringify(snap(h))), 1); ease(g, DT, 1); }
+  ok(Math.abs(me.x - h.ps[1].x) < 16 && Math.abs(me.y - h.ps[1].y) < 16, 'and the two stay together');
 }
 if (failed) { console.error(failed + ' failed'); process.exit(1); }
 console.log('all good');

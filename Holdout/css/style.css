@@ -195,3 +195,4 @@ button:active { transform: translateY(1px); box-shadow: inset 0 2px 0 rgba(0, 0,
 /* one card in the top right: you, then the camp */
 #chipHp { font-size: 12px; gap: 7px; padding: 5px 10px; } #chipHp span { display: flex; align-items: center; gap: 3px; } #chipHp span.low { color: #ef7d57; } #chipHp .ic { margin: 0; } #chipHp u { width: 1px; align-self: stretch; background: rgba(255, 255, 255, .22); }
 #chipCar { font-size: 11px; min-height: 28px; padding: 4px 10px; gap: 7px; } #chipCar span { display: flex; align-items: center; gap: 3px; } #chipCar span.low { color: #ef7d57; } #chipCar .ic { margin: 0; }
+#chipHp small { font-size: 9px; opacity: .65; margin-left: 1px; }
