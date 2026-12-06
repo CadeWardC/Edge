@@ -1,7 +1,7 @@
 // The game itself: the camp, the rounds, the zombies, the towers and the truck. No DOM and no network, so the
 // same code runs in the browser and in the headless tests. Everything the player does comes in through act(),
 // and every random number comes from the seed, so a run can be replayed (and later shared between phones).
-import { T, N, C, W, HQX, HQY, GX, GY, BUILD_R, START, BUILD, SELL, ZOM, BOSSES, BOSS_GROW, POI, CRATE, CAR, CARUP, RES_NAME, BAND, AMMO, MEND, BENCH_R, KNIFE, PLAYER, WEAPON, THROW, THROW_R, START_THROW, STASH_THROW, RADIO, RAGE, COIN, NOISE, DAY, REGION, FIND, ROAM, WOUND, SNEAK } from './data.js';
+import { T, N, C, W, HQX, HQY, GX, GY, BUILD_R, START, BUILD, SELL, ZOM, BOSSES, BOSS_GROW, POI, CRATE, CAR, CARUP, RES_NAME, BAND, AMMO, MEND, BENCH_R, KNIFE, PLAYER, WEAPON, THROW, THROW_R, START_THROW, STASH_THROW, RADIO, RAGE, COIN, NOISE, DAY, REGION, FIND, ROAM, WOUND, SNEAK, TREE } from './data.js';
 
 export const DT = 1 / 30;
 export const IW = 11, IH = 13, DOOR = 5 + (IH - 1) * IW;      // the inside of a place: tiles across and down, and its door
@@ -34,7 +34,7 @@ const D8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, 1], [1, -1], [-1, -1]
 function route(s, a, car) {
   a.px = a.gx; a.py = a.gy; a.pt = s.t; a.path = [];
   if (clearWay(s, a.x, a.y, a.gx, a.gy, car)) return;
-  const st = (a.x / T | 0) + (a.y / T | 0) * N, gx = a.gx / T | 0, gy = a.gy / T | 0, gt = gx + gy * N, from = new Int16Array(N * N).fill(-1), q = [st];
+  const st = (a.x / T | 0) + (a.y / T | 0) * N, gx = a.gx / T | 0, gy = a.gy / T | 0, gt = gx + gy * N, from = new Int32Array(N * N).fill(-1), q = [st];
   let best = st, bd = 1e9; from[st] = st;
   for (let h = 0; h < q.length; h++) {
     const i = q[h], x = i % N, y = i / N | 0, d = hyp(x - gx, y - gy);
@@ -79,7 +79,7 @@ export function create(seed, players = 1) {
     grid: new Array(N * N).fill(null), blds: [], zs: [], q: [], car: null, pois: [], map: new Uint8Array(N * N),
     ps: [], sol: new Uint8Array(N * N), roof: new Uint8Array(N * N),
     finds: [], fol: [], noise: 0, own: { pistol: 1 }, thr: { ...STASH_THROW }, coins: [], fld: [], parts: 0, radio: 0, breach: [0, 0, 0, 0], scav: [0, 0, 0, 0], mem: -1,
-    wx: 'clear', night: 0, edges: [], next: null, ev: [], dirty: true, flow: new Float32Array(N * N), nxt: new Int16Array(N * N),
+    wx: 'clear', night: 0, edges: [], next: null, ev: [], dirty: true, flow: new Float32Array(N * N), nxt: new Int32Array(N * N), cut: [], chops: {},
   };
   for (const [x, y] of [[C - 1, C - 1], [C, C - 1], [C - 1, C], [C, C]]) s.grid[x + y * N] = HQ;
   s.grid[C - 1 + (C + 1) * N] = PAD; s.grid[C + (C + 1) * N] = PAD;
@@ -100,7 +100,7 @@ function genMap(s) {
     // Each place is a whole house standing in the world, door at the bottom: well out of sight of the camp, and clear of the others.
     let tx = 0, ty = 0;
     for (let k = 0; k < 40; k++) {
-      const a = off + (i + (rnd(s) - .5) * .5) * 6.283 / list.length, d = 27 + rnd(s) * 24 + k * .4;
+      const a = off + (i + (rnd(s) - .5) * .5) * 6.283 / list.length, d = 27 + rnd(s) * 33 + k * .4;
       tx = clamp(Math.round(C + Math.cos(a) * d), 8, N - 9); ty = clamp(Math.round(C + Math.sin(a) * d) + 6, IH + 2, N - 4);
       if (!s.pois.some(q => Math.abs(q.tx - tx) < IW + 12 && Math.abs(q.ty - ty) < IH + 12)) break;
     }
@@ -1195,9 +1195,26 @@ export function act(s, c, who = 0) {
       car.wp.push(home ? { x: homeAt(s)[0], y: homeAt(s)[1], poi: -1, home: true } : poi >= 0 ? { x: s.pois[poi].x, y: s.pois[poi].y + 16, poi, home: false } : { x: clamp(c.x, 6, W - 6), y: clamp(c.y, 6, W - 6), poi: -1, home: false });
       return '';
     }
+    case 'chop': {                                     // an axe to a tree: a clean swing bites deep, a bad one barely marks it, and all of it is loud
+      if (!a || a.st !== 'foot') return 'ON FOOT ONLY';
+      const tx = c.x | 0, ty = c.y | 0, i = tx + ty * N, x = tx * T + 8, y = ty * T + 8;
+      if (!(tx >= 0 && ty >= 0 && tx < N && ty < N) || s.map[i] !== 3) return 'NO TREE THERE';
+      if (hyp(x - a.x, y - a.y) > TREE.reach) return 'WALK UP TO THE TREE';
+      if (s.t < (a.chopT || 0)) return '';
+      a.chopT = s.t + .2;
+      const n = s.chops[i] = (s.chops[i] || 0) + (c.q ? 1 : .34);
+      loud(s, TREE.noise);
+      for (const q of s.zs) if (q.lurk === 99 && !q.hunt && hyp(q.x - a.x, q.y - a.y) < TREE.hear) { q.wx = a.x; q.wy = a.y; q.wt = q.heard = s.t + 9; }
+      s.ev.push({ k: 'chop', x, y, by: who });
+      if (n >= TREE.hits - .01) { delete s.chops[i]; s.map[i] = 0; s.cut.push(i); s.res.scrap += TREE.scrap; s.ev.push({ k: 'fell', x, y, by: who, n: TREE.scrap }); }
+      return '';
+    }
+    case 'back':                                       // somebody who dropped out has found the camp again
+      if (a && a.gone) { a.gone = false; a.st = 'foot'; a.hp = a.max; a.t = 0; a.rv = 0; a.jx = a.jy = 0; a.gx = null; a.x = GX + (a.id - (s.np - 1) / 2) * 12; a.y = GY + 16; s.ev.push({ k: 'pup', by: a.id, x: a.x, y: a.y }); }
+      return '';
     case 'bail':                                       // the player inside has left the game: nobody is in there any more
       if (car && car.by === who && car.riders.length) car.by = car.riders.shift();      // whoever rode along takes the wheel
-      else if (car && car.by === who) { car.by = -1; car.idle = false; if (car.state === 'out' && !car.wp.length) car.wp.push({ x: homeAt(s)[0], y: homeAt(s)[1], poi: -1, home: true }); }
+      else if (car && car.by === who) { car.by = -1; car.idle = false; }
       if (a && a.st === 'car' && car) alight(s, car, 0, a.id);
       if (a) { spill(s, a); a.gone = true; a.st = 'down'; a.t = 1e9; }
       return '';

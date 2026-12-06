@@ -3,10 +3,11 @@
 // With ?net=local in the URL, tabs of one browser connect over a BroadcastChannel instead,
 // which is how the automated tests play multiplayer without the internet.
 const PREFIX = 'tightrope-v1-';
-const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+// A room's code is a word, so it can be said out loud and remembered.
+const WORDS = 'ACID AXLE BARN BARK BEAM BEAR BELL BIRD BOAT BOLT BONE BOOT BUSH CAGE CAMP CAVE CHIP CLAW COAL COIN COLD CORN CRAB CROW DAWN DEER DIRT DOCK DOOR DUNE DUSK DUST ECHO FANG FARM FERN FIRE FISH FLAG FLAX FOAM FORK FROG FUEL GATE GEAR GLOW GOAT GOLD GUST HAWK HERB HILL HIVE HOOK HORN IRON JADE KELP KITE KNOT LAKE LAMP LEAF LOCK LYNX MAZE MILL MINT MIST MOON MOSS MOTH NAIL NEST OATS ORCA PATH PEAK PINE POND RAFT RAIN REED RICE ROAD ROCK ROOF ROPE RUST SAGE SALT SAND SEED SHED SILO SNOW SOOT STAR STEM SURF SWAN TENT TIDE TOAD TREE TUNA VINE WALL WASP WAVE WELL WICK WIND WING WOLF WOOD WOOL WREN YARD YARN BIKE BOOK CAKE CAPE CART CHEF CLAY CLUB COVE CUBE DART DISC DRUM DUCK FAWN FLUX FORT GULL HARP HAZE JEEP KIWI LARK LIME LION MAST MOLE NEWT OPAL PALM PEAR PLUM PUMA RING RUBY SAIL SEAL SLED TAXI TEAL TOWN TUBA VASE WAND ZINC'.split(' ');
 
 export const LOCAL = new URLSearchParams(location.search).get('net') === 'local';
-export const makeCode = () => Array.from({ length: 4 }, () => LETTERS[(Math.random() * LETTERS.length) | 0]).join('');
+export const makeCode = () => WORDS[(Math.random() * WORDS.length) | 0];
 
 // A connection is { send(obj), close(), ondata, onclose }. A room is { onconn, close() }.
 export function hostRoom(code) { return LOCAL ? bcHost(code) : peerHost(code); }

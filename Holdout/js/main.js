@@ -1,6 +1,6 @@
 // The page: menus, the HUD, touch controls and the game loop. The game itself is in sim.js; this file only
 // turns taps into commands (act) and what happened (s.ev) into pictures, sounds and words.
-import { T, C, BUILD_R, HQX, HQY, GX, GY, RES, BUILD, POI, CAR, CARUP, BAND, AMMO, MEND, PLAYER, ZOM, WEAPON, THROW, THROW_R, RADIO, DAY, REGION } from './data.js';
+import { T, N, C, TREE, BUILD_R, HQX, HQY, GX, GY, RES, BUILD, POI, CAR, CARUP, BAND, AMMO, MEND, PLAYER, ZOM, WEAPON, THROW, THROW_R, RADIO, DAY, REGION } from './data.js';
 import { create, step, act, missing, used, tileFree, bldAt, repairCost, hurtBlds, sellValue, left, upkeep, feastCost, garageOf, rifles, fireMul, todName, bossOf, within, atBench, region, waveMul, EDGES, DT } from './sim.js';
 import { snap, apply, ease, slim } from './sync.js';
 import { hostRoom, joinRoom, makeCode } from './net.js';
@@ -45,7 +45,7 @@ function cmd(c, quiet) {
 
 // ---- panels above the bottom bar. Each is built once when opened; `ups` keeps its numbers fresh. ----
 const mine = () => null;                               // there is no other screen inside a place any more
-let ups = [], tab = 'camp', thrSel = 'molotov', duskFor = -1, packSel = -1, bGroup = 'walls', selBack = '';
+let ups = [], tab = 'camp', thrSel = 'molotov', duskFor = -1, packSel = -1, bGroup = 'walls', selBack = '', chopAt = null, tick = null;
 // The build sheet: three short rows of cards instead of one long list.
 const GROUPS = { walls: ['WALLS', ['wall', 'gate', 'wire', 'mine']], guns: ['TOWERS', ['gun', 'sniper', 'flame', 'light']], camp: ['CAMP', ['fire', 'shop', 'garage']] };
 const LAY = { wall: 1, gate: 1, wire: 1, mine: 1 };      // these are laid in a line by dragging
@@ -67,7 +67,7 @@ function head(title, back = '') { const h = el('h3', '', `<span>${title}</span>`
 function refresh() { for (const f of ups) f(); }
 function open(name, keep) {
   if (mine(s) && name !== 'in') { if (name) toast('COME OUT OF THE BUILDING FIRST'); return; }
-  panel = name; ups = []; P.innerHTML = ''; P.hidden = !name;
+  panel = name; ups = []; tick = null; P.innerHTML = ''; P.hidden = !name;
   if (name !== 'build') build = '';
   if (name !== 'sel') sel = null;
   hover = null;
@@ -96,6 +96,23 @@ function open(name, keep) {
     btn(g, `REMOVE<small>+${costH(sellValue(b))}</small>`, () => { cmd({ k: 'sell', x: b.tx, y: b.ty }); open(back); });
     const p = el('p'); p.textContent = d.desc;
     ups.push(() => { if (bldAt(s, b.tx, b.ty) !== b) return open(back); set(t, `${(d.names ? d.names[b.lv] : d.name)}${d.names || !d.up.length ? '' : ' LV' + (b.lv + 1)} · ${Math.ceil(b.hp)}/${b.max}`, 'textContent'); });
+  } else if (name === 'chop') {
+    // An axe to a tree: swing while the mark crosses the green. Three clean swings bring it down.
+    head('CHOP THE TREE'); const p = el('p'), bar = el('div', 'chop'), zone = el('i', '', '', bar), mark = el('b', '', '', bar), g = el('div', 'grid');
+    const [cx, cy] = chopAt, i = cx + cy * N;
+    let pos = 0, dir = 1, w = .3, z0 = .35, hits = 0;
+    const lay = () => { zone.style.left = z0 * 100 + '%'; zone.style.width = w * 100 + '%'; }; lay();
+    const sw = btn(g, 'SWING', () => {
+      const good = pos >= z0 && pos <= z0 + w;
+      if (!cmd({ k: 'chop', x: cx, y: cy, q: good ? 1 : 0 })) return;
+      sfx(good ? 'up' : 'err'); bar.classList.remove('hit', 'miss'); void bar.offsetWidth; bar.classList.add(good ? 'hit' : 'miss');
+      if (good) { hits++; w = Math.max(.15, w - .06); z0 = .08 + Math.random() * (.84 - w); lay(); }
+    }); sw.classList.add('go');
+    tick = dt => { pos += dir * dt * (1.15 + hits * .25); if (pos > 1) { pos = 1; dir = -1; } if (pos < 0) { pos = 0; dir = 1; } mark.style.left = pos * 100 + '%'; };
+    ups.push(() => {
+      const a = s.ps[me]; if (s.map[i] !== 3 || !a || a.st !== 'foot') return open('');
+      set(p, `Swing while the mark is in the green. <b>${Math.min(99, Math.round((s.chops[i] || 0) / TREE.hits * 100))}% through.</b> A tree is ${TREE.scrap} scrap, and <b>chopping is loud</b>.`);
+    });
   } else if (name === 'garage') {
     // Tap the garage: build the truck there, then fit it out. It is fuelled where it stands, out of what the camp has brought home.
     const t = head(''), p = el('p'), g = el('div', 'grid two');
@@ -276,6 +293,7 @@ function events() {
       case 'pdown': sfx('lose'); if (demo) break; if (e.by === me) { buzz(120); banner('YOU ARE DOWN', net ? 'Crawl to a friend to be picked up. You can still throw, and tap to call out a target' : 'You can still crawl and throw. Back on your feet at the camp in a moment', true, 3.4); } else toast(`${nameOf(e.by)} IS DOWN: STAND OVER THEM`, true); break;
       case 'pup': if (e.by === me && !demo) { sfx('up'); follow = true; if (e.friend != null) toast(`${nameOf(e.friend)} GOT YOU UP`); } break;
       case 'growl': sfx('die'); break;
+      case 'fell': if (!demo && e.by === me) { toast(`TREE DOWN: +${e.n} SCRAP`); sfx('up'); } break;
       case 'parked': if (!demo) { toast(`AT THE ${POI[s.pois[e.poi].type].name}: GET OUT AND WALK IN`); sfx('up'); } break;
       case 'enter': sfx('build'); break;
       case 'out': sfx('coin'); toast(e.n ? (e.foot ? `OUT WITH ${e.n} IN THE BAG. CARRY IT TO THE BUNKER` : `OUT WITH ${e.n} IN THE BAG. HEADING HOME`) : 'OUT EMPTY-HANDED'); break;
@@ -561,6 +579,11 @@ function tap(cx, cy, kind) {
     return;
   }
   const b = bldAt(s, tx, ty);
+  if (!b) for (const [ax, ay] of [[tx, ty], [tx, ty + 1]]) if (s.map[ax + ay * N] === 3) {      // a tree: walk up to it and take an axe to it
+    const a = s.ps[me]; if (!a || a.st !== 'foot') return;
+    if (Math.hypot(ax * T + 8 - a.x, ay * T + 8 - a.y) > TREE.reach) { toast('WALK UP TO THE TREE TO CHOP IT'); return; }
+    chopAt = [ax, ay]; return open('chop');
+  }
   if (b && b.type === 'garage' && !b.site) return open(panel === 'garage' ? '' : 'garage');      // the garage has a sheet of its own
   if (b && panel !== 'sel') { sel = b; selBack = ''; return open('sel'); }
   if (!b && Math.abs(wx - HQX) < 16 && Math.abs(wy - HQY) < 16 && panel !== 'camp') return open('camp');
@@ -592,6 +615,7 @@ function frame(now) {
     if (net && !$('over').hidden && (s.phase === 'build' || s.phase === 'wave')) { show('over', false); paused = false; }
     if (mine(s) ? panel !== 'in' : panel === 'in') { const was = panel; panel = ''; open(mine(s) ? 'in' : '', true); }      // out of a place: no menu, just the map
     hud();
+    if (tick && panel) tick(dt);
     if (panel && (now / 250 | 0) !== ((now - dt * 1000) / 250 | 0)) refresh();
     if (toastT > 0 && (toastT -= dt) <= 0) $('toast').hidden = true;
     if (bannerT > 0 && (bannerT -= dt) <= 0) $('banner').hidden = true;
@@ -653,26 +677,46 @@ function leave() {
 }
 async function host() {
   $('mMsg').textContent = 'Opening a room…';
-  const c = makeCode();
-  let r;
-  try { r = await hostRoom(c); } catch (e) { $('mMsg').textContent = 'Could not open a room: ' + (e.message || e.type || e); return; }
+  let r, c, err;
+  for (let k = 0; k < 4 && !r; k++) { c = makeCode(); try { r = await hostRoom(c); } catch (e) { err = e; } }      // a word somebody else is using: try another
+  if (!r) { $('mMsg').textContent = 'Could not open a room: ' + (err.message || err.type || err); return; }
   $('mMsg').textContent = '';
   room = r; code = c; net = 'host'; me = 0; started = false; nextId = 1;
   lobby = [{ id: 0, name: myName(), conn: null }];
   room.onconn = c => {
-    if (started || lobby.length >= 4) { c.send({ k: 'no', why: started ? 'That run has already started.' : 'That camp is full.' }); setTimeout(() => c.close(), 300); return; }
-    const p = { id: nextId++, name: 'Player', conn: c };
-    lobby.push(p);
-    c.ondata = m => fromPlayer(p, m);
-    c.onclose = () => {
-      if (!lobby.includes(p)) return;
-      lobby = lobby.filter(o => o !== p);
-      if (started && s && !demo) { act(s, { k: 'bail' }, p.id); toast(p.name.toUpperCase() + ' LEFT THE CAMP'); }
-      sendLobby();
-    };
+    if (started) { c.ondata = m => { if (m && m.k === 'name') rejoin(c, m); }; return; }      // mid-run: only somebody who was in it gets back in
+    if (lobby.length >= 4) { c.send({ k: 'no', why: 'That camp is full.' }); setTimeout(() => c.close(), 300); return; }
+    seat(c, nextId++, 'Player');
     sendLobby();
   };
   sendLobby(); show('menu', false); show('lobby', true);
+}
+// A player's place at the host: what they send is theirs, and when the line drops their survivor waits for them.
+function seat(c, id, name) {
+  const p = { id, name, conn: c };
+  lobby.push(p);
+  c.ondata = m => fromPlayer(p, m);
+  c.onclose = () => {
+    if (!lobby.includes(p)) return;
+    lobby = lobby.filter(o => o !== p);
+    if (started && s && !demo) { act(s, { k: 'bail' }, p.id); toast(p.name.toUpperCase() + ' DROPPED OUT. THE CODE LETS THEM BACK IN'); }
+    sendLobby();
+  };
+  return p;
+}
+// Somebody whose phone froze or who left by mistake types the same code again: they get their own survivor back.
+function rejoin(c, m) {
+  const no = why => { c.send({ k: 'no', why }); setTimeout(() => c.close(), 300); };
+  if (!s || demo || s.phase === 'over' || s.phase === 'won') return no('That run is over.');
+  const name = clean(m.name, 12) || 'Player', free = id => id > 0 && id < s.np && s.ps[id].gone && !lobby.some(p => p.id === id), ids = s.ps.map(a => a.id);
+  let id = m.seat | 0;
+  const held = lobby.find(p => p.id === id && p.conn);      // their old line may still look alive to the host: the new one takes its place
+  if (id > 0 && id < s.np && held && names[id] === name) { lobby = lobby.filter(o => o !== held); held.conn.close(); }
+  else if (!free(id)) id = ids.find(i => free(i) && names[i] === name) ?? ids.find(free) ?? -1;
+  if (id < 0) return no('That run has already started.');
+  seat(c, id, name); act(s, { k: 'back' }, id);
+  c.send({ k: 'start', seed: s.seed, n: s.np, you: id });
+  sentFull = -1e9; sendLobby(); toast(name.toUpperCase() + ' IS BACK');
 }
 function fromPlayer(p, m) {
   if (!m || typeof m !== 'object') return;
@@ -681,7 +725,7 @@ function fromPlayer(p, m) {
   if (m.k === 'c' && started && s && !demo) { const e = act(s, m.c, p.id); if (e) p.conn.send({ k: 'e', msg: e }); }
 }
 function sendLobby() {
-  players = lobby.map(({ id, name }) => ({ id, name })); names = []; for (const p of players) names[p.id] = p.name;
+  players = lobby.map(({ id, name }) => ({ id, name })); if (!started) names = []; for (const p of players) names[p.id] = p.name;
   for (const p of lobby) if (p.conn) p.conn.send({ k: 'lobby', players, you: p.id, code });
   if (!started) drawLobby(true);
 }
@@ -703,7 +747,7 @@ function hostStart() {
 }
 async function join() {
   const c4 = $('code').value.trim().toUpperCase();
-  if (c4.length !== 4) { $('mMsg').textContent = 'Type the 4-letter code from the host.'; return; }
+  if (c4.length !== 4) { $('mMsg').textContent = 'Type the 4-letter word from the host.'; return; }
   $('mMsg').textContent = 'Looking for room ' + c4 + '…';
   let c;
   try { c = await joinRoom(c4); } catch (e) { $('mMsg').textContent = e.message || 'Could not join.'; return; }
@@ -714,12 +758,13 @@ async function join() {
     if (m.k === 'lobby') { me = m.you; players = m.players; names = []; for (const p of players) names[p.id] = clean(p.name, 12); if (demo) { drawLobby(false); show('menu', false); show('lobby', true); } }
     else if (m.k === 'no') { conn = null; c.close(); leave(); show('lobby', false); show('menu', true); $('mMsg').textContent = m.why; }
     else if (m.k === 'chat') chat.got(m);
-    else if (m.k === 'start') { me = m.you; start(m.seed, m.n); }
+    else if (m.k === 'start') { me = m.you; store.set('seat', c4 + ':' + m.you); start(m.seed, m.n); }
     else if (m.k === 'e') { toast(String(m.msg).slice(0, 60), true); sfx('err'); }
     else if (m.k === 's' && s && !demo) { apply(s, m.s, me); s.ev = Array.isArray(m.ev) ? m.ev : []; events(); }
   };
-  c.onclose = () => { if (conn === c) { conn = null; menu(); $('mMsg').textContent = 'The host left the game.'; } };
-  c.send({ k: 'name', name: myName() });
+  c.onclose = () => { if (conn === c) { conn = null; menu(); $('code').value = c4; $('mMsg').textContent = 'Lost the camp. If the host is still playing, JOIN with ' + c4 + ' again to get your survivor back.'; } };
+  const was = (store.get('seat') || '').split(':');
+  c.send({ k: 'name', name: myName(), seat: was[0] === c4 ? +was[1] : -1 });
 }
 click('mHost', host); click('mJoin', join); click('lStart', hostStart);
 click('lBack', () => { leave(); show('lobby', false); show('menu', true); });

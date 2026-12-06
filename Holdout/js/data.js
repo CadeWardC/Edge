@@ -1,6 +1,6 @@
 // Every number that sets the balance: the map, what can be built, the zombies, the places to loot and the truck.
 // No DOM and no state, so the simulation, the drawing and the tests all read the same table.
-export const T = 16, N = 128, C = N / 2, W = N * T;          // tile size in pixels, tiles across, centre tile, world size
+export const T = 16, N = 176, C = N / 2, W = N * T;          // tile size in pixels, tiles across, centre tile, world size
 export const HQX = C * T, HQY = C * T;                      // the bunker sits on the four centre tiles
 export const GX = HQX, GY = (C + 1) * T + 8;                // where the truck parks
 export const BUILD_R = 9;                                   // how far from the bunker you can build, in tiles
@@ -56,7 +56,7 @@ export const POI = {
 };
 export const CRATE = { scrap: 14, food: 6, ammo: 24, fuel: 60 };   // what one crate is worth at camp
 
-export const CAR = { cost: { scrap: 20 }, fill: 6, fuel0: 100, hp: 100, tank: 100, cap: 6, seats: 4, spd: 62, turn: 1.3, burn: .03 };
+export const CAR = { cost: { scrap: 20 }, fill: 6, fuel0: 100, hp: 100, tank: 100, cap: 6, seats: 4, spd: 62, turn: 1.3, burn: .016 };
 export const CARUP = {
   ram: { name: 'RAM PLOW', desc: 'Smash through zombies unharmed.', cost: [{ scrap: 50 }] },
   armor: { name: 'ARMOR PLATING', desc: '+50 hull, 25% less damage.', cost: [{ scrap: 50 }, { scrap: 85 }] },
@@ -108,6 +108,7 @@ export const REGION = [
   { name: 'THE MARSH', trees: .12, tint: 'rgba(40,96,120,.28)', find: { scrap: 1, food: 1, ammo: 2, band: 3 }, roam: 1 },
 ];
 export const FIND = { scrap: 6, food: 2, ammo: 12, band: 1, n: 80, keep: 55 };      // what one small find is worth, how many lie about at first and how many each morning tops up to
-export const ROAM = { base: 18, round: 3, max: 48, see: 60, keep: 90, hear: 200, rush: 1.1, join: 24 * 16 };   // the ones that wander: how many, how far they see, and how far a shot carries
+export const ROAM = { base: 28, round: 4, max: 66, see: 60, keep: 90, hear: 200, rush: 1.1, join: 24 * 16 };   // the ones that wander: how many, how far they see, and how far a shot carries
+export const TREE = { scrap: 3, hits: 3, reach: 30, noise: 1.5, hear: 150 };      // an axe to a tree: what it gives, how many clean swings, and how far the chopping carries
 export const WOUND = { chance: .22, hard: .5, rate: 1.2, floor: 12 };      // a bite may open a wound: it bleeds you down to the floor until it is bandaged or you sit by a fire
 export const SNEAK = { push: .6, seen: .5, behind: .55, steps: 44, kill: 3 };   // creeping: how far the stick may be pushed, how much less they see of you, less again from behind; how far running feet carry; and what a blade does to one that has not noticed

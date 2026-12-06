@@ -196,3 +196,11 @@ button:active { transform: translateY(1px); box-shadow: inset 0 2px 0 rgba(0, 0,
 #chipHp { font-size: 12px; gap: 7px; padding: 5px 10px; } #chipHp span { display: flex; align-items: center; gap: 3px; } #chipHp span.low { color: #ef7d57; } #chipHp .ic { margin: 0; } #chipHp u { width: 1px; align-self: stretch; background: rgba(255, 255, 255, .22); }
 #chipCar { font-size: 11px; min-height: 28px; padding: 4px 10px; gap: 7px; } #chipCar span { display: flex; align-items: center; gap: 3px; } #chipCar span.low { color: #ef7d57; } #chipCar .ic { margin: 0; }
 #chipHp small { font-size: 9px; opacity: .65; margin-left: 1px; }
+
+/* chopping a tree: a mark sweeps the bar, the green is where to swing */
+.chop { position: relative; height: 26px; margin: 8px 0 10px; border-radius: 8px; background: #1a1c2c; border: 2px solid #333c57; overflow: hidden; }
+.chop i { position: absolute; top: 0; bottom: 0; background: #38b764; opacity: .85; }
+.chop b { position: absolute; top: -2px; bottom: -2px; width: 4px; margin-left: -2px; background: #f4f4f4; border-radius: 2px; box-shadow: 0 0 6px rgba(255, 255, 255, .7); }
+.chop.hit { animation: chopHit .25s; } .chop.miss { animation: chopMiss .25s; }
+@keyframes chopHit { 0% { border-color: #a7f070; transform: scale(1.03); } 100% { border-color: #333c57; transform: none; } }
+@keyframes chopMiss { 0% { border-color: #ef7d57; transform: translateX(-4px); } 50% { transform: translateX(4px); } 100% { border-color: #333c57; transform: none; } }

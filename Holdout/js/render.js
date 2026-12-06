@@ -55,14 +55,26 @@ function updateFog(s) {
   fog.g.putImageData(fog.img, 0, 0);
 }
 
+// A tree that has come down is painted out of the ground: grass where it stood, a stump, and its neighbours put back.
+let tg = null; const felled = new Set();
+function fell(s) {
+  for (const i of s.cut) {
+    if (felled.has(i)) continue; felled.add(i);
+    const g = tg, m = s.map, tx = i % N, ty = i / N | 0, at = (ax, ay) => [ax * T + 8 + (hash(ax, ay + 77) - .5) * 5, ay * T + 8 + (hash(ax + 77, ay) - .5) * 3], [x, y] = at(tx, ty), r = region(s, x, y);
+    for (const c of ['#4c8a55', r >= 0 ? REGION[r].tint : '', 'rgba(30,84,62,.3)']) { if (!c) continue; g.fillStyle = c; disc(g, x, y - 3, 8.4); g.beginPath(); g.ellipse(x + 1, y + 6, 8, 3.6, 0, 0, 7); g.fill(); }
+    g.fillStyle = '#241f2e'; rr(g, x - 2.4, y + 1.4, 4.8, 3.6, 1.2); g.fill(); g.fillStyle = '#b98a5a'; rr(g, x - 1.7, y + 1.9, 3.4, 2.2, 1); g.fill();
+    for (let ay = Math.max(0, ty - 2); ay <= Math.min(N - 1, ty + 2); ay++) for (let ax = Math.max(0, tx - 2); ax <= Math.min(N - 1, tx + 2); ax++) if (m[ax + ay * N] === 3) A.tree(g, ...at(ax, ay), hash(ax, ay) < .5);
+  }
+}
+
 // The ground is painted once per map: soft patches of grass, the worn dirt of the camp, roads, and the trees.
 export function setWorld(s, all) {
   A.initSprites();
   let Q = 2;
-  terrain = document.createElement('canvas'); if (W * Q > 3600) Q = 3600 / W;      // phones refuse a canvas much bigger than this
+  terrain = document.createElement('canvas'); if (W * Q > 4096) Q = 4096 / W;      // phones refuse a canvas much bigger than this
   terrain.width = terrain.height = W * Q;
   const g = terrain.getContext('2d'), m = s.map, sd = s.seed | 0;
-  g.scale(Q, Q);
+  g.scale(Q, Q); tg = g; felled.clear();
   g.fillStyle = '#4c8a55'; g.fillRect(0, 0, W, W);
   for (let ty = 0; ty < N; ty++) for (let tx = 0; tx < N; tx++) { const r = region(s, tx * T + 8, ty * T + 8); if (r >= 0) { g.fillStyle = REGION[r].tint; g.fillRect(tx * T, ty * T, T, T); } }
   for (let i = 0; i < 700; i++) { g.fillStyle = hash(i, sd) < .5 ? 'rgba(120,190,110,.07)' : 'rgba(20,60,50,.07)'; disc(g, hash(i, sd + 1) * W, hash(i, sd + 2) * W, 10 + hash(i, sd + 3) * 34); }
@@ -135,6 +147,8 @@ export function fx(s, e) {
     case 'up': burst(e.x, e.y, PAL.y, 14, 55, .5); pop(e.x, e.y - 12, 'Up!', PAL.y); break;
     case 'sold': burst(e.x, e.y, PAL.y, 8, 45, .3); break;
     case 'ram': burst(e.x, e.y - 3, PAL.r, 5, 60); break;
+    case 'chop': burst(e.x, e.y - 2, '#b98a5a', 6, 55, .4); kick(.6, .06); break;
+    case 'fell': burst(e.x, e.y - 6, '#38b764', 18, 70, .6); burst(e.x, e.y - 2, '#b98a5a', 8, 50); break;
     case 'carhit': burst(e.x, e.y, PAL.l, 2, 30, .3); break;
     case 'phit': burst(e.x, e.y - 6, PAL.r, 4, 40, .3); if (e.by === s.me) { hurtT = .2; kick(1.4, .1); } break;
     case 'pdown': burst(e.x, e.y - 6, PAL.r, 14, 60); break;
@@ -224,6 +238,7 @@ export function draw(g, s, ui) {
   g.fillStyle = DARK; g.fillRect(0, 0, cam.w, cam.h);
   g.setTransform(sc, 0, 0, sc, ox, oy);
   const vx0 = -ox / sc, vy0 = -oy / sc, vw = cam.w / sc, vh = cam.h / sc, on = (x, y, m = 24) => x > vx0 - m && y > vy0 - m && x < vx0 + vw + m && y < vy0 + vh + m;
+  if (s.cut && s.cut.length !== felled.size) fell(s);
   g.drawImage(terrain, 0, 0, W, W);
 
   for (let i = splats.length - 1; i >= 0; i--) { const p = splats[i]; p.life -= dt; if (p.life <= 0) { splats.splice(i, 1); continue; } if (p.in) continue; g.globalAlpha = Math.min(1, p.life / 4) * .6; g.fillStyle = p.c || PAL.R; g.beginPath(); g.ellipse(p.x, p.y, p.r * 1.3, p.r * .8, 0, 0, 7); g.fill(); }
@@ -292,6 +307,11 @@ export function draw(g, s, ui) {
         g.lineWidth = 1; g.beginPath(); g.ellipse(a.x, a.y, 7, 3.2, 0, 0, 7); g.stroke(); }
       if (a.fury > 0 && a.st === 'foot') { const k = .5 + Math.sin(ui.time * 18) * .2; g.fillStyle = `rgba(239,125,87,${k * .5})`; g.beginPath(); g.ellipse(a.x, a.y, 10, 4.6, 0, 0, 7); g.fill(); if (dt && Math.random() < .6) parts.push({ x: a.x + (Math.random() - .5) * 8, y: a.y - 4, vx: 0, vy: -30, life: .3, color: PAL.o, r: 1.2 }); }
       A.person(g, a.x, a.y, a.dir, a.moving ? ui.time * 13 + a.id : 0, PCOL[a.id % 4], { down: a.st === 'down', w: a.w, carry: a.bag && a.bag.includes('part') });
+      if (a.bleed && a.st === 'foot') {                  // an open wound: a red patch on them, drops falling, and a trail behind
+        g.fillStyle = PAL.r; disc(g, a.x + a.dir * 1.4, a.y - 5.6, 1.5); disc(g, a.x + a.dir * .4, a.y - 3.6, .9);
+        if (dt && Math.random() < dt * 9) parts.push({ x: a.x + a.dir * 1.4 + (Math.random() - .5) * 3, y: a.y - 5, vx: (Math.random() - .5) * 12, vy: 22, life: .4, color: PAL.r, r: 1 });
+        if (dt && Math.random() < dt * (a.moving ? 5 : 1.2)) { splats.push({ x: a.x + (Math.random() - .5) * 4, y: a.y + 1 + (Math.random() - .5) * 2, r: .9 + Math.random() * 1.1, life: 9, in: a.inp >= 0 }); if (splats.length > 160) splats.shift(); }
+      }
       if (a.bag && a.bag.length && a.st === 'foot') { g.fillStyle = '#c28a52'; g.strokeStyle = '#241f2e'; g.lineWidth = .8; g.beginPath(); g.arc(a.x - a.dir * 3.6, a.y - 6.5, 2.2 + a.bag.length * .25, 0, 6.3); g.fill(); g.stroke(); }      // the bag on their back
       if (a.st === 'foot' && a.search > 0) bar(g, a.x - 6, a.y - 19, 12, Math.min(1, a.search / .7), PAL.y);      // going through a crate
       if (a.st === 'foot' && a.fix && s.t - a.fix < .3 && (ui.time * 6 | 0) % 2) { g.fillStyle = PAL.y; disc(g, a.x + a.dir * 6, a.y - 5, 1.2); }

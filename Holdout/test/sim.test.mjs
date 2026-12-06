@@ -3,7 +3,7 @@
 // gives the same run, a camp nobody tends falls, a tended one holds, and nonsense commands are refused.
 import { create as make, used, fits, step, act, left, bldAt, forecast, room, within, DT, IW, IH, DOOR } from '../js/sim.js';
 import { snap, apply, ease, slim } from '../js/sync.js';
-import { C, N, W, GX, GY, HQX, HQY, PLAYER, BUILD, CARUP, ZOM, WEAPON, THROW, RADIO, COIN, CRATE, ROAM, CAR } from '../js/data.js';
+import { C, N, W, GX, GY, HQX, HQY, PLAYER, BUILD, CARUP, ZOM, WEAPON, THROW, RADIO, COIN, CRATE, ROAM, CAR, TREE } from '../js/data.js';
 
 // Most of these build things to see what they then do, so they are put up at once; the whole runs below build them by hand.
 const create = (...a) => { const s = make(...a); s.quick = true; s.shop = 1; for (const p of s.ps) p.thr = { molotov: 1, decoy: 1, flare: 1 }; return s; };      // ...with the workshop's things unlocked and one of everything to throw
@@ -34,7 +34,7 @@ function scavenge(s) {
     if (c.state === 'out' && me.st === 'foot') { act(s, { k: 'home' }); st.k = 'back'; return; }      // the truck was left out there: fetch it
     if (c.state === 'home' && !c.wp.length && c.hp > c.max * .7 && me.hp > 60 && (s.kind === 'scav' && s.timer > 35 || s.phase === 'build' && s.timer > 30)) {
       let best = -1, bd = 1e9;
-      s.pois.forEach((p, i) => { const d = Math.hypot(p.x - c.x, p.y - c.y) - (p.part === 1 ? 150 : 0) - (p.type === 'gas' && s.res.fuel + c.fuel < 150 ? 500 : 0); if ((p.crates.length || p.surv) && d < bd) { bd = d; best = i; } });
+      s.pois.forEach((p, i) => { const d = Math.hypot(p.x - c.x, p.y - c.y) - (p.part === 1 ? 500 : 0) - (p.type === 'gas' && s.res.fuel + c.fuel < 150 ? 500 : 0); if ((p.crates.length || p.surv) && d < bd) { bd = d; best = i; } });
       if (best >= 0 && (c.fuel > 60 || (s.res.fuel < 1 && c.fuel > 20))) { act(s, { k: 'go', poi: best, clear: true }); st.k = 'out'; st.poi = best; st.t = s.t; }
     }
     return;
@@ -634,6 +634,26 @@ const digest = s => JSON.stringify([s.t.toFixed(2), s.round, s.res, s.hq.hp.toFi
   ok(me.x > x0 + 3 && g.ps[0].x === h.ps[0].x, 'a guest walks at once, before the host has heard of it');
   act(h, { k: 'stick', x: 1, y: 0 }, 1); for (let i = 0; i < 1 / DT; i++) { step(h); if (i % 3 === 2) apply(g, JSON.parse(JSON.stringify(snap(h))), 1); ease(g, DT, 1); }
   ok(Math.abs(me.x - h.ps[1].x) < 16 && Math.abs(me.y - h.ps[1].y) < 16, 'and the two stay together');
+}
+// ---- an axe to a tree; and a player who dropped out comes back as themselves ----
+{
+  const h = create(85, 2), g = make(85, 2), a = h.ps[1], i = h.map.indexOf(3), tx = i % N, ty = i / N | 0, sc = h.res.scrap, nz = h.noise;
+  ok(i >= 0 && act(h, { k: 'chop', x: tx, y: ty, q: 1 }, 1) === 'WALK UP TO THE TREE', 'a tree is chopped from beside it');
+  a.x = tx * 16 + 8; a.y = ty * 16 + 20;
+  for (let k = 0; k < TREE.hits - 1; k++) { ok(act(h, { k: 'chop', x: tx, y: ty, q: 1 }, 1) === '', 'a clean swing'); for (let j = 0; j < 20; j++) step(h); }
+  ok(h.map[i] === 3 && h.noise > nz, 'it stands until the last swing, and the chopping is heard');
+  act(h, { k: 'chop', x: tx, y: ty, q: 0 }, 1); for (let j = 0; j < 20; j++) step(h);
+  ok(h.map[i] === 3, 'a bad swing barely marks it');
+  act(h, { k: 'chop', x: tx, y: ty, q: 1 }, 1);
+  ok(h.map[i] === 0 && h.res.scrap === sc + TREE.scrap && h.cut.includes(i) && act(h, { k: 'chop', x: tx, y: ty, q: 1 }, 1) === 'NO TREE THERE', 'down it comes, for scrap');
+  apply(g, JSON.parse(JSON.stringify(snap(h))), 1);
+  ok(g.map[i] === 0 && g.cut.includes(i), 'and it is down on the other phones too');
+  a.band = 2; act(h, { k: 'bail' }, 1); for (let j = 0; j < 40; j++) step(h);
+  ok(a.gone, 'a player whose phone froze is gone from the camp');
+  act(h, { k: 'back' }, 1); step(h);
+  ok(!a.gone && a.st === 'foot' && a.hp === a.max && a.band === 2 && Math.hypot(a.x - GX, a.y - GY) < 40, 'and with the same code they are back as themselves, at the bunker, with what they carried');
+  const f = make(85, 2); apply(f, JSON.parse(JSON.stringify(snap(h))), 1);
+  ok(f.map[i] === 0 && !f.ps[1].gone && f.ps[1].band === 2, 'their phone is told the whole camp afresh');
 }
 if (failed) { console.error(failed + ' failed'); process.exit(1); }
 console.log('all good');

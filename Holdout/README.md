@@ -140,3 +140,7 @@ The first plays whole runs without a browser with a plain computer player: the t
 radio built and the last night held, a run inside 40 minutes, noise sizing the waves, the horde coming back to where it broke in, every weapon and thrown thing doing what it says, coins, rage, reviving, the truck bringing supplies and
 survivors home after trips on foot through the places (every crate in every place can be walked to), the same seed giving the same run, a camp nobody tends falling and one that is tended holding, and
 nonsense commands being refused. The second checks that every file the page and the offline cache ask for exists.
+
+- **Trees, rejoining, a bigger map.** Tap a tree beside you for a timing game that fells it for scrap (and makes
+  noise). The map is 176 tiles across. Room codes are four-letter words, and a guest who drops out can join
+  again with the same word to get their survivor back.

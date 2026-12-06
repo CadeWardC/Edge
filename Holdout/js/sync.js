@@ -13,7 +13,7 @@ export function snap(s) {
   return {
     t: r2(s.t), round: s.round, phase: s.phase, kind: s.kind, timer: r1(s.timer), roundT: r2(s.roundT), endless: s.endless,
     res: { ...s.res }, surv: s.surv, hq: { hp: r1(s.hq.hp), max: s.hq.max }, fed: s.fed, feast: s.feast, kills: s.kills,
-    wx: s.wx, night: s.night, edges: s.edges, next: s.next, qn: s.q.length,
+    cut: s.cut, wx: s.wx, night: s.night, edges: s.edges, next: s.next, qn: s.q.length,
     noise: r1(s.noise), own: s.own, thr: s.thr, band: s.band, shop: s.shop, parts: s.parts, radio: s.radio,
     fi: s.finds.map(o => [o.id, r1(o.x), r1(o.y), o.k]), fo: s.fol.map(f => [f.id, r1(f.x), r1(f.y), f.to, f.ride, f.dir, f.moving ? 1 : 0]),
     c: s.coins.map(o => [o.id, r1(o.x), r1(o.y), o.v, r1(o.t)]),
@@ -45,12 +45,13 @@ function zombiesInto(list, rows, inside) {
 // What rarely changes (things lying about, the insides of places) is left out of a picture when it is the same as
 // in the one before; every so often it goes anyway.
 export function slim(m, last, full) {
-  for (const k of ['fi', 'p', 'b']) { const j = JSON.stringify(m[k]); if (!full && last[k] === j) delete m[k]; last[k] = j; }
+  for (const k of ['fi', 'p', 'b', 'cut']) { const j = JSON.stringify(m[k]); if (!full && last[k] === j) delete m[k]; last[k] = j; }
   return m;
 }
 
 export function apply(s, m, me = -1) {
   for (const k of ['t', 'round', 'phase', 'kind', 'timer', 'roundT', 'endless', 'res', 'surv', 'hq', 'fed', 'feast', 'kills', 'wx', 'night', 'edges', 'next', 'noise', 'own', 'thr', 'band', 'shop', 'parts', 'radio']) s[k] = m[k];
+  if (m.cut) { for (const i of m.cut) s.map[i] = 0; s.cut = m.cut; }      // the trees that have come down
   if (m.fi) s.finds = m.fi.map(([id, x, y, k]) => ({ id, x, y, k }));
   { const old = new Map(s.fol.map(f => [f.id, f])); s.fol = (m.fo || []).map(([id, x, y, to, ride, dir, mv]) => { const f = old.get(id) || { id, x, y }; f.nx = x; f.ny = y; f.to = to; f.ride = ride; f.dir = dir; f.moving = !!mv; return f; }); }
   s.coins = m.c.map(([id, x, y, v, t]) => ({ id, x, y, v, t }));
