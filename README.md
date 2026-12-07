@@ -6,6 +6,9 @@ or any voice cloned from a short recording.
 This repo also holds **[Shuō 说](Shuo/README.md)**, a separate app for learning to speak and understand Mandarin:
 lessons, spaced review, tone drills, listening and corrected conversation (`shuo-build-N` releases).
 
+And **Backtalk** (`Backtalk/`), a small app that records sound and plays it backwards: tap to record, tap again
+to hear it reversed, keep and share the clips, or reverse an audio file from Files (`backtalk-build-N` releases).
+
 And four browser games that install as apps, behind one menu ([Arcade](Arcade/README.md)):
 **[Warcamp](Warcamp/README.md)**, real-time strategy, **[Belay](Belay/README.md)**, climbers roped together on
 an endless wall, and **[Tight Rope](Tightrope/README.md)**, a balancing race along four ropes, and **[Holdout](Holdout/README.md)**, a zombie base defense with a
