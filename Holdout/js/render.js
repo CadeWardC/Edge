@@ -103,8 +103,8 @@ function burst(x, y, color, n, speed, life = .5) {
   if (parts.length > 500) parts.splice(0, parts.length - 500);
 }
 export function pop(x, y, text, color = PAL.w) { pops.push({ x, y, text, color, life: 1.1 }); }
-const LOOT_COL = { scrap: PAL.l, food: PAL.o, ammo: PAL.y, band: PAL.r, surv: PAL.c, part: PAL.c, w: PAL.g, thr: PAL.o };
-const LOOT_TXT = { scrap: 'scrap', food: 'food', ammo: 'ammo', surv: 'survivor', part: 'RADIO PART' };
+const LOOT_COL = { scrap: PAL.l, food: PAL.o, ammo: PAL.y, band: PAL.r, surv: PAL.c, part: PAL.c, w: PAL.g, thr: PAL.o, gear: PAL.y, fuel: PAL.o };
+const LOOT_TXT = { scrap: 'scrap', food: 'food', ammo: 'ammo', surv: 'survivor', part: 'RADIO PART', gear: 'GEARS', fuel: 'fuel' };
 const SHOT = { sniper: [.12, '#ffffff', 1], crossbow: [.16, '#dfe5ea', 1.2], rifle: [.06, '#fff3c4', 1.2], pistol: [.07, '#ffe9a8', 1] };
 
 // What happened in the simulation, turned into sparks, smoke and floating words.
@@ -162,6 +162,8 @@ export function fx(s, e) {
     case 'find': pop(e.x, e.y - 10, '+' + e.n + ' ' + (e.kind === 'band' ? 'bandage' : e.kind), LOOT_COL[e.kind]); break;
     case 'loot': pop(e.x, e.y - 14, '+' + (e.name || LOOT_TXT[e.kind]), LOOT_COL[e.kind]); burst(e.x, e.y, LOOT_COL[e.kind], 6, 40, .4); break;
     case 'wreck': burst(e.x, e.y, PAL.o, 26, 100); burst(e.x, e.y, PAL.M, 16, 40, 1.2); kick(3.5, .3); break;
+    case 'nest': burst(e.x, e.y - 6, PAL.r, 40, 110, .8); burst(e.x, e.y - 6, PAL.y, 16, 70, .6); splats.push({ x: e.x, y: e.y, r: 12, life: 30 }); pop(e.x, e.y - 24, '+' + e.n + ' GEARS', PAL.y); kick(3, .3); break;
+    case 'gotdrop': burst(e.x, e.y - 4, PAL.y, 20, 70, .5); pop(e.x, e.y - 16, 'SUPPLIES!', PAL.y); break;
     case 'heal': burst(HQX, HQY - 8, PAL.g, 16, 50, .7); pop(HQX, HQY - 26, '+health', PAL.g); break;
     case 'feast': burst(HQX, HQY - 8, PAL.o, 16, 50, .7); pop(HQX, HQY - 26, 'Feast!', PAL.o); break;
   }
@@ -262,6 +264,12 @@ export function draw(g, s, ui) {
   }
   for (const o of s.finds) {                             // small things lying about
     if (!sees(o.x, o.y)) continue;
+    if (o.k === 'drop') {                                // a supply drop: a crate under its parachute, red smoke going up
+      g.fillStyle = 'rgba(0,0,0,.25)'; g.beginPath(); g.ellipse(o.x, o.y + 4, 8, 2.6, 0, 0, 7); g.fill();
+      g.drawImage(S.icon.drop, o.x - 10, o.y - 15, 20, 20);
+      if (dt && Math.random() < .5) parts.push({ x: o.x + (Math.random() - .5) * 4, y: o.y - 4, vx: 6 + (Math.random() - .5) * 8, vy: -26 - Math.random() * 16, life: 1.4, color: Math.random() < .6 ? '#ef5d5d' : PAL.o, r: 2 });
+      continue;
+    }
     g.fillStyle = 'rgba(0,0,0,.22)'; g.beginPath(); g.ellipse(o.x, o.y + 3, 3.4, 1.3, 0, 0, 7); g.fill();
     g.drawImage(S.icon[o.k], o.x - 4.5, o.y - 5.5 - Math.abs(Math.sin(ui.time * 2.4 + o.id)) * .8, 9, 9);
     if (((ui.time * 1.5 + o.id * .37) % 3) < .25) { g.fillStyle = '#fff'; disc(g, o.x + 3, o.y - 5, .9); }
@@ -318,7 +326,7 @@ export function draw(g, s, ui) {
     }]);
   }
   for (const m of s.crew || []) {                        // the people of the camp who are out of the bunker
-    if (m.job === 'watch' && m.st === 'ok') continue;
+    if ((m.job === 'watch' || m.job === 'scout') && m.st === 'ok') continue;
     list.push([m.y, () => {
       A.person(g, m.x, m.y, m.dir, m.moving ? ui.time * 12 + m.id : 0, m.job === 'cook' ? PAL.w : '#ef7d57', { down: m.st === 'down', bare: true, hair: ['#6e4428', '#241f2e', '#c9a25a', '#8a8f9c'][m.n % 4] });      // an orange vest for a builder, a white apron for a cook; no gun in their hands
       if (m.st === 'down') { bar(g, m.x - 7, m.y - 12, 14, m.t / CREW.down, PAL.r); return; }
@@ -377,7 +385,7 @@ export function draw(g, s, ui) {
   for (const b of lights) wedge(b.x, b.y, b.a, BUILD.light.arc[b.lv], BUILD.light.range[b.lv]);
   g.drawImage(lc, bx, by, lw * 2, lh * 2);
   if (da > .3) for (const z of s.zs) {                        // eyes in the dark
-    if (!on(z.x, z.y) || z.lit > 0 || !sees(z.x, z.y)) continue;
+    if (!on(z.x, z.y) || z.lit > 0 || !sees(z.x, z.y) || ZOM[z.type].still) continue;
     const d = ZOM[z.type], h = A.zTall(z.type);
     g.fillStyle = d.boss ? PAL.o : PAL.y; disc(g, z.x + z.dir * h * .1, z.y - h * (z.type === 'dog' || z.type === 'alpha' ? .65 : .8) + 2, h > 20 ? 1.2 : .7);
   }
@@ -438,6 +446,12 @@ export function draw(g, s, ui) {
     if (n) word('×' + n, PAL.y, x + 20 * sc / dpr, y - 6);
     if (p.surv && blink) word('SOS', PAL.o, x - 22 * sc / dpr, y - 6);
   });
+  for (const z of s.zs) if (z.type === 'nest' && on(z.x, z.y) && sees(z.x, z.y)) { const [x, y] = U(z.x, z.y - 22); word('NEST', '#ef5d5d', x, y - 6); }
+  for (const o of s.finds) if (o.k === 'drop') {         // the drop is seen coming down from anywhere: its mark shows through the dark
+    const [x, y] = U(o.x, o.y);
+    if (!sees(o.x, o.y) && x > 12 && x < uw - 12) badge(g, x, y, 'drop', PAL.o);
+    if (blink || sees(o.x, o.y)) word('SUPPLY DROP', PAL.y, x, y - 26);
+  }
   for (const a of s.ps) {
     if (a.gone) continue;
     const name = names[a.id];
@@ -467,6 +481,7 @@ export function draw(g, s, ui) {
   }
   if (s.phase === 'wave' && s.t - s.roundT < 9 && blink) for (const e of s.edges) edge(HQX + EDGES[e][1] * 17 * T, HQY + EDGES[e][2] * 17 * T, 'skull', '#e8788a');
   for (const z of s.zs) if (ZOM[z.type].boss) edge(z.x, z.y, 'skull', PAL.o);
+  for (const o of s.finds) if (o.k === 'drop') edge(o.x, o.y, 'drop', PAL.y);
   if (ui.drive) s.pois.forEach(p => { if ((p.crates.length || p.surv) && known(p.tx, p.ty)) edge(p.x, p.y, p.part === 1 ? 'radio' : POI[p.type].icon, p.part === 1 ? PAL.c : PAL.w); });
   for (const a of s.ps) if (!a.gone && a.st === 'down' && a.id !== s.me) edge(a.x, a.y, 'heart', PAL.o);
   for (const m of s.crew || []) if (m.st === 'down') { edge(m.x, m.y, 'heart', PAL.r); if ((ui.time * 2 | 0) % 2) { const [x, y] = U(m.x, m.y - 22); word('HELP!', PAL.o, x, y); } }

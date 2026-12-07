@@ -1,7 +1,7 @@
 // The page: menus, the HUD, touch controls and the game loop. The game itself is in sim.js; this file only
 // turns taps into commands (act) and what happened (s.ev) into pictures, sounds and words.
-import { T, N, C, TREE, JOBS, CREW, BUILD_R, HQX, HQY, GX, GY, RES, BUILD, POI, CAR, CARUP, BAND, AMMO, MEND, PLAYER, ZOM, WEAPON, THROW, THROW_R, RADIO, DAY, REGION } from './data.js';
-import { create, step, act, missing, used, tileFree, bldAt, repairCost, hurtBlds, sellValue, left, upkeep, feastCost, garageOf, rifles, fireMul, todName, bossOf, within, atBench, region, waveMul, EDGES, DT } from './sim.js';
+import { T, N, C, TREE, JOBS, CREW, BUILD_R, HQX, HQY, GX, GY, RES, BUILD, POI, CAR, CARUP, BAND, AMMO, MEND, PLAYER, ZOM, WEAPON, THROW, THROW_R, RADIO, DAY, REGION, KIT, NEST } from './data.js';
+import { create, step, act, missing, used, tileFree, bldAt, repairCost, hurtBlds, sellValue, left, upkeep, feastCost, garageOf, rifles, fireMul, todName, bossOf, within, atBench, region, waveMul, slots, nests, EDGES, DT } from './sim.js';
 import { snap, apply, ease, slim } from './sync.js';
 import { hostRoom, joinRoom, makeCode } from './net.js';
 import { makeChat, clean, tooSoon } from './chat.js';
@@ -140,18 +140,18 @@ function open(name, keep) {
       return o;
     };
     const face = it => it.t === 'gun' ? `${ic('gun')}${WSHORT[it.k] || WEAPON[it.k].name}` : it.t === 'band' ? `${ic('band')}BANDAGE<b>${it.n}</b>` : it.t === 'thr' ? `${ic(it.k)}${THROW[it.k].name}<b>${it.n}</b>` : it.k === 'part' ? `${ic('radio')}RADIO PART` : it.k === '+' ? '···' : `${ic(it.k)}${it.k.toUpperCase()}`;
-    for (let i = 0; i < PLAYER.slots; i++) cells.push(btn(g, '', () => { packSel = packSel === i ? -1 : i; }));
+    for (let i = 0; i < slots(s); i++) cells.push(btn(g, '', () => { packSel = packSel === i ? -1 : i; }));
     const one = (parent, html, fn, no) => { const b = btn(parent, html, fn); b.classList.toggle('no', !!no); return b; };
     let sig = '';
     ups.push(() => {
       const list = items(), home = atBench(s, a);
-      set(t, `YOUR PACK · ${used(a)}/${PLAYER.slots} · ${Math.floor(a.ammo)} ROUNDS IN YOUR POCKETS`, 'textContent');
+      set(t, `YOUR PACK · ${used(a)}/${slots(s)} · ${Math.floor(a.ammo)} ROUNDS IN YOUR POCKETS`, 'textContent');
       if (packSel >= list.length) packSel = -1;
       cells.forEach((c, i) => { const it = list[i]; set(c, it ? face(it) : ''); c.classList.toggle('empty', !it); c.classList.toggle('on', i === packSel); c.classList.toggle('held', !!it && ((it.t === 'gun' && a.w === it.k) || (it.t === 'thr' && inHand() === it.k))); });
       const now = JSON.stringify([list, packSel, home, a.w, thrSel, s.own, s.band, s.thr]); if (now === sig) return; sig = now;
       acts.innerHTML = ''; st.innerHTML = '';
       const it = list[packSel];
-      if (!it) set(info, list.length < PLAYER.slots ? 'Tap a thing to use it or put it away. A weapon or a crate of loot takes a slot; so do every three of one small thing.' : '<b>Your pack is full.</b> Carry the loot home, or leave something in the stash at the bunker.');
+      if (!it) set(info, list.length < slots(s) ? 'Tap a thing to use it or put it away. A weapon or a crate of loot takes a slot; so do every three of one small thing.' : '<b>Your pack is full.</b> Carry the loot home, or leave something in the stash at the bunker.');
       else if (it.t === 'gun') {
         const d = WEAPON[it.k], per = d.noise * d.rate; set(info, `<b>${d.name}.</b> ${d.desc} ${!per ? 'Silent.' : per < .6 ? 'Quiet.' : per < 1.3 ? 'Loud.' : 'Very loud.'}${d.use ? '' : ' Needs no ammo.'}`);
         one(acts, a.w === it.k ? 'IN YOUR HANDS' : 'TAKE IN HAND', () => { if (cmd({ k: 'arm', w: it.k })) sfx('build'); }, a.w === it.k);
@@ -179,8 +179,9 @@ function open(name, keep) {
     make(() => `${ic('band')}BANDAGE ×${s.band + a.band}<em>+${BAND.heal} health, anywhere</em>`, { k: 'craft', what: 'band' }, BAND.cost, () => s.band + a.band >= 9 ? 'PLENTY' : '');
     for (const k in THROW) { const d = THROW[k]; make(() => `${ic(k)}${d.name} ×${s.thr[k] + (a.thr[k] || 0)}<em>${d.desc}</em>`, { k: 'buythr', t: k }, d.cost, () => s.thr[k] + (a.thr[k] || 0) >= 9 ? 'PLENTY' : ''); }
     for (const k in WEAPON) { const d = WEAPON[k]; if (d.cost) make(() => `${d.name}<em>${d.desc}${d.use ? '' : ' Needs no ammo.'}</em>`, { k: 'arm', w: k }, d.cost, () => s.own[k] ? 'MADE' : d.needs && !s.shop ? 'NEEDS A WORKSHOP' : ''); }
+    for (const k in KIT) { const d = KIT[k]; make(() => `${d.name}<em>${d.desc}. For everybody.</em>`, { k: 'kit', what: k }, d.cost, () => s.kit[k] ? 'MADE' : ''); }
     const p = el('p');
-    ups.push(() => { const n = near(); set(t, n ? 'WORKBENCH' : 'WORKBENCH · NOT IN REACH', 'textContent'); t.style.color = n ? '' : '#ef7d57'; set(p, n ? 'Everything here is made out of <b>scrap</b>. What you make goes in your pack, or in the stash if the pack is full.' + (s.shop ? '' : ' <b>Build a WORKSHOP</b> for the bigger weapons.') : '<b>The workbench is at the bunker.</b> Walk home to make things.'); });
+    ups.push(() => { const n = near(); set(t, n ? 'WORKBENCH' : 'WORKBENCH · NOT IN REACH', 'textContent'); t.style.color = n ? '' : '#ef7d57'; set(p, n ? `Everything here is made out of <b>scrap</b>; the best of it needs ${ic('gear')}<b>gears</b> too, and those are only found out there: in yellow crates, supply drops and nests. What you make goes in your pack, or in the stash if the pack is full.` + (s.shop ? '' : ' <b>Build a WORKSHOP</b> for the bigger weapons.') : '<b>The workbench is at the bunker.</b> Walk home to make things.'); });
   } else if (name === 'camp') {
     const t = head(''), g = el('div', 'grid two'), p = el('p');
     btn(g, '', () => { if (cmd({ k: 'radio' })) open(''); }, x => {
@@ -217,10 +218,11 @@ const mmss = n => `${Math.floor(n / 60)}:${String(Math.floor(n % 60)).padStart(2
 function foreText() {
   const nm = Math.round((waveMul(s) - 1) * 100), noise = `NOISE: ${nm > 0 ? '<s>+' + nm + '% MORE OF THEM</s>' : nm < 0 ? '<u>' + -nm + '% FEWER OF THEM</u>' : 'AS EXPECTED'}`;
   const buff = (s.feast ? '<u>FEAST</u> ' : '') + (s.fed > 0 ? '<u>WELL FED +15% FIRE</u>' : s.fed < 0 ? '<s>STARVING -25% FIRE</s>' : '');
+  const nn = nests(s), nest = nn ? `<s>${nn} NEST${nn === 1 ? '' : 'S'}: +${Math.round(nn * NEST.each / NEST.base * 100)}% MORE OF THEM</s>` : '<u>NO NESTS LEFT</u>';
   const radio = s.endless ? '' : s.radio ? '<u>THE RADIO IS UP</u>' : s.parts >= RADIO.parts ? '<u>RADIO READY TO BUILD</u>' : `RADIO PARTS ${s.parts}/${RADIO.parts}`;
-  if (s.phase !== 'build') return [s.kind === 'final' ? `<em>HOLD ON.</em> THE HELICOPTER IS ${Math.ceil(s.timer)} SECONDS OUT` : `THEY COME FROM <s>${s.edges.map(e => EDGES[e][0]).join(' + ')}</s>`, radio, buff].filter(Boolean).join(' · ');
+  if (s.phase !== 'build') return [s.kind === 'final' ? `<em>HOLD ON.</em> THE HELICOPTER IS ${Math.ceil(s.timer)} SECONDS OUT` : `THEY COME FROM <s>${s.edges.map(e => EDGES[e][0]).join(' + ')}</s>`, nest, radio, buff].filter(Boolean).join(' · ');
   const f = s.next;
-  return [`TONIGHT: <em>${f.kind === 'boss' ? ZOM[bossOf(f.round)].boss : KIND[f.kind]}</em>${WX[f.wx]} · FROM <s>${f.kind === 'final' ? 'EVERY SIDE' : f.edges.map(e => EDGES[e][0]).join(' + ')}${WHY[f.why || '']}</s>`, noise, radio, buff].filter(Boolean).join(' · ');
+  return [`TONIGHT: <em>${f.kind === 'boss' ? ZOM[bossOf(f.round)].boss : KIND[f.kind]}</em>${WX[f.wx]} · FROM <s>${f.kind === 'final' ? 'EVERY SIDE' : f.edges.map(e => EDGES[e][0]).join(' + ')}${WHY[f.why || '']}</s>`, noise, nest, radio, buff].filter(Boolean).join(' · ');
 }
 let regNow = -1, pin = null, told = false;
 press($('chipHp'), () => { if (s && !demo) { sfx('tap'); open(TABS[panel] ? '' : tab); } });
@@ -231,12 +233,12 @@ function hud() {
     const f = Math.max(0, Math.min(1, 1 - s.timer / DAY.secs)), mins = Math.floor((6 + f * 14) * 60 / 10) * 10;      // six in the morning to eight at night
     set(day, `DAY ${s.round + 1} · ${Math.floor(mins / 60)}:${String(mins % 60).padStart(2, '0')}`, 'textContent');
     if (s.timer < DAY.dusk && duskFor !== s.round && !demo) { duskFor = s.round; const n = s.next; banner('NIGHT IS COMING', n.kind === 'final' ? 'From every side' : `${n.kind === 'boss' ? ZOM[bossOf(n.round)].boss + ' · ' : ''}From the ${n.edges.map(e => EDGES[e][0]).join(' and ')}`, n.kind === 'boss' || n.kind === 'final', 3.2); }
-  } else set(day, s.kind === 'final' ? `RESCUE IN ${mmss(s.timer)}` : s.kind === 'scav' ? `QUIET NIGHT ${s.round} · ${mmss(s.timer)}` : `NIGHT ${s.round} · ${left(s)} LEFT`, 'textContent');
+  } else set(day, s.kind === 'final' ? `RESCUE IN ${mmss(s.timer)}` : s.kind === 'scav' ? `QUIET NIGHT ${s.round} · ${mmss(s.timer)}` : left(s) ? `NIGHT ${s.round} · ${mmss(s.timer)} · ${left(s)} LEFT` : `NIGHT ${s.round} · DAWN IN ${Math.ceil(s.timer)}`, 'textContent');
   day.className = 'chip' + (s.phase !== 'build' ? ' night' : s.timer < DAY.dusk ? ' dusk' : '');
   const h = I ? I.me.hp : a ? a.hp : 0, mx = I ? I.me.max : a ? a.max : 1;
   const wp = a && WEAPON[a.w], am = a ? Math.floor(a.ammo) : 0;
   { const v = k => Math.floor(s.res[k]);                // you, then the camp: health and the rounds in your pockets; scrap, food and people
-    set(hp, `<span>${ic('med')}${a && a.st === 'down' ? 'DOWN' : Math.max(0, Math.ceil(h))}</span>${wp && wp.use ? `<span class="${am < 8 ? 'low' : ''}">${ic('ammo')}${am}<small>+${v('ammo')}</small></span>` : ''}<u></u><span>${ic('scrap')}${v('scrap')}</span><span class="${v('food') < upkeep(s) ? 'low' : ''}">${ic('food')}${v('food')}</span><span>${ic('surv')}${s.surv}</span>`);
+    set(hp, `<span>${ic('med')}${a && a.st === 'down' ? 'DOWN' : Math.max(0, Math.ceil(h))}</span>${wp && wp.use ? `<span class="${am < 8 ? 'low' : ''}">${ic('ammo')}${am}<small>+${v('ammo')}</small></span>` : ''}<u></u><span>${ic('scrap')}${v('scrap')}</span><span>${ic('gear')}${v('gear') || 0}</span><span class="${v('food') < upkeep(s) ? 'low' : ''}">${ic('food')}${v('food')}</span><span>${ic('surv')}${s.surv}</span>`);
     hp.className = 'chip' + (h < mx * .35 ? ' low' : '') + (a && a.bleed ? ' bleed' : ''); }
   { const c = s.car, cc = $('chipCar'), inIt = !!c && !!a && a.st === 'car'; cc.hidden = !inIt; if (inIt) set(cc, `<span>${ic('truck')}${Math.ceil(c.hp)}</span><span class="${c.fuel < c.tank * .25 ? 'low' : ''}">${ic('fuel')}${Math.round(c.fuel)}</span><span>${ic('bag')}${c.cargo.length}/${c.cap}</span>`); }
   const boss = s.zs.find(z => ZOM[z.type].boss), bb = $('bossBar');
@@ -276,7 +278,7 @@ function events() {
       case 'alarm': sfx('roar'); if (e.by === me) banner('GOT IT. IT IS HEAVY', e.guard ? 'And the warden heard you. Get it out!' : 'Everything in here heard that. Get it out!', true, 3); break;
       case 'radio': if (demo) break; sfx('win'); banner('THE RADIO IS UP', 'A helicopter answers. One last night first: tap START when the camp is ready', false, 5); break;
       case 'flame': sfx('flame'); break;
-      case 'die': sfx(e.boss ? 'boom' : 'die'); if (e.boss && !demo) { slow = .5; banner('BOSS DOWN', s.kind === 'final' ? 'Keep holding!' : 'Fresh crates and survivors are out there', false); } break;
+      case 'die': sfx(e.boss ? 'boom' : 'die'); if (e.boss && !demo) { slow = .5; banner('BOSS DOWN', s.kind === 'final' ? 'Keep holding!' : '+2 gears. Fresh crates and survivors are out there', false); } break;
       case 'boom': sfx('boom'); break;
       case 'bhit': sfx('thud'); break;
       case 'broke': sfx('crash'); break;
@@ -306,6 +308,10 @@ function events() {
       case 'cdown': if (!demo) { banner('SURVIVOR DOWN', 'Stand by them to get them up', true, 2.2); sfx('err'); } break;
       case 'clost': if (!demo) { toast('A SURVIVOR IS LOST', true); sfx('err'); } break;
       case 'cup': if (!demo) { toast('BACK ON THEIR FEET'); sfx('up'); } break;
+      case 'drop': if (demo) break; sfx('beep'); { const r = region(s, e.x, e.y); banner('SUPPLY DROP', `It came down ${r < 0 ? 'near the camp' : 'in ' + REGION[r].name}. Gears, ammo and food, and it is gone by dark. The dead saw it too`, false, 5); } break;
+      case 'gotdrop': sfx('win'); if (!demo) toast(e.by === me ? 'THE SUPPLY DROP IS YOURS: +3 GEARS, AMMO, SCRAP AND FOOD' : `${nameOf(e.by)} GOT THE SUPPLY DROP`); break;
+      case 'nest': sfx('boom'); if (!demo) banner('NEST BURNT OUT', e.left ? `+${e.n} gears, and smaller nights. ${e.left} more out there` : `+${e.n} gears. That was the last of them`, false, 3.4); break;
+      case 'scout': if (demo) break; { const g = Object.keys(e.got).map(k => `+${e.got[k]} ${k}`); toast(g.length ? `THE SCOUT${e.n > 1 ? 'S ARE' : ' IS'} BACK: ${g.join(', ')}` : `THE SCOUT${e.n > 1 ? 'S CAME' : ' CAME'} BACK EMPTY-HANDED`, !g.length); } break;
       case 'fell': if (!demo && e.by === me) { toast(`TREE DOWN: +${e.n} SCRAP`); sfx('up'); } break;
       case 'parked': if (!demo) { toast(`AT THE ${POI[s.pois[e.poi].type].name}: GET OUT AND WALK IN`); sfx('up'); } break;
       case 'enter': sfx('build'); break;
@@ -360,7 +366,7 @@ function start(seed = (Math.random() * 2 ** 31) | 0, n = 1) { duskFor = -1;
   for (const id of ['menu', 'lobby', 'over', 'pause', 'help']) show(id, false);
   show('hud', true); document.body.classList.add('playing');
   open('');
-  banner('HOLD THE CAMP', (n > 1 ? n + ' of you, one camp. ' : 'Find 3 radio parts to call for rescue. ') + 'Tonight they come from the ' + EDGES[s.next.edges[0]][0].toLowerCase(), false, 4);
+  banner('HOLD THE CAMP', (n > 1 ? n + ' of you, one camp. ' : 'Find 3 radio parts to call for rescue, and gears to build with. ') + 'Tonight they come from the ' + EDGES[s.next.edges[0]][0].toLowerCase(), false, 4);
 }
 function end(won) {
   const done = won ? s.round : s.round - 1, b = Math.max(+store.get('best') || 0, done);

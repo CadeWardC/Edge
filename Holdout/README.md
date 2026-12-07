@@ -9,7 +9,17 @@ or with up to three friends holding the same camp, each on their own phone.
 - **The way out is a radio.** Three of the places hold a radio part, each with a warden standing over it. A part
   is heavy: it takes four spaces in the truck, slows whoever carries it and wakes the building when it is lifted.
   With all three home you build the radio, and then hold one last night, from every side, until the helicopter
-  lands. A run is about 20 minutes, and every map is new. Wave the helicopter off and you can stay as long as the walls stand.
+  lands. A run is about 40 minutes, and every map is new. Wave the helicopter off and you can stay as long as the walls stand.
+- **Gears.** The fourth thing in the stores, and the one the camp cannot make. The workshop, snipers and flamers,
+  the last tower upgrade, the big guns, the truck's upgrades, the radio and the kit at the bench all cost gears as
+  well as scrap. They are only found out there: in the yellow crates (every place has at least one), in the supply
+  drops, in the nests, and two from every boss.
+- **Supply drops.** Most mornings something comes down on a parachute somewhere in the country, with a badge at the
+  edge of the screen pointing to it: gears, ammo, scrap and food for whoever walks over it. It is gone by dark, and
+  the wanderers nearby saw it come down too.
+- **Nests.** One to a quarter of the country, each with a few zombies standing round it. Every nest left standing
+  makes every night bigger; burn one out for gears, scrap and smaller nights. After a boss one grows back.
+- **Kit.** Gears at the bench make kit for everybody: pack frames (two more slots), boots, padded vests, ammo pouches.
 - **Noise.** Loud guns, the truck's engine and explosions fill a meter that sizes the next wave: a quiet camp gets
   a fifth fewer zombies, a loud one two fifths more.
 - **The horde remembers.** A wave comes back to the side where the last one got at the walls, and a boss comes
@@ -19,14 +29,15 @@ or with up to three friends holding the same camp, each on their own phone.
   that drags zombies to where it lands, and a flare that lights the dark. Drag from the button to aim.
 - **A bare start.** A bunker and nothing around it: every wall and tower is one the player built.
 - **Day and night.** There are no rounds to start. A clock runs from morning to dusk, which is the time to
-  scavenge and build; at dusk the light goes and the zombies come at the bunker until morning. WAIT FOR NIGHT
+  scavenge and build (five minutes of it); at dusk the light goes and the zombies come at the bunker until morning,
+  in pushes with a breath between them: a night is two minutes and more, counted down on the clock. WAIT FOR NIGHT
   (top right card, CAMP) skips the rest of a day. The first nights are barely dark; later ones are.
 - **A bare screen.** The clock (tap to pause) and MAP on the left; your health and the camp's stores on the
   right in one card (tap it for CAMP and BENCH). The backpack opens an eight-slot pack, with the stash
   under it at the bunker. BUILD appears near the camp: three groups of cards, drag to lay walls, two taps for a
   tower (reach first), REPAIR ALL. A WORKSHOP unlocks the bigger towers and weapons; the truck is built, fuelled (slowly, from
   fuel brought home) and upgraded at a GARAGE: tap the garage for its sheet, tap the truck to get in or out.
-- **Scrap, food and ammo.** Three things, no money. Scrap builds and makes everything, food feeds the camp, ammo
+- **Scrap, food and ammo.** Three plain things, no money. Scrap builds and makes everything, food feeds the camp, ammo
   goes in the guns. What you find goes in your bag and counts once it is carried home; a bag dropped by someone who
   went down lies there to be fetched. A kill leaves scrap on the ground, which fades.
 - **Bullets run out.** Each player carries their own; pockets fill from the stores at the bunker, a box of ammo in
@@ -122,7 +133,8 @@ Adding things, step by step:
   a new kind, and a drawing in `sprites.js`. The build menu and the upgrade panel pick it up from the table.
 - **A zombie or boss**: an entry in `ZOM` (and `BOSSES`), a look in `ZLOOK` (`sprites.js`), and its place in the waves in
   `startRound()`.
-- **A place to loot or a truck upgrade**: an entry in `POI` or `CARUP`.
+- **A place to loot or a truck upgrade**: an entry in `POI` or `CARUP`. **Kit**: an entry in `KIT`.
+- **How long things last and what is out there**: `DAY`, `NIGHT`, `NEST`, `DROP` and `SCOUT`, all in `data.js`.
 - **Playing together**: the host's phone runs `sim.js` and sends a picture of it ten times a second. A guest's taps
   go to the host as the same commands `act` takes, with who sent them (`act(s, command, who)`). Anything new in the
   game's state that a guest should see has to be added to `snap` and `apply` in `sync.js`.
@@ -137,7 +149,7 @@ node Holdout/test/assets.test.mjs
 ```
 
 The first plays whole runs without a browser with a plain computer player: the three radio parts brought home, the
-radio built and the last night held, a run inside 40 minutes, noise sizing the waves, the horde coming back to where it broke in, every weapon and thrown thing doing what it says, coins, rage, reviving, the truck bringing supplies and
+radio built and the last night held, a run inside 60 minutes, gears, nests, supply drops, scouts and kit, nights that last, noise sizing the waves, the horde coming back to where it broke in, every weapon and thrown thing doing what it says, coins, rage, reviving, the truck bringing supplies and
 survivors home after trips on foot through the places (every crate in every place can be walked to), the same seed giving the same run, a camp nobody tends falling and one that is tended holding, and
 nonsense commands being refused. The second checks that every file the page and the offline cache ask for exists.
 
@@ -147,4 +159,5 @@ nonsense commands being refused. The second checks that every file the page and 
 
 - **The people of the camp.** Each survivor is a figure with a job set from the CAMP sheet: on watch (shoots from
   the bunker), builder (puts up and mends), or cook and medic (food goes further, faster healing at the bunker).
-  Those outside can be pulled down and must be revived by a player or are lost.
+  Those outside can be pulled down and must be revived by a player or are lost. A fourth job, scout, sends somebody
+  out for the day: they are home at dusk with scrap, food or ammo, never gears.

@@ -49,6 +49,8 @@ const ICONS = {
   radio(g) { g.strokeStyle = INK; g.lineWidth = 1.5; line(g, 4, 7.4, 4, 2.4); g.strokeStyle = '#94b0c2'; g.lineWidth = .8; line(g, 4, 7.4, 4, 2.4); pen(g, .8); line(g, 2, 7.4, 6, 7.4); disc(g, 4, 2, 1.1); fs(g, '#ef7d57'); g.strokeStyle = '#73eff7'; g.lineWidth = .7; g.beginPath(); g.arc(4, 2, 2.4, -.9, .9); g.stroke(); g.beginPath(); g.arc(4, 2, 2.4, Math.PI - .9, Math.PI + .9); g.stroke(); },
   molotov(g) { rr(g, 2.4, 3, 3.2, 4.4, .9); fs(g, '#38b764'); rr(g, 3.3, 1.6, 1.4, 1.8, .3); fs(g, '#94b0c2'); g.beginPath(); g.moveTo(4, 1.6); g.quadraticCurveTo(6.6, 1.2, 5.6, -.2); g.quadraticCurveTo(5, 1, 4, .4); g.closePath(); fs(g, '#ef7d57'); },
   decoy(g) { rr(g, 1.6, 2.6, 4.8, 4.6, 1); fs(g, '#566c86'); disc(g, 4, 4.9, 1.3); fs(g, '#ffcd75'); g.strokeStyle = '#f4f4f4'; g.lineWidth = .7; g.beginPath(); g.arc(4, 2.4, 1.6, Math.PI * 1.15, Math.PI * 1.85); g.stroke(); g.beginPath(); g.arc(4, 2.4, 2.8, Math.PI * 1.2, Math.PI * 1.8); g.stroke(); },
+  gear(g) { g.beginPath(); for (let i = 0; i < 16; i++) { const a = i * .3927 + .2, r = i % 2 ? 3.6 : 2.6; g.lineTo(4 + Math.cos(a) * r, 4 + Math.sin(a) * r); g.lineTo(4 + Math.cos(a + .2) * r, 4 + Math.sin(a + .2) * r); } g.closePath(); fs(g, '#ffcd75'); disc(g, 4, 4, 1.1); fs(g, '#8a5a34'); },
+  drop(g) { g.beginPath(); g.arc(4, 3.2, 3.3, Math.PI, 0); g.closePath(); fs(g, '#ef7d57'); g.strokeStyle = INK; g.lineWidth = .5; line(g, .9, 3.2, 3, 5.4); line(g, 7.1, 3.2, 5, 5.4); line(g, 4, 3.2, 4, 5.4); pen(g, .8); rr(g, 2.4, 5, 3.2, 2.6, .5); fs(g, '#c28a52'); },
   flare(g) { g.save(); g.translate(4, 4); g.rotate(-.7); rr(g, -3.4, -.9, 5, 1.8, .5); fs(g, '#b13e53'); g.restore(); disc(g, 5.9, 2.2, 1.5); fs(g, '#fff3c4'); g.strokeStyle = '#ffcd75'; g.lineWidth = .6; for (let i = 0; i < 6; i++) { const a = i * 1.05; line(g, 5.9 + Math.cos(a) * 2, 2.2 + Math.sin(a) * 2, 5.9 + Math.cos(a) * 2.8, 2.2 + Math.sin(a) * 2.8); } },
 };
 export const S = {};
@@ -98,11 +100,21 @@ const ZLOOK = {
   butcher: { k: 'man', s: 2.5, skin: '#c6d98a', shirt: '#f4f4f4', wide: 1.35, apron: '#b13e53' }, alpha: { k: 'dog', s: 2.2, fur: '#333c57', eye: '#ffcd75' },
   screamer: { k: 'man', s: 1.05, skin: '#f4f4f4', shirt: '#333c57', eye: '#ef5d5d', lean: .15 }, bloater: { k: 'man', s: 1.5, skin: '#c6d98a', shirt: '#5d8a3a', wide: 1.7 },
   warden: { k: 'man', s: 1.9, skin: '#8fd3c8', shirt: '#29366f', wide: 1.3, eye: '#ef7d57' },
+  nest: { k: 'nest', s: 1 },
   colossus: { k: 'man', s: 3.6, skin: '#b48ad0', shirt: '#333c57', wide: 1.4, eye: '#ef7d57' },
 };
-export const zTall = type => { const L = ZLOOK[type]; return (L.k === 'dog' ? 9 : 15) * L.s; };
+export const zTall = type => { const L = ZLOOK[type]; return (L.k === 'dog' ? 9 : L.k === 'nest' ? 17 : 15) * L.s; };
 export function zombie(g, type, x, y, face, step, still) {
   const L = ZLOOK[type], s = L.s, sw = still ? 0 : Math.sin(step) * 1.5;
+  if (L.k === 'nest') {                                // a heap of flesh and bone that breathes
+    const k = 1 + Math.sin(step * .25) * .04;
+    g.save(); g.translate(x, y); shadow(g, 0, 0, 12, 3.4); g.scale(k, 2 - k); pen(g, 1);
+    oval(g, 0, -6, 11, 7); fs(g, '#7a2a3a'); oval(g, -4, -10, 6, 5); fs(g, '#b13e53'); oval(g, 4.5, -8, 5, 4.4); fs(g, '#9c3350');
+    g.fillStyle = INK; oval(g, 0, -3.4, 3.6, 2.6); g.fill();
+    for (const [ex, ey] of [[-5, -11], [-2.4, -9.4], [4, -9], [6.4, -7.4]]) { g.fillStyle = '#ffcd75'; disc(g, ex, ey, .9); g.fill(); }
+    g.strokeStyle = '#f4f4f4'; g.lineWidth = 1; line(g, -9, -3, -12, -9); line(g, 9, -3, 12.5, -8); line(g, -1, -13, 0, -17);
+    g.restore(); return;
+  }
   g.save(); g.translate(x, y); shadow(g, 0, 0, (L.k === 'dog' ? 7 : 5 * (L.wide || 1)) * s, 2.2 * s);
   g.scale(face < 0 ? -s : s, s); pen(g, .9 / Math.sqrt(s));
   if (L.k === 'dog') {
@@ -273,7 +285,7 @@ export function box(g, x, y, glint, kind) {
     g.fillStyle = '#1a1c2c'; g.fillRect(x + 3.6, y + 11, 5, 2); g.fillStyle = glint ? '#a7f070' : '#38b764'; disc(g, x + 11, y + 12, 1); g.fill();
     return;
   }
-  block(g, x + 2.6, y + 3, 10.8, 7, 4, kind === 'w' ? '#6f8f6a' : kind === 'thr' ? '#c97b6a' : '#d9a05e', kind === 'w' ? '#3f5b47' : kind === 'thr' ? '#7a3b3b' : '#8a5a34', 1.4);
+  block(g, x + 2.6, y + 3, 10.8, 7, 4, kind === 'w' ? '#6f8f6a' : kind === 'thr' ? '#c97b6a' : kind === 'gear' ? '#ffcd75' : '#d9a05e', kind === 'w' ? '#3f5b47' : kind === 'thr' ? '#7a3b3b' : kind === 'gear' ? '#b9862f' : '#8a5a34', 1.4);      // a yellow crate has gears in it
   g.strokeStyle = 'rgba(36,31,46,.5)'; g.lineWidth = .8; line(g, x + 8, y + 3.4, x + 8, y + 9.6); line(g, x + 3, y + 6.4, x + 13, y + 6.4);
   if (glint) { g.fillStyle = '#fff'; disc(g, x + 11.4, y + 4.6, .8); g.fill(); }
 }
