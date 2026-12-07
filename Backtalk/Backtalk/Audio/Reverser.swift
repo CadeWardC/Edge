@@ -44,7 +44,8 @@ enum Reverser {
             try write(buffer, to: forward, settings: settings)
         }
         for channel in 0..<Int(format.channelCount) {
-            UnsafeMutableBufferPointer(start: channels[channel], count: frames).reverse()
+            var samples = UnsafeMutableBufferPointer(start: channels[channel], count: frames)
+            samples.reverse()
         }
         try write(buffer, to: reversed, settings: settings)
         return Double(frames) / format.sampleRate
