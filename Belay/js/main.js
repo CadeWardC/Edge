@@ -18,7 +18,11 @@ let mode = 'menu';            // menu (bots climb behind it) | solo | host | cli
 let sim = null, view = null, world = null, bot = makeBot();
 let me = 0, paused = false, acc = 0, tick = 0, last = performance.now();
 let room = null, conn = null, code = '', nextId = 1, lobby = [], evBuf = [], snaps = [];
-let shownCamp = 0, overShown = false, perksShown = '', bestM = +store.get('best', 0) || 0, daily = false;
+let shownCamp = 0, overShown = false, perksShown = '', goalsShown = '', zoneShown = 0, niceT = -99, bestM = +store.get('best', 0) || 0, daily = false;
+// Climbing alone: beside a computer partner ('cpu'), or with two climbers, one for each thumb ('two').
+let style = store.get('style', 'cpu') === 'two' ? 'two' : 'cpu';
+const CPU_NAMES = ['Moss', 'Juno', 'Piper'], cpuName = id => CPU_NAMES[(id - S.CPU) % CPU_NAMES.length];
+const ZONE_NAMES = [[32, 'Granite'], [72, 'Blue ice'], [120, 'The dark']];
 // The daily climb is one wall for everybody, new each day, with a best of its own.
 const today = () => { const d = new Date(); return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate(); };
 const bestKey = () => daily ? 'daily-' + today() : 'best';
@@ -30,10 +34,10 @@ let helpBack = 'menu';
 function show(id) { for (const s of SCREENS) $(s).hidden = s !== id; }
 function toast(text) { const t = $('toast'); t.textContent = text; t.hidden = false; clearTimeout(toast.h); toast.h = setTimeout(() => { t.hidden = true; }, 3200); }
 function setMode(m) {
-  mode = m; paused = false; acc = 0; aims.clear(); shownCamp = 0; overShown = false; perksShown = '';
+  mode = m; paused = false; acc = 0; aims.clear(); shownCamp = 0; overShown = false; perksShown = ''; goalsShown = ''; zoneShown = 0; niceT = -99;
   document.body.classList.toggle('playing', m !== 'menu');
   $('hud').hidden = m === 'menu';
-  $('perks').textContent = '';
+  $('goals').textContent = '';
   if (m !== 'menu') { show(null); if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {}); }
 }
 
@@ -53,13 +57,36 @@ function beep(f, dur = .08, type = 'triangle', vol = .12, slide = 0) {
 }
 function fx(e) {
   const c = view && view.climbers[e.i];
-  if (e.k === 'jump') beep(e.spring ? 420 : 300, e.spring ? .2 : .12, 'triangle', .1, e.spring ? 600 : 260);
+  if (e.k === 'say') { if (c) pop(c.x, c.y + 52, e.text, COLORS[c.col], true); }
+  else if (e.k === 'save') {
+    const b = view && view.climbers[e.of];
+    if (!c || !b) return;
+    burst(b.x, b.y, '#fff', 8, 150); beep(330, .1, 'triangle', .1, 330);
+    // A computer partner says so when it catches a person, and says thanks when a person catches it.
+    if (S.isCpu(c.owner) && !S.isCpu(b.owner)) pop(c.x, c.y + 52, 'Got you!', COLORS[c.col], true);
+    else if (S.isCpu(b.owner) && !S.isCpu(c.owner)) { pop(b.x, b.y + 52, 'Thanks!', COLORS[b.col], true); pop(c.x, c.y + 44, 'CAUGHT', '#fff'); }
+    else pop(c.x, c.y + 44, 'CAUGHT', '#fff');
+  }
+  else if (e.k === 'vent') { if (c) pop(c.x, c.y + 44, 'UPDRAFT', '#bfefff'); beep(240, .5, 'sine', .08, 700); }
+  else if (e.k === 'goal') { toast('Goal done: ' + S.GOALS[e.g].name.toLowerCase() + '  +' + e.n + ' ◆'); beep(660, .1, 'triangle', .1); setTimeout(() => beep(880, .1, 'triangle', .1), 100); setTimeout(() => beep(1320, .18, 'triangle', .1), 200); }
+  else if (e.k === 'jump') beep(e.spring ? 420 : 300, e.spring ? .2 : .12, 'triangle', .1, e.spring ? 600 : 260);
   else if (e.k === 'kick') beep(220, .08, 'square', .05, 120);
   else if (e.k === 'grab') {
     if (c) { burst(c.x, c.y, e.clean ? '#ffd166' : 'rgba(255,240,210,.9)', e.clean ? 10 : 5, e.clean ? 170 : 110); if (e.clean) pop(c.x, c.y + 44, e.flow >= S.FLOW_MAX ? 'FLOW!' : e.flow > 1 ? 'CLEAN ×' + e.flow : 'CLEAN', '#ffd166'); }
     if (e.clean) beep(520 + e.flow * 90, .09, 'triangle', .1, 120); else beep(e.t === S.T_ICE ? 900 : 380, .05, 'square', .05);
+    // Full flow gets a word from a computer partner, now and then.
+    if (c && e.clean && e.flow >= S.FLOW_MAX && !S.isCpu(c.owner) && view.t - niceT > 25) {
+      const p = view.climbers.find(o => S.isCpu(o.owner));
+      if (p) { niceT = view.t; pop(p.x, p.y + 52, 'Nice climbing!', COLORS[p.col], true); }
+    }
   }
-  else if (e.k === 'gem') { burst(e.x, e.y, '#ffd166', 10, 160); pop(e.x, e.y + 20, '+1', '#ffd166'); beep(880, .07, 'sine', .1); setTimeout(() => beep(1320, .1, 'sine', .1), 70); }
+  else if (e.k === 'gem') {
+    const col = e.p === S.P_RUBY ? '#ff6b9a' : e.p === S.P_CHALK ? '#ffffff' : e.p === S.P_FLARE ? '#ff8a3d' : '#ffd166';
+    burst(e.x, e.y, col, e.p ? 18 : 10, e.p ? 230 : 160);
+    pop(e.x, e.y + 20, e.p === S.P_RUBY ? '+3' : e.p === S.P_CHALK ? 'CHALK: STRENGTH BACK' : e.p === S.P_FLARE ? 'FLARE: THE STORM FALLS BACK' : '+1', col);
+    if (e.p === S.P_FLARE) beep(140, .6, 'sawtooth', .1, 500);
+    else { beep(e.p ? 660 : 880, .07, 'sine', .1); setTimeout(() => beep(e.p ? 990 : 1320, .1, 'sine', .1), 70); if (e.p) setTimeout(() => beep(1480, .14, 'sine', .1), 150); }
+  }
   else if (e.k === 'gear') beep(660, .12, 'triangle', .09, 300);
   else if (e.k === 'slip') beep(260, .3, 'sawtooth', .08, -200);
   else if (e.k === 'crumble') { burst(e.x, e.y, '#b9795a', 14, 220); beep(120, .2, 'sawtooth', .1, -60); }
@@ -77,12 +104,12 @@ function attract() {
 }
 function startSolo(isDaily) {
   daily = isDaily === true; bestM = +store.get(bestKey(), 0) || 0;
-  sim = S.create(daily ? today() : newSeed(), [0]); world = sim.world; view = sim; me = 0; bot = makeBot(); setMode('solo');
+  sim = S.create(daily ? today() : newSeed(), style === 'cpu' ? [0, S.CPU] : [0]); world = sim.world; view = sim; me = 0; bot = makeBot(); setMode('solo');
 }
 function startHosted() {
   const seed = newSeed();
   daily = false; bestM = +store.get('best', 0) || 0;
-  sim = S.create(seed, lobby.map(p => p.id)); world = sim.world; view = sim; me = 0; evBuf = []; tick = 0;
+  sim = S.create(seed, lobby.map(p => p.id)); world = sim.world; view = sim; me = 0; evBuf = []; tick = 0; bot = makeBot();
   for (const p of lobby) if (p.conn) p.conn.send({ k: 'start', seed, you: p.id });
   setMode('host');
 }
@@ -132,6 +159,13 @@ async function host() {
   };
   sendLobby(); show('lobby');
 }
+// The host can fill places on the rope with computer climbers.
+function addCpu() {
+  if (lobby.length >= 4) return;
+  let id = S.CPU;
+  while (lobby.some(p => p.id === id)) id++;
+  lobby.push({ id, name: cpuName(id), conn: null, cpu: true });
+}
 function fromPlayer(p, m) {
   if (!m || typeof m !== 'object') return;
   if (m.k === 'name') { p.name = String(m.name || 'Climber').slice(0, 12); sendLobby(); return; }
@@ -145,18 +179,24 @@ function fromPlayer(p, m) {
   else if (m.k === 'ready') S.ready(sim, p.id);
 }
 function sendLobby() {
-  const players = lobby.map(({ id, name }) => ({ id, name }));
+  const players = lobby.map(({ id, name, cpu }) => ({ id, name, cpu: !!cpu }));
   for (const p of lobby) if (p.conn) p.conn.send({ k: 'lobby', players, you: p.id, code });
   drawLobby(players, 0, true);
 }
 function drawLobby(players, you, hosting) {
   $('lCode').textContent = code;
-  $('lHint').textContent = hosting ? (players.length < 2 ? 'Share this code. Alone, you climb with two climbers.' : 'Everyone gets one climber on the same rope.') : 'Waiting for the host to start.';
-  $('lStart').hidden = !hosting;
+  $('lHint').textContent = hosting ? (players.length < 2 ? 'Share this code. Alone, you climb with two climbers.' : 'Share this code. Everyone gets one climber on the same rope.') : 'Waiting for the host to start.';
+  $('lStart').hidden = !hosting; $('lAdd').hidden = !hosting || players.length >= 4;
   const box = $('lPlayers'); box.textContent = '';
   players.forEach((p, i) => {
     const d = document.createElement('div'), dot = document.createElement('i'), s = document.createElement('small');
-    dot.style.background = COLORS[i % 4]; d.append(dot, p.name); s.textContent = p.id === 0 ? 'host' : p.id === you ? 'you' : ''; d.append(s); box.append(d);
+    dot.style.background = COLORS[i % 4]; d.append(dot, p.name); s.textContent = p.cpu ? 'computer' : p.id === 0 ? 'host' : p.id === you ? 'you' : ''; d.append(s);
+    if (p.cpu && hosting) {
+      const x = document.createElement('button');
+      x.textContent = 'Remove'; x.onclick = () => { lobby = lobby.filter(o => o.id !== p.id); sendLobby(); };
+      d.append(x);
+    }
+    box.append(d);
   });
 }
 
@@ -204,7 +244,8 @@ function clientView(now) {
     climbers: d.c.map(c => { const p = a.d.c.find(o => o[6] === c[6]) || c; return { x: lerp(p[0], c[0]), y: lerp(p[1], c[1]), hold: f < 1 ? p[2] : c[2], st: c[3], reach: !!c[4], owner: c[5], col: c[6], flow: c[7] || 0 }; }),
     rocks: d.r.map((o, i) => { const p = a.d.r.length === d.r.length ? a.d.r[i] : o; return { x: lerp(p[0], o[0]), y: lerp(p[1], o[1]) }; }),
     wind: d.w ? { dir: d.w[0], t0: d.w[1], dur: d.w[2] } : null, camp: d.camp, best: d.best, campsDone: d.done,
-    gems: d.g || 0, taken: takenSeen, L: d.L, stMax: d.sm, reachR: d.rr, jump: d.jp, perks: d.perks, over: !!d.over,
+    gems: d.g || 0, taken: takenSeen, goals: (d.go || []).map(g => ({ k: g[0], have: g[1], need: g[2], reward: g[3], done: !!g[4] })),
+    stats: d.st ? { clean: d.st[0], bestFlow: d.st[1], saves: d.st[2], gems: d.st[3], goals: d.st[4] } : null, L: d.L, stMax: d.sm, reachR: d.rr, jump: d.jp, perks: d.perks, over: !!d.over,
   };
 }
 
@@ -266,13 +307,19 @@ function hud() {
   $('hM').textContent = m;
   $('hBest').textContent = bestM ? (m > bestM ? 'New best' : 'Best ' + bestM + ' m') : '';
   $('gems').textContent = '◆ ' + view.gems;
-  const pk = JSON.stringify(view.perks);
-  if (pk !== perksShown) {
-    perksShown = pk; const box = $('perks'); box.textContent = '';
-    for (const k in view.perks) { const s = document.createElement('span'); s.textContent = S.PERKS[k].name + (view.perks[k] > 1 ? ' ×' + view.perks[k] : ''); box.append(s); }
+  const gk = JSON.stringify(view.goals);
+  if (gk !== goalsShown) {
+    goalsShown = gk; const box = $('goals'); box.textContent = '';
+    for (const g of view.goals) {
+      const s = document.createElement('span'), b = document.createElement('b');
+      b.textContent = g.done ? '✓' : g.have + '/' + g.need;
+      s.append(S.GOALS[g.k].name + ' ', b); s.classList.toggle('done', g.done); box.append(s);
+    }
   }
-  $('tip').textContent = view.campsDone ? '' : 'Swipe to jump  ·  press just before a hold to catch it clean';
-  $('tip').style.opacity = view.t < 9 && !view.campsDone && !view.camp ? 1 : 0;
+  while (zoneShown < ZONE_NAMES.length && view.best >= ZONE_NAMES[zoneShown][0] * S.ROW) toast(ZONE_NAMES[zoneShown++][1] + '  ·  ' + m + ' m');
+  const partner = mine().length === 1 && view.climbers.some(c => S.isCpu(c.owner));
+  $('tip').textContent = view.campsDone ? '' : view.t > 5 && partner ? cpuName(view.climbers.find(c => S.isCpu(c.owner)).owner) + ' holds the rope while you jump, and climbs when you are on a hold' : 'Swipe to jump  ·  press just before a hold to catch it clean';
+  $('tip').style.opacity = view.t < (partner ? 12 : 9) && !view.campsDone && !view.camp ? 1 : 0;
 
   if (view.camp) {
     const camp = view.camp;
@@ -289,6 +336,8 @@ function hud() {
       show('camp');
     }
     const team = new Set(view.climbers.map(c => c.owner)).size, picked = camp.picks[me] != null, done = !!camp.ready[me];
+    const gearNow = Object.keys(view.perks).map(k => S.PERKS[k].name + (view.perks[k] > 1 ? ' ×' + view.perks[k] : '')).join(', ');
+    $('cGear').textContent = gearNow ? 'The team has: ' + gearNow : '';
     $('cHint').textContent = (!picked ? (team > 1 ? 'Each climber picks one piece of gear for the team.' : 'Pick one piece of gear.') : `Gems buy more: ${camp.price} ◆ each. The team has ${view.gems} ◆.`) + '\n' + Math.max(0, Math.ceil(camp.t)) + ' s left';
     [...$('cCards').children].forEach((b, i) => {
       const k = camp.offers[i], full = (view.perks[k] || 0) >= S.PERKS[k].max;
@@ -306,6 +355,8 @@ function hud() {
     $('oTitle').textContent = daily ? "Today's wall" : 'The storm took the team';
     if (m > bestM) { bestM = m; store.set(bestKey(), m); $('oBest').textContent = daily ? 'Your best on this wall today.' : 'Your best climb yet.'; }
     else $('oBest').textContent = 'Best ' + bestM + ' m' + (daily ? ' today' : '');
+    const st = view.stats;
+    $('oStats').textContent = st ? [[st.clean, 'clean catches'], [st.bestFlow, 'best flow'], [st.saves, 'falls caught'], [st.gems, 'gems'], [st.goals, 'goals done']].filter(x => x[0]).map(x => x[0] + ' ' + x[1]).join('  ·  ') : '';
     $('oAgain').hidden = mode === 'client';
     if (mode === 'client') $('oBest').textContent += '  ·  Waiting for the host to climb again.';
     show('over');
@@ -324,6 +375,7 @@ function frame(now) {
       for (let n = 0; acc >= S.DT && n < 6; n++) {
         acc -= S.DT;
         if (mode === 'menu' || params.has('bot')) botStep(sim, bot, S.DT, params.get('bot') !== 'climb');
+        else if (sim.players.some(S.isCpu)) botStep(sim, bot, S.DT, true, S.isCpu);
         S.step(sim); tick++;
         view = sim;
         for (const e of sim.ev) { fx(e); if (mode === 'host') evBuf.push(e); }
@@ -339,11 +391,19 @@ function frame(now) {
   }
   if (!view) { ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = '#1a1420'; ctx.fillRect(0, 0, cv.width, cv.height); return; }
   tendAims();
-  draw(ctx, view, world, { aims: [...aims.values()], mine: mode === 'menu' ? [] : mine(), dt, quiet: view.t > 20 });
+  const own = mode === 'menu' ? [] : mine();
+  // For the first seconds each climber is named: yours, and the computer's.
+  const labels = mode === 'menu' || view.t > 6 ? null : view.climbers.map((c, i) => S.isCpu(c.owner) ? cpuName(c.owner).toUpperCase() : own.length === 2 ? (own[0] === i ? 'LEFT' : own[1] === i ? 'RIGHT' : '') : own[0] === i && view.climbers.length > 1 ? 'YOU' : '');
+  draw(ctx, view, world, { aims: [...aims.values()], mine: own, labels, dt, quiet: view.t > 20 });
   if (mode !== 'menu') hud();
 }
 
 // ---------- buttons ----------
+function setStyle(v) { style = v; store.set('style', v); $('sCpu').classList.toggle('on', v === 'cpu'); $('sTwo').classList.toggle('on', v === 'two'); }
+$('sCpu').onclick = () => setStyle('cpu');
+$('sTwo').onclick = () => setStyle('two');
+$('lAdd').onclick = () => { addCpu(); sendLobby(); };
+setStyle(style);
 function menuText() {
   const all = +store.get('best', 0) || 0, day = +store.get('daily-' + today(), 0) || 0;
   $('mBest').textContent = [all ? 'Best climb ' + all + ' m' : '', day ? 'today\'s wall ' + day + ' m' : ''].filter(Boolean).join('  ·  ');
@@ -363,12 +423,17 @@ $('pHelp').onclick = () => { helpBack = 'pause'; show('help'); };
 $('hClose').onclick = () => show(helpBack);
 $('lBack').onclick = leave;
 $('lStart').onclick = startHosted;
-$('pauseBtn').onclick = () => { if (view && (view.over || view.camp)) return; paused = true; aims.clear(); show('pause'); };
+function pauseInfo() {
+  const gear = Object.keys(view.perks || {}).map(k => S.PERKS[k].name + (view.perks[k] > 1 ? ' ×' + view.perks[k] : ''));
+  $('pInfo').textContent = [gear.length ? 'Gear: ' + gear.join(', ') : '', ...(view.goals || []).map(g => (g.done ? '✓ ' : '') + S.GOALS[g.k].name + ' ' + g.have + '/' + g.need + '  (+' + g.reward + ' ◆)')].filter(Boolean).join('\n');
+}
+function pause() { paused = true; aims.clear(); pauseInfo(); show('pause'); }
+$('pauseBtn').onclick = () => { if (view && !view.over && !view.camp) pause(); };
 $('pResume').onclick = () => { paused = false; show(null); };
 $('pQuit').onclick = leave;
 $('oMenu').onclick = leave;
 $('oAgain').onclick = () => { if (mode === 'host') startHosted(); else startSolo(daily); };
-document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'solo' && view && !view.over && !view.camp) { paused = true; aims.clear(); show('pause'); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden && mode === 'solo' && view && !view.over && !view.camp) pause(); });
 addEventListener('pagehide', () => { if (conn) conn.close(); if (room) room.close(); });
 { const ver = new URL(import.meta.url).searchParams.get('v'); $('mVer').textContent = 'Version ' + (ver ? ver.slice(0, 7) : 'dev'); }
 

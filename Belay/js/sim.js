@@ -10,6 +10,24 @@ export const holdX = (h, t) => h.t === T_MOVE ? h.x + h.a * Math.sin(t * h.w + h
 export const jumpOf = (s, c) => s.jump * (1 + .03 * (c.flow || 0)) * (c.hold >= 0 && s.world.hold(c.hold).t === T_SPRING ? SPRING : 1);
 export const price = k => Math.min(8, 3 + k);
 export const DT = 1 / 60;
+// Things to pick up beside the gems: a ruby is three gems, chalk fills everyone's strength, a flare beats the storm back.
+export const P_GEM = 0, P_RUBY = 1, P_CHALK = 2, P_FLARE = 3;
+// An updraft is a column of rising air: anyone in the air inside it is carried up.
+export const VENT_H = 340, VENT_W = 84, VENT_V = 520;
+// Players with these ids are climbed by the computer (js/bot.js); the climb itself treats them like anyone else.
+export const CPU = 100, isCpu = id => id >= CPU;
+
+// Goals give the team something to go after besides height; each one done pays gems. `n` is how many the
+// first one asks for, and later ones ask for more.
+export const GOALS = {
+  clean: { name: 'Clean catches', n: 8 },
+  gems: { name: 'Gems picked up', n: 5 },
+  saves: { name: 'Falls caught on the rope', n: 2 },
+  kicks: { name: 'Kicks off the wall', n: 4 },
+  flow: { name: 'Full flow reached', n: 1 },
+  springs: { name: 'Leaps from springs', n: 2, from: 1 },
+  vents: { name: 'Updrafts ridden', n: 1, from: 1 },
+};
 
 export const PERKS = {
   rope: { name: 'Longer rope', desc: 'The rope between climbers is 15% longer.', max: 3 },
@@ -39,6 +57,8 @@ const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 export function makeWorld(seed) {
   const r0 = mulberry(mix(seed, 7)), p1 = r0() * 6.283, p2 = r0() * 6.283, rows = new Map();
   const pathX = r => clamp(W / 2 + 130 * Math.sin(r * .43 + p1) + 80 * Math.sin(r * .17 + p2), 50, W - 50);
+  // Updrafts stay clear of the ledges, and of each other.
+  const ventAt = r => r >= 8 && r % CAMP_ROWS >= 2 && r % CAMP_ROWS <= 10 && mulberry(mix(seed, r * 2 + 900001))() < .14;
   function row(r) {
     if (r < 0) return [];
     let h = rows.get(r);
@@ -65,8 +85,10 @@ export function makeWorld(seed) {
         let gx = 40 + rnd() * (W - 80);
         if (Math.abs(gx - pathX(r)) < 130) gx = pathX(r) + (gx < pathX(r) ? -1 : 1) * 130;
         if (gx < 30 || gx > W - 30) gx = clamp(2 * pathX(r) - gx, 30, W - 30);
-        h.gem = { x: gx, y: r * ROW + 50 };
+        const q = rnd();
+        h.gem = { x: gx, y: r * ROW + 50, k: r >= 16 && q < .07 ? P_FLARE : r >= 8 && q < .16 ? P_CHALK : q < .3 ? P_RUBY : P_GEM };
       }
+      if (ventAt(r) && !ventAt(r - 1) && !ventAt(r - 2) && !ventAt(r - 3)) h.vent = { x: 70 + mulberry(mix(seed, r * 2 + 900002))() * (W - 140), y: r * ROW + 30 };
     }
     h.forEach((o, j) => { o.id = r * 16 + j; });
     rows.set(r, h);
@@ -74,6 +96,14 @@ export function makeWorld(seed) {
   }
   const hold = id => row(id >> 4)[id & 15];
   return { seed, row, hold, pathX };
+}
+// The updraft a point is inside, if any.
+export function ventOf(world, x, y) {
+  for (let r = Math.floor((y - VENT_H - 30) / ROW); r <= Math.floor((y - 30) / ROW); r++) {
+    const v = world.row(r).vent;
+    if (v && Math.abs(x - v.x) < VENT_W / 2 && y >= v.y && y <= v.y + VENT_H) return v;
+  }
+  return null;
 }
 
 // players: one id per person. A person alone gets two climbers (one for each thumb); otherwise one each.
@@ -84,16 +114,24 @@ export function create(seed, players) {
     seed, world, t: 0, players: players.slice(0, 4), rnd: mulberry(mix(seed, 99)),
     climbers: owners.map((owner, i) => {
       const h = start[Math.round(3 - (n - 1) / 2 + i)];
-      return { owner, col: i, x: h.x, y: h.y, vx: 0, vy: 0, hold: h.id, st: 100, reach: false, noGrab: 0, kickCd: 0, flow: 0, reachT: -9, whiffT: -9 };
+      return { owner, col: i, x: h.x, y: h.y, vx: 0, vy: 0, hold: h.id, st: 100, reach: false, noGrab: 0, kickCd: 0, flow: 0, reachT: -9, whiffT: -9, ventT: 0, saveCd: 0 };
     }),
     tens: [], stormY: -700, stormOn: false, stormK: 2 / Math.max(2, n),
     broken: new Set(), crumble: new Map(), rocks: [], nextRock: 4, wind: null, nextWind: 8,
-    perks: {}, camp: null, campsDone: 0, best: 0, over: false, ev: [], gems: 0, taken: new Set(),
+    perks: {}, camp: null, campsDone: 0, best: 0, over: false, ev: [], gems: 0, taken: new Set(), stall: 0,
+    stats: { clean: 0, gems: 0, saves: 0, kicks: 0, flow: 0, springs: 0, vents: 0, bestFlow: 0, goals: 0 }, goals: [],
   };
   derive(s);
+  for (let k = 0; k < 3; k++) newGoal(s, k, 0);
   return s;
 }
 const lvl = (s, k) => s.perks[k] || 0;
+// A new goal in place k: a kind the team is not already after, asking for more the higher the team has got.
+function newGoal(s, k, tier) {
+  const pool = Object.keys(GOALS).filter(g => tier >= (GOALS[g].from || 0) && !s.goals.some(o => o && o.k === g));
+  const g = pool[(s.rnd() * pool.length) | 0];
+  s.goals[k] = { k: g, need: Math.round(GOALS[g].n * (1 + .5 * tier)), base: s.stats[g], have: 0, reward: Math.min(6, 2 + tier), done: false };
+}
 function derive(s) {
   s.L = ROPE * (1 + .15 * lvl(s, 'rope'));
   s.stMax = 100 * (1 + .25 * lvl(s, 'chalk'));
@@ -112,9 +150,11 @@ export function act(s, i, dx, dy) {
   if (c.hold >= 0) {
     const v = jumpOf(s, c), spring = s.world.hold(c.hold).t === T_SPRING;
     c.hold = -1; c.vx = dx * v; c.vy = dy * v; c.noGrab = .12; c.reach = false; s.stormOn = true;
+    if (spring) s.stats.springs++;
     s.ev.push({ k: 'jump', i, spring });
   } else if (c.kickCd <= 0 && c.st >= 15) {
     c.vx += dx * KICK; c.vy += dy * KICK; c.st -= 15; c.kickCd = .7;
+    s.stats.kicks++;
     s.ev.push({ k: 'kick', i });
   }
 }
@@ -167,6 +207,7 @@ function endCamp(s) {
   const camp = s.camp;
   for (const c of s.climbers) c.st = s.stMax;
   s.campsDone = camp.k; s.camp = null;
+  s.goals.forEach((g, k) => { if (g.done) newGoal(s, k, camp.k); });
   s.stormY = Math.min(s.stormY, camp.k * CAMP_ROWS * ROW - 420);
   s.ev.push({ k: 'go' });
 }
@@ -188,6 +229,11 @@ export function step(s, dt = DT) {
     if (c.hold >= 0) { c.x = holdX(world.hold(c.hold), s.t); c.px = c.x; c.py = c.y; continue; }
     c.px = c.x; c.py = c.y;
     c.vy -= G * dt; c.vx += gust * 420 * dt;
+    if (ventOf(world, c.x, c.y)) {
+      if (c.vy < VENT_V) c.vy = Math.min(VENT_V, c.vy + (G + 1500) * dt);
+      c.ventT += dt;
+      if (c.ventT >= .4 && c.ventT - dt < .4) { s.stats.vents++; s.ev.push({ k: 'vent', i: cs.indexOf(c) }); }
+    }
     c.vx *= 1 - .25 * dt; c.vy *= 1 - .08 * dt;
     c.x += c.vx * dt; c.y += c.vy * dt;
   }
@@ -211,9 +257,17 @@ export function step(s, dt = DT) {
     const m = world.hold(a.hold).t === T_MOVE ? a : b;
     drop(s, m, .4); s.ev.push({ k: 'slip', i: cs.indexOf(m) });
   }
-  for (const c of cs) {
+  for (let i = 0; i < n; i++) {
+    const c = cs[i];
     if (c.hold >= 0) continue;
+    const was = c.vy;
     c.vx = (c.x - c.px) / dt; c.vy = (c.y - c.py) / dt;
+    // A fall stopped short by the rope is a catch for whoever is holding the other end.
+    c.saveCd -= dt;
+    if (was < -450 && c.vy > was + 200 && c.saveCd <= 0) {
+      const j = i > 0 && s.tens[i - 1] && cs[i - 1].hold >= 0 ? i - 1 : i < n - 1 && s.tens[i] && cs[i + 1].hold >= 0 ? i + 1 : -1;
+      if (j >= 0) { c.saveCd = 1.5; s.stats.saves++; s.ev.push({ k: 'save', i: j, of: i }); }
+    }
     if (c.x < 14) { c.x = 14; c.vx = Math.abs(c.vx) * .4; }
     if (c.x > W - 14) { c.x = W - 14; c.vx = -Math.abs(c.vx) * .4; }
   }
@@ -232,11 +286,15 @@ export function step(s, dt = DT) {
       }
     }
     if (best) {
-      c.hold = best.id; c.x = holdX(best, s.t); c.y = best.y; c.vx = c.vy = 0;
+      c.hold = best.id; c.x = holdX(best, s.t); c.y = best.y; c.vx = c.vy = 0; c.ventT = 0;
       if (best.t === T_CRUMBLE && !s.crumble.has(best.id)) s.crumble.set(best.id, lvl(s, 'piton') ? 3.2 : 1.6);
       // A clean catch builds flow (harder jumps) and gives a little strength back; a late one costs strength.
       const clean = s.t - c.reachT <= CLEAN && c.reachT - c.whiffT > .4;
-      if (clean) { c.flow = Math.min(FLOW_MAX, c.flow + 1); c.st = Math.min(s.stMax, c.st + 6); }
+      if (clean) {
+        if (c.flow === FLOW_MAX - 1) s.stats.flow++;
+        c.flow = Math.min(FLOW_MAX, c.flow + 1); c.st = Math.min(s.stMax, c.st + 6);
+        s.stats.clean++; s.stats.bestFlow = Math.max(s.stats.bestFlow, c.flow);
+      }
       else { c.flow = 0; if (best.t !== T_REST) c.st = Math.max(1, c.st - 6); }
       s.ev.push({ k: 'grab', i, t: best.t, clean, flow: c.flow });
     }
@@ -263,8 +321,17 @@ export function step(s, dt = DT) {
     for (let r = Math.floor((c.y - 80) / ROW); r <= Math.floor((c.y + 30) / ROW); r++) {
       const g = world.row(r).gem;
       if (!g || s.taken.has(r) || Math.abs(g.x - c.x) > 30 || Math.abs(g.y - c.y) > 30) continue;
-      s.taken.add(r); s.gems++; s.ev.push({ k: 'gem', x: g.x, y: g.y });
+      const n = g.k === P_RUBY ? 3 : g.k === P_GEM ? 1 : 0;
+      s.taken.add(r); s.gems += n; s.stats.gems += n;
+      if (g.k === P_CHALK) for (const o of cs) o.st = s.stMax;
+      if (g.k === P_FLARE) { s.stormY -= 260; s.stall = 6; }
+      s.ev.push({ k: 'gem', x: g.x, y: g.y, p: g.k });
     }
+  }
+  for (const g of s.goals) {
+    if (g.done) continue;
+    g.have = Math.min(g.need, s.stats[g.k] - g.base);
+    if (g.have >= g.need) { g.done = true; s.gems += g.reward; s.stats.goals++; s.ev.push({ k: 'goal', g: g.k, n: g.reward }); }
   }
 
   for (const [id, t] of s.crumble) {
@@ -283,7 +350,7 @@ export function step(s, dt = DT) {
   if (s.stormOn) {
     let v = Math.min(38, 14 + 2.5 * s.campsDone) * s.stormK * Math.pow(.88, lvl(s, 'layers'));
     if (lo - s.stormY > 1000) v += (lo - s.stormY - 1000) * .5;
-    s.stormY += v * dt;
+    if (s.stall > 0) s.stall -= dt; else s.stormY += v * dt;
     for (let i = 0; i < n; i++) if (cs[i].hold >= 0 && cs[i].y < s.stormY) { drop(s, cs[i], .5); s.ev.push({ k: 'slip', i }); }
     if (hi < s.stormY - 30) { s.over = true; s.ev.push({ k: 'over' }); return; }
   }
@@ -341,7 +408,8 @@ export function snapshot(s) {
     tn: s.tens.map(v => v ? 1 : 0), sy: r1(s.stormY), b: [...s.broken].filter(id => id >= from), cr: [...s.crumble].map(([id, t]) => [id, r1(t)]),
     r: s.rocks.map(o => [r1(o.x), r1(o.y)]), w: s.wind ? [s.wind.dir, s.wind.t0, s.wind.dur] : 0,
     camp: s.camp && { k: s.camp.k, offers: s.camp.offers, picks: s.camp.picks, ready: s.camp.ready, price: s.camp.price, t: Math.ceil(s.camp.t) },
-    g: s.gems, gt: [...s.taken].filter(r => r * 16 >= from),
+    g: s.gems, gt: [...s.taken].filter(r => r * 16 >= from), go: s.goals.map(g => [g.k, g.have, g.need, g.reward, g.done ? 1 : 0]),
+    st: [s.stats.clean, s.stats.bestFlow, s.stats.saves, s.stats.gems, s.stats.goals],
     best: Math.round(s.best), done: s.campsDone, L: s.L, sm: s.stMax, rr: s.reachR, jp: s.jump, perks: s.perks, over: s.over ? 1 : 0,
   };
 }

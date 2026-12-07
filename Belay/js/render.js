@@ -1,6 +1,6 @@
 // Drawing. It draws a "view": the simulation itself on the device that runs it, or the same shape rebuilt
 // from snapshots on the others.
-import { W, ROW, CAMP_ROWS, G, T_CRUMBLE, T_ICE, T_SPRING, T_MOVE, SPRING, FLOW_MAX, holdX, mulberry, mix } from './sim.js';
+import { W, ROW, CAMP_ROWS, G, T_CRUMBLE, T_ICE, T_SPRING, T_MOVE, SPRING, FLOW_MAX, P_RUBY, P_CHALK, P_FLARE, VENT_H, VENT_W, isCpu, holdX, mulberry, mix } from './sim.js';
 
 export const COLORS = ['#ff8a3d', '#3ec5ff', '#b9e34b', '#ff7ab8'];
 const INK = '#1a1420';
@@ -45,7 +45,8 @@ export function burst(x, y, color, n = 8, speed = 160) {
   for (let i = 0; i < n; i++) { const a = Math.random() * 6.283, v = speed * (.3 + Math.random() * .7); parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v + 60, life: .5 + Math.random() * .3, color, r: 2 + Math.random() * 3 }); }
 }
 const pops = [];
-export function pop(x, y, text, color = '#fff') { pops.push({ x, y, text, color, life: .9 }); }
+// Words that float up from a point on the wall; with `say`, in a speech bubble (what a computer climber calls out).
+export function pop(x, y, text, color = '#fff', say = false) { pops.push({ x, y, text, color, say, life: say ? 1.8 : text.length > 8 ? 1.5 : .9 }); }
 const snow = Array.from({ length: 70 }, () => ({ x: Math.random(), y: Math.random(), v: .15 + Math.random() * .3, s: 1 + Math.random() * 2 }));
 
 export const cam = { y: 120, sc: 1, ox: 0, w: 0, h: 0 };
@@ -92,6 +93,26 @@ export function draw(ctx, v, world, ui) {
     }
   }
 
+  // Updrafts: a pale column with streaks of air rising through it.
+  for (let r = rA - 4; r <= rB; r++) {
+    const u = r >= 0 && world.row(r).vent;
+    if (!u) continue;
+    const x0 = sx(u.x - VENT_W / 2), ww = VENT_W * sc, yT = sy(u.y + VENT_H), hh = VENT_H * sc;
+    const ug = ctx.createLinearGradient(0, yT, 0, yT + hh);
+    ug.addColorStop(0, 'rgba(200,240,255,0)'); ug.addColorStop(.25, 'rgba(200,240,255,.2)'); ug.addColorStop(1, 'rgba(200,240,255,.3)');
+    ctx.fillStyle = ug; ctx.fillRect(x0, yT, ww, hh);
+    ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.lineWidth = Math.max(1.5, 2.5 * sc); ctx.lineCap = 'round';
+    for (let k = 0; k < 7; k++) {
+      const f = ((v.t * .9 + k * .37 + r * .11) % 1 + 1) % 1, px = u.x + (((k * 53 + r * 17) % 60) - 30) * 1.1, py = u.y + f * VENT_H;
+      ctx.globalAlpha = Math.sin(f * Math.PI);
+      ctx.beginPath(); ctx.moveTo(sx(px), sy(py)); ctx.lineTo(sx(px), sy(py + 26)); ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+    // chevrons at the foot, so it reads as "up" even in a still picture
+    ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineJoin = 'round';
+    for (let k = 0; k < 2; k++) { const cy = sy(u.y + 14 + k * 16); ctx.beginPath(); ctx.moveTo(sx(u.x - 14), cy + 8 * sc); ctx.lineTo(sx(u.x), cy); ctx.lineTo(sx(u.x + 14), cy + 8 * sc); ctx.stroke(); }
+  }
+
   // Ledges and holds.
   for (let r = Math.max(0, rA); r <= rB; r++) {
     const hs = world.row(r);
@@ -105,11 +126,25 @@ export function draw(ctx, v, world, ui) {
       continue;
     }
     if (hs.gem && !v.taken.has(r)) {
-      const x = sx(hs.gem.x), y = sy(hs.gem.y) + Math.sin(v.t * 3 + r) * 3 * sc, R = 10 * sc, wd = R * (.55 + .45 * Math.abs(Math.cos(v.t * 2.2 + r)));
-      ctx.fillStyle = 'rgba(255,214,102,.22)'; ctx.beginPath(); ctx.arc(x, y, R * 2, 0, 6.283); ctx.fill();
-      ctx.fillStyle = '#ffd166'; ctx.strokeStyle = INK; ctx.lineWidth = Math.max(1.2, 2 * sc);
-      ctx.beginPath(); ctx.moveTo(x, y - R * 1.25); ctx.lineTo(x + wd, y); ctx.lineTo(x, y + R * 1.25); ctx.lineTo(x - wd, y); ctx.closePath(); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.beginPath(); ctx.moveTo(x, y - R * 1.25); ctx.lineTo(x + wd * .45, y - R * .2); ctx.lineTo(x - wd * .3, y - R * .1); ctx.closePath(); ctx.fill();
+      const k = hs.gem.k, x = sx(hs.gem.x), y = sy(hs.gem.y) + Math.sin(v.t * 3 + r) * 3 * sc, R = (k === P_RUBY ? 12 : 10) * sc, wd = R * (.55 + .45 * Math.abs(Math.cos(v.t * 2.2 + r)));
+      const col = k === P_RUBY ? '#ff5d8f' : k === P_CHALK ? '#ffffff' : k === P_FLARE ? '#ff8a3d' : '#ffd166';
+      ctx.fillStyle = col; ctx.globalAlpha = .22; ctx.beginPath(); ctx.arc(x, y, R * 2, 0, 6.283); ctx.fill(); ctx.globalAlpha = 1;
+      ctx.strokeStyle = INK; ctx.lineWidth = Math.max(1.2, 2 * sc);
+      if (k === P_CHALK) {
+        // a chalk ball: a white bag with a puff of dust
+        ctx.beginPath(); ctx.arc(x, y, R, 0, 6.283); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,.7)';
+        for (let j = 0; j < 3; j++) { const a = v.t * 2 + j * 2.1; ctx.beginPath(); ctx.arc(x + Math.cos(a) * R * 1.5, y - R * .4 + Math.sin(a) * R * .8, R * .28, 0, 6.283); ctx.fill(); }
+        ctx.fillStyle = INK; ctx.fillRect(x - R * .5, y - R * .12, R, R * .24);
+      } else if (k === P_FLARE) {
+        // a flare: a stick with a flame that flickers
+        ctx.fillStyle = '#e0483a'; rr(ctx, x - R * .35, y - R * .5, R * .7, R * 1.7, R * .2); ctx.fill(); ctx.stroke();
+        const fl = 1 + .25 * Math.sin(v.t * 18 + r);
+        ctx.fillStyle = '#ffd166'; ctx.beginPath(); ctx.moveTo(x - R * .5, y - R * .5); ctx.quadraticCurveTo(x, y - R * 2.4 * fl, x + R * .5, y - R * .5); ctx.closePath(); ctx.fill(); ctx.stroke();
+      } else {
+        ctx.beginPath(); ctx.moveTo(x, y - R * 1.25); ctx.lineTo(x + wd, y); ctx.lineTo(x, y + R * 1.25); ctx.lineTo(x - wd, y); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = 'rgba(255,255,255,.7)'; ctx.beginPath(); ctx.moveTo(x, y - R * 1.25); ctx.lineTo(x + wd * .45, y - R * .2); ctx.lineTo(x - wd * .3, y - R * .1); ctx.closePath(); ctx.fill();
+      }
     }
     for (const o of hs) {
       if (v.broken.has(o.id)) continue;
@@ -191,9 +226,16 @@ export function draw(ctx, v, world, ui) {
       ctx.fillStyle = c.flow >= FLOW_MAX ? '#fff' : '#ffd166'; ctx.strokeStyle = INK; ctx.lineWidth = 1;
       ctx.beginPath(); ctx.arc(x + Math.cos(a) * fr, y + Math.sin(a) * fr, Math.max(2, 3 * sc), 0, 6.283); ctx.fill(); ctx.stroke();
     }
-    if (ui.mine.length === 2 && ui.mine.includes(i) && v.t < 6) {
-      ctx.fillStyle = '#fff'; ctx.font = `800 ${Math.round(11 * sc + 5)}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
-      ctx.fillText(ui.mine[0] === i ? 'LEFT' : 'RIGHT', x, y - R - 22 * sc);
+    // A computer climber wears a headlamp, so it is plain which climbers are people.
+    if (isCpu(c.owner)) {
+      ctx.strokeStyle = INK; ctx.lineWidth = Math.max(1.5, 2.5 * sc);
+      ctx.beginPath(); ctx.arc(x, y, R, Math.PI * 1.15, Math.PI * 1.85); ctx.stroke();
+      ctx.fillStyle = '#fff6b0'; ctx.beginPath(); ctx.arc(x, y - R * .86, R * .26, 0, 6.283); ctx.fill(); ctx.stroke();
+    }
+    if (ui.labels && ui.labels[i]) {
+      ctx.font = `800 ${Math.round(11 * sc + 5)}px system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.lineJoin = 'round';
+      ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.strokeText(ui.labels[i], x, y - R - 22 * sc);
+      ctx.fillStyle = '#fff'; ctx.fillText(ui.labels[i], x, y - R - 22 * sc);
     }
   }
 
@@ -235,9 +277,18 @@ export function draw(ctx, v, world, ui) {
   for (let i = pops.length - 1; i >= 0; i--) {
     const p = pops[i];
     p.life -= dt; if (p.life <= 0) { pops.splice(i, 1); continue; }
-    p.y += 50 * dt;
-    ctx.globalAlpha = Math.min(1, p.life * 2.5); ctx.font = `800 ${Math.round(13 * sc + 6)}px system-ui, sans-serif`;
-    ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.strokeText(p.text, sx(p.x), sy(p.y)); ctx.fillStyle = p.color; ctx.fillText(p.text, sx(p.x), sy(p.y));
+    p.y += (p.say ? 14 : 50) * dt;
+    ctx.globalAlpha = Math.min(1, p.life * 2.5); ctx.font = `800 ${Math.round((p.say ? 10 : 13) * sc + 6)}px system-ui, sans-serif`;
+    // Kept on the screen, however near the edge of the wall it started.
+    const tw = ctx.measureText(p.text).width, px = Math.max(tw / 2 + 12, Math.min(w - tw / 2 - 12, sx(p.x))), py = sy(p.y);
+    if (p.say) {
+      const bh = 13 * sc + 16;
+      ctx.fillStyle = '#fff6e6'; ctx.strokeStyle = p.color; ctx.lineWidth = 2.5;
+      rr(ctx, px - tw / 2 - 9, py - bh / 2, tw + 18, bh, 9); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = INK; ctx.fillText(p.text, px, py + 1);
+      continue;
+    }
+    ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.strokeText(p.text, px, py); ctx.fillStyle = p.color; ctx.fillText(p.text, px, py);
   }
   ctx.globalAlpha = 1;
 

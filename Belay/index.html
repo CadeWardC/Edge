@@ -24,7 +24,7 @@
   <div id="hBest"></div>
   <button id="pauseBtn" aria-label="Menu"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg></button>
   <div id="gems" title="Gems: spent on gear at camps">◆ 0</div>
-  <div id="perks"></div>
+  <div id="goals"></div>
   <p id="tip"></p>
 </div>
 
@@ -32,8 +32,12 @@
   <div class="card">
     <h1>BELAY</h1>
     <p class="tag">Roped together. One wall. No top.</p>
-    <button id="mSolo" class="big">Climb alone</button>
+    <button id="mSolo" class="big">Climb</button>
     <button id="mDaily">Today's wall</button>
+    <div class="seg" role="group" aria-label="Climbing alone">
+      <button id="sCpu">With a computer partner</button>
+      <button id="sTwo">Two climbers, two thumbs</button>
+    </div>
     <button id="mHost">Host a rope team</button>
     <div class="row">
       <input id="code" maxlength="4" placeholder="CODE" aria-label="Room code" autocomplete="off" autocapitalize="characters" spellcheck="false">
@@ -57,6 +61,7 @@
     <p id="lCode" class="code"></p>
     <p class="hint" id="lHint"></p>
     <div id="lPlayers"></div>
+    <button id="lAdd">Add a computer climber</button>
     <p id="lMsg" class="msg"></p>
     <div class="row">
       <button id="lBack">Leave</button>
@@ -77,16 +82,21 @@
       <li><b>The rope</b> ties every climber to the next. Miss a hold and whoever is still holding on catches you. If nobody is holding on, everybody falls.</li>
       <li><b>Strength</b> is the ring around a climber. Holding a partner's weight drains it, and at zero the grip goes. It comes back while hanging on the rope, and quickly once everyone is on a hold.</li>
       <li><b>The storm</b> follows you up once you make the first move. Nothing can be held inside it. The climb ends when it has swallowed the whole team.</li>
-      <li><b>Gems</b> (◆) sit away from the easy line. Touch one to take it for the team.</li>
+      <li><b>Gems</b> (◆) sit away from the easy line. Touch one to take it for the team. A red <b>ruby</b> is worth three. A white <b>chalk ball</b> gives everyone their full strength back, and an orange <b>flare</b> beats the storm back and holds it still for a few seconds.</li>
+      <li><b>Updrafts</b> are columns of rising air. Jump or swing into one and it carries you up; reach for a hold on the way. The rope still counts, so a partner on a hold stops you a rope's length above them.</li>
+      <li><b>Goals:</b> the team always has three, listed at the top left (clean catches, falls caught on the rope, updrafts ridden and so on). Each one done pays gems, and a new one takes its place at the next camp.</li>
       <li><b>Camps:</b> get every climber onto a ledge and the storm waits. Each player picks one piece of gear for nothing; after that the team's gems buy more. Tap Climb on when you are done.</li>
       <li><b>Holds:</b> cracked ones break soon after you grab them. Icy shards tire you fast and never let you rest. Green ones are springs: a jump from one goes a third harder. Purple ones slide from side to side, and take whoever is on them along. Higher up, watch for falling rocks (a red mark shows where) and gusts of wind.</li>
       <li><b>Today's wall</b> is the same wall for everyone, new each day, with its own best. Compare heights with friends.</li>
     </ul>
     <h3>Alone</h3>
-    <ul><li>You climb with two climbers. The left half of the screen moves the left-thumb climber, the right half the other.</li></ul>
+    <ul>
+      <li><b>With a computer partner:</b> you have one climber and the whole screen. Your partner holds on while you are in the air, climbs when you are on a hold, waits on the ledge so you can camp, and picks its own gear (the gems are yours to spend). When it is above you it waits for you: your move.</li>
+      <li><b>Two climbers, two thumbs:</b> you move both. The left half of the screen moves the left-thumb climber, the right half the other.</li>
+    </ul>
     <h3>Together</h3>
     <ul>
-      <li>One player hosts and shares the 4-letter code; up to three more type it and tap Join. Everyone gets one climber on the same rope, and the whole screen is theirs.</li>
+      <li>One player hosts and shares the 4-letter code; up to three more type it and tap Join. Everyone gets one climber on the same rope, and the whole screen is theirs. The host can add computer climbers to fill the rope.</li>
       <li>The host's phone runs the climb, so the host should keep the game on screen. A player who leaves is cut from the rope and the others climb on.</li>
     </ul>
     <button id="hClose" class="big">Got it</button>
@@ -98,6 +108,7 @@
     <h2 id="cTitle">Camp</h2>
     <p class="hint" id="cHint">Pick gear for the team.</p>
     <div id="cCards"></div>
+    <p class="hint" id="cGear"></p>
     <button id="cGo" class="big" hidden>Climb on</button>
   </div>
 </div>
@@ -105,6 +116,7 @@
 <div id="pause" class="screen clear" hidden>
   <div class="card">
     <h2>Paused</h2>
+    <p class="hint" id="pInfo"></p>
     <button id="pResume" class="big">Keep climbing</button>
     <button id="pHelp">How to play</button>
     <button id="pQuit">Leave the climb</button>
@@ -116,6 +128,7 @@
     <h2 id="oTitle">The storm took the team</h2>
     <p class="score"><b id="oM">0</b> m</p>
     <p class="hint" id="oBest"></p>
+    <p class="hint" id="oStats"></p>
     <button id="oAgain" class="big">Climb again</button>
     <button id="oMenu">Menu</button>
   </div>
