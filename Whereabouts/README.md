@@ -1,9 +1,11 @@
 # Whereabouts: stick a pin in the world
 
-A map game to play alone or against friends. The game names a city; you find it on the map, drop a pin and lock
-it in. The closer the pin, the more points. Every game deals new cities. It runs in the browser, installs as an app and works offline.
+A map game to play alone or against friends. The game names a city; you spin the globe, find it, drop a pin and
+lock it in. The closer the pin, the more points. Every game deals new cities. It runs in the browser, installs as an app and works offline.
 
-![Asking for a city, the answer, and the end of a daily game and a Survival game](docs/screenshot.png)
+![The menu, the globe, an answer, a round against a friend, and the end of a game](docs/screenshot.png)
+
+The globe has no borders on it. The land shows its forests, deserts and ice, and where the countries are is up to you.
 
 ## The games
 
@@ -29,12 +31,14 @@ country and halves the round.
 
 ## The data
 
-`tools/build-data.mjs` writes the three files in `data/` from open data:
+`tools/build-data.mjs` writes three of the files in `data/` from open data, and `tools/make-land.py` the fourth:
 
 - `cities.txt`: 46,566 places with at least 5,000 people (and every capital), most populous first, from
   [GeoNames](https://www.geonames.org/) (CC BY 4.0) by way of the `all-the-cities` package.
 - `world.json`: country shapes from [Natural Earth](https://www.naturalearthdata.com/) 1:50m (public domain) by
   way of `world-atlas`.
+- `land.jpg`: the colours of the land, from NASA's [Blue Marble](https://visibleearth.nasa.gov/collection/1484/blue-marble)
+  (public domain), brightened, with the sea painted over in the colour of the nearest land.
 - `countries.json`: names, continents and flags from [mledoze/countries](https://github.com/mledoze/countries) (ODbL).
 
 To rebuild: `npm i all-the-cities world-atlas world-countries` in an empty folder, then
@@ -44,8 +48,10 @@ game changes with it.
 ## The code
 
 - `js/game.js`: the rules, with no browser in it: the database, the pools of cities, scoring, the four kinds of game, days and links.
-- `js/geo.js`: distances, the Mercator projection and decoding the country shapes.
-- `js/map.js`: the canvas map: drag, pinch, wheel, the pin and the answer.
+- `js/geo.js`: distances, the turn of the globe and decoding the country shapes.
+- `js/map.js`: the globe: spin, pinch, wheel, the pin and the answer. The coastline is drawn from the country shapes on a
+  2D canvas (all as one shape, so no borders); a small WebGL program wraps `land.jpg` round the ball to colour it.
+  Without WebGL the land is one plain colour.
 - `js/main.js`: screens, buttons, the room for a game against friends, and what is saved (in `localStorage`, on the device only).
 - `js/net.js`: the connection between players.
 
@@ -53,8 +59,6 @@ game changes with it.
 node Whereabouts/test/sim.test.mjs      # plays every kind of game headless against the real database
 node Whereabouts/test/assets.test.mjs   # every file the page asks for exists
 ```
-
-![The menu, the room, every pin shown, and the result](docs/versus.png)
 
 Players connect to the host directly (WebRTC through PeerJS, as in the other games); every phone deals the same
 cities from the room's seed and scores them itself, so only the pins travel. With `?net=local` in the address,

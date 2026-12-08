@@ -1,82 +1,96 @@
-// The map: a canvas you can drag, pinch and wheel around, that reports taps as latitude and longitude
-// and draws the pin, the answer and the line between them.
-import { projX, projY, unprojX, unprojY, greatCircle, WORLD_TOP, WORLD_BOTTOM } from './geo.js';
+// The map: a globe on a canvas that you can spin with a finger, pinch and wheel, that reports taps as
+// latitude and longitude and draws the pin, the answer and the line between them.
+// The land's outline comes from the country shapes; its colours (green forest, tan desert, white ice) come
+// from a picture of the Earth wrapped round the ball by a small WebGL program and shown only where there is land.
+import { toVec, turn, turned, seenAt, greatCircle, EARTH_KM } from './geo.js';
 
-const COL = { land: '#ead9b5', landEdge: '#b79f72', shore: '#7fb6c9', grid: 'rgba(160, 205, 225, .13)', hint: '#ffcf5c', pin: '#ff5e3a', target: '#12a38f', ink: '#0d2136' };
+const RAD = Math.PI / 180;
+const COL = { land: '#c9c08a', hint: '#ffcf5c', pin: '#ff5e3a', target: '#12a38f', ink: '#0d2136' };
 const ease = t => t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
 
 export class MapView {
-  constructor(canvas, shapes) {
+  // levels: the country shapes from finest to coarsest, each drawn with about half the points of the one before.
+  constructor(canvas, levels, landUrl) {
     this.canvas = canvas; this.ctx = canvas.getContext('2d');
-    this.shapes = shapes.map(s => {
-      const path = new Path2D();
-      // A shape that crosses the date line jumps from one edge of the map to the other: each side is its own piece.
-      for (const r of s.rings) {
-        let wraps = false;
-        path.moveTo(r[0], r[1]);
-        for (let i = 2; i < r.length; i += 2) { if (Math.abs(r[i] - r[i - 2]) > 0.5) { wraps = true; path.moveTo(r[i], r[i + 1]); } else path.lineTo(r[i], r[i + 1]); }
-        if (!wraps) path.closePath();
-      }
-      return { id: s.id, path };
-    });
-    this.cx = 0.5; this.cy = 0.4; this.k = 1; this.w = 1; this.h = 1;
-    this.borders = true; this.locked = false;
+    // Each ring as points on the ball, with the middle of it and how far it reaches, to skip those out of sight.
+    this.levels = levels.map(shapes => shapes.map(s => ({ id: s.id, rings: s.rings.map(r => {
+      const n = r.length / 2, xyz = new Float32Array(n * 3), c = [0, 0, 0];
+      for (let i = 0; i < n; i++) { const v = toVec(r[i * 2 + 1], r[i * 2]); xyz.set(v, i * 3); c[0] += v[0]; c[1] += v[1]; c[2] += v[2]; }
+      const l = Math.hypot(...c) || 1; c[0] /= l; c[1] /= l; c[2] /= l;
+      let cos = 1;
+      for (let i = 0; i < n; i++) cos = Math.min(cos, xyz[i * 3] * c[0] + xyz[i * 3 + 1] * c[1] + xyz[i * 3 + 2] * c[2]);
+      return { xyz, n, c, reach: Math.sqrt(Math.max(0, 1 - cos * cos)), wide: cos <= 0 };
+    }) })));
+    this.buf = new Float32Array(2 * Math.max(...this.levels[0].flatMap(s => s.rings.map(r => r.n))));
+    this.lat0 = 20; this.lon0 = 10; this.R = 1; this.cy = 1; this.w = 1; this.h = 1; this.m = turn(this.lat0, this.lon0);
+    this.locked = false;
     this.pin = null;        // { lat, lon } the guess being placed
     this.marks = [];        // answers shown: { lat, lon, tlat, tlon, label, t0 }
     this.highlight = null;  // a country's id, for the hint
     this.pad = { top: 0, bottom: 0 };
     this.onTap = null; this.onMove = null;
     this.anim = null; this.dirty = true;
+    this.skin = landUrl ? makeSkin(landUrl, () => { this.dirty = true; }) : null;
     this.listen();
     const loop = now => { this.frame(now); requestAnimationFrame(loop); };
     requestAnimationFrame(loop);
   }
 
-  // ---- the view ----
-  get kMin() { return Math.max(this.w, Math.min(this.h / (WORLD_BOTTOM - WORLD_TOP), this.w * 1.6)); }
-  get kMax() { return 40075 * 8; } // eight pixels to the kilometre
-  clamp() {
-    this.k = Math.max(this.kMin, Math.min(this.kMax, this.k));
-    const hw = this.w / 2 / this.k;
-    this.cx = hw >= 0.5 ? 0.5 : Math.max(hw, Math.min(1 - hw, this.cx));
-    // Up and down, the map may slide until its edge clears the cards that cover the top and bottom of the screen.
-    const lo = WORLD_TOP + (this.h / 2 - this.pad.top) / this.k, hi = WORLD_BOTTOM - (this.h / 2 - this.pad.bottom) / this.k;
-    this.cy = lo > hi ? (WORLD_TOP + WORLD_BOTTOM) / 2 + (this.pad.bottom - this.pad.top) / 2 / this.k : Math.max(lo, Math.min(hi, this.cy));
+  // ---- the view: where the globe is turned to (lat0, lon0), its radius on screen (R) and its height on it (cy) ----
+  get free() { return Math.max(120, this.h - this.pad.top - this.pad.bottom); }
+  get mid() { return this.pad.top + this.free / 2; }
+  get whole() { return 0.47 * Math.min(this.w, this.free); } // the radius that shows the whole globe
+  get rMin() { return 0.3 * Math.min(this.w, this.h); }
+  get rMax() { return EARTH_KM * 8; } // eight pixels to the kilometre
+  get k() { return this.R; }
+  set(v) {
+    this.lat0 = Math.max(-85, Math.min(85, v.lat0)); this.lon0 = ((v.lon0 + 540) % 360) - 180;
+    this.R = Math.max(this.rMin, Math.min(this.rMax, v.R)); this.cy = v.cy;
+    this.m = turn(this.lat0, this.lon0); this.dirty = true;
   }
   resize() {
-    const dpr = Math.min(3, window.devicePixelRatio || 1), r = this.canvas.getBoundingClientRect();
-    const first = this.w === 1;
+    const dpr = Math.min(3, window.devicePixelRatio || 1), r = this.canvas.getBoundingClientRect(), first = this.w === 1;
     this.w = Math.max(1, r.width); this.h = Math.max(1, r.height); this.dpr = dpr;
     this.canvas.width = Math.round(this.w * dpr); this.canvas.height = Math.round(this.h * dpr);
-    if (first) this.k = this.kMin;
-    this.clamp(); this.dirty = true;
+    this.set({ lat0: this.lat0, lon0: this.lon0, R: first ? this.whole : this.R, cy: first ? this.mid : Math.min(this.cy, this.h) });
   }
-  toScreen(lat, lon) { return [(projX(lon) - this.cx) * this.k + this.w / 2, (projY(lat) - this.cy) * this.k + this.h / 2]; }
-  toGeo(x, y) { return [unprojY((y - this.h / 2) / this.k + this.cy), unprojX((x - this.w / 2) / this.k + this.cx)]; }
+  // [x, y, in sight] on the screen.
+  toScreen(lat, lon) { const v = turned(this.m, toVec(lat, lon)); return [this.w / 2 + this.R * v[0], this.cy - this.R * v[1], v[2] > 0]; }
+  toGeo(x, y) { return seenAt(this.m, (x - this.w / 2) / this.R, (this.cy - y) / this.R); }
+  // Drag the surface by this many pixels.
+  drag(dx, dy) {
+    this.set({ lat0: this.lat0 + dy / this.R / RAD, lon0: this.lon0 - dx / (this.R * Math.max(0.2, Math.cos(this.lat0 * RAD))) / RAD, R: this.R, cy: this.cy });
+  }
   zoomAt(x, y, factor) {
-    const wx = (x - this.w / 2) / this.k + this.cx, wy = (y - this.h / 2) / this.k + this.cy;
-    this.k = Math.max(this.kMin, Math.min(this.kMax, this.k * factor));
-    this.cx = wx - (x - this.w / 2) / this.k; this.cy = wy - (y - this.h / 2) / this.k;
-    this.clamp(); this.dirty = true;
+    const under = this.toGeo(x, y);
+    this.set({ lat0: this.lat0, lon0: this.lon0, R: this.R * factor, cy: this.cy });
+    // Keep the place under the finger where it was.
+    for (let i = 0; under && i < 3; i++) { const s = this.toScreen(under[0], under[1]); if (!s[2]) break; this.drag(x - s[0], y - s[1]); }
   }
-  zoomBy(factor) { const s = this.target(); this.fly({ cx: s.cx, cy: s.cy, k: Math.max(this.kMin, Math.min(this.kMax, s.k * factor)) }, 220); }
-  target() { return this.anim ? this.anim.to : { cx: this.cx, cy: this.cy, k: this.k }; }
-  // Show a box of the world { w, e, s, n } in the part of the screen the cards leave free.
-  fit(box, ms = 700, maxK = Infinity) {
-    const x0 = projX(box.w), x1 = projX(box.e), y0 = projY(box.n), y1 = projY(box.s);
-    const fw = this.w - 48, fh = Math.max(80, this.h - this.pad.top - this.pad.bottom - 48);
-    const k = Math.max(this.kMin, Math.min(this.kMax, maxK, fw / Math.max(1e-6, x1 - x0), fh / Math.max(1e-6, y1 - y0)));
-    this.fly({ cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 + (this.pad.bottom - this.pad.top) / 2 / k, k }, ms);
+  zoomBy(factor) { const t = this.target(); this.fly({ ...t, R: Math.max(this.whole * 0.9, Math.min(this.rMax, t.R * factor)) }, 220); }
+  target() { return this.anim ? this.anim.to : { lat0: this.lat0, lon0: this.lon0, R: this.R, cy: this.cy }; }
+  // Show a box of the world { w, e, s, n } in the part of the screen the cards leave free. The whole world
+  // is the whole globe, left facing the way it was.
+  fit(box, ms = 700) {
+    if (box.e - box.w >= 359) return this.fly({ lat0: Math.max(-40, Math.min(40, this.target().lat0)), lon0: this.target().lon0, R: this.whole, cy: this.mid }, ms);
+    const pts = [];
+    for (const lat of [box.s, (box.s + box.n) / 2, box.n]) for (const lon of [box.w, (box.w + box.e) / 2, box.e]) pts.push([lat, lon]);
+    this.fitPoints(pts, ms, 1.1);
   }
-  fitPoints(pts, ms = 700) {
-    let w = Infinity, e = -Infinity, s = Infinity, n = -Infinity;
-    for (const [lat, lon] of pts) { w = Math.min(w, lon); e = Math.max(e, lon); s = Math.min(s, lat); n = Math.max(n, lat); }
-    const mx = Math.max(1.5, (e - w) * 0.25), my = Math.max(1, (n - s) * 0.25);
-    this.fit({ w: Math.max(-180, w - mx), e: Math.min(180, e + mx), s: Math.max(-58, s - my), n: Math.min(84, n + my) }, ms);
+  fitPoints(pts, ms = 700, margin = 1.3) {
+    const c = [0, 0, 0], vs = pts.map(p => toVec(p[0], p[1]));
+    for (const v of vs) { c[0] += v[0]; c[1] += v[1]; c[2] += v[2]; }
+    const l = Math.hypot(...c);
+    if (l < 1e-6) return this.fit({ w: -180, e: 180 }, ms);
+    let cos = 1;
+    for (const v of vs) cos = Math.min(cos, (v[0] * c[0] + v[1] * c[1] + v[2] * c[2]) / l);
+    const ang = Math.min(Math.PI / 2, Math.max(0.05, Math.acos(Math.max(-1, cos)) * margin));
+    const half = Math.min(this.w, this.free) / 2 - 20;
+    this.fly({ lat0: Math.asin(c[1] / l) / RAD, lon0: Math.atan2(c[0], c[2]) / RAD, R: Math.max(this.whole, half / Math.sin(ang)), cy: this.mid }, ms);
   }
   fly(to, ms) {
-    if (!ms) { Object.assign(this, to); this.anim = null; this.clamp(); this.dirty = true; return; }
-    this.anim = { from: { cx: this.cx, cy: this.cy, k: this.k }, to, t0: performance.now(), ms };
+    if (!ms) { this.anim = null; return this.set(to); }
+    this.anim = { from: { lat0: this.lat0, lon0: this.lon0, R: this.R, cy: this.cy }, to, t0: performance.now(), ms };
   }
 
   // ---- fingers, mouse and wheel ----
@@ -95,11 +109,11 @@ export class MapView {
       pts.set(e.pointerId, p);
       if (pts.size === 1) {
         moved += Math.hypot(p[0] - was[0], p[1] - was[1]);
-        if (moved > 8) { this.cx -= (p[0] - was[0]) / this.k; this.cy -= (p[1] - was[1]) / this.k; this.clamp(); this.dirty = true; if (this.onMove) this.onMove(); }
+        if (moved > 8) { this.drag(p[0] - was[0], p[1] - was[1]); if (this.onMove) this.onMove(); }
       } else if (pts.size === 2) {
         const [a, b] = [...pts.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
         // The other finger stays put, so half this finger's movement moves the middle.
-        this.cx -= (p[0] - was[0]) / 2 / this.k; this.cy -= (p[1] - was[1]) / 2 / this.k;
+        this.drag((p[0] - was[0]) / 2, (p[1] - was[1]) / 2);
         if (pinch > 0) this.zoomAt((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, d / pinch);
         pinch = d; if (this.onMove) this.onMove();
       }
@@ -108,8 +122,8 @@ export class MapView {
       if (!pts.has(e.pointerId)) return;
       const p = pts.get(e.pointerId); pts.delete(e.pointerId);
       if (e.type === 'pointerup' && !pts.size && moved <= 8 && performance.now() - downAt < 700 && !this.locked && this.onTap) {
-        const [lat, lon] = this.toGeo(p[0], p[1]);
-        if (lat <= 84 && lat >= -58 && lon >= -180 && lon <= 180) this.onTap(lat, lon);
+        const g = this.toGeo(p[0], p[1]);
+        if (g) this.onTap(g[0], g[1]);
       }
       if (pts.size < 2) pinch = null;
     };
@@ -125,50 +139,94 @@ export class MapView {
   setHighlight(id) { this.highlight = id; this.hintAt = performance.now(); this.dirty = true; }
   frame(now) {
     if (this.anim) {
-      const a = this.anim, t = Math.min(1, (now - a.t0) / a.ms), f = ease(t);
-      this.cx = a.from.cx + (a.to.cx - a.from.cx) * f; this.cy = a.from.cy + (a.to.cy - a.from.cy) * f;
-      this.k = Math.exp(Math.log(a.from.k) + (Math.log(a.to.k) - Math.log(a.from.k)) * f);
+      const a = this.anim, t = Math.min(1, (now - a.t0) / a.ms), f = ease(t), mix = (x, y) => x + (y - x) * f;
+      const turnBy = ((a.to.lon0 - a.from.lon0 + 540) % 360) - 180; // the short way round
       if (t >= 1) this.anim = null;
-      this.clamp(); this.dirty = true;
+      this.set({ lat0: mix(a.from.lat0, a.to.lat0), lon0: a.from.lon0 + turnBy * f, R: Math.exp(mix(Math.log(a.from.R), Math.log(a.to.R))), cy: mix(a.from.cy, a.to.cy) });
     }
     const growing = this.marks.some(m => now - m.t0 < 900) || (this.highlight && now - this.hintAt < 1600);
     if (!this.dirty && !growing) return;
     this.dirty = false; this.draw(now);
   }
+  // The outlines of these shapes as they face the viewer. A point round the back is pulled to the globe's
+  // edge, which folds the hidden part of a shape flat against the rim.
+  // Coarser outlines serve while the whole globe is in view: the finest has a point every few kilometres,
+  // and a pixel is then tens of kilometres.
+  get shapes() { const R = this.R, n = this.levels.length - 1; return this.levels[Math.min(n, R < 300 ? 3 : R < 700 ? 2 : R < 1600 ? 1 : 0)]; }
+  outline(shapes) {
+    const { m, R, w, h, buf } = this, cx = w / 2, cy = this.cy, path = new Path2D();
+    for (const s of shapes) for (const r of s.rings) {
+      const { xyz, n, c } = r;
+      const cz = m[6] * c[0] + m[7] * c[1] + m[8] * c[2];
+      if (cz < -r.reach && !r.wide) continue; // all of it is round the back
+      if (R * r.reach < 0.6) continue; // an island smaller than a pixel
+      if (!r.wide && cz > 0) { // or off the screen
+        const px = cx + R * (m[0] * c[0] + m[1] * c[1] + m[2] * c[2]), py = cy - R * (m[3] * c[0] + m[4] * c[1] + m[5] * c[2]), far = R * r.reach + 2;
+        if (px + far < 0 || px - far > w || py + far < 0 || py - far > h) continue;
+      }
+      let seen = false, o = 0;
+      for (let i = 0; i < n; i++) {
+        const X = xyz[i * 3], Y = xyz[i * 3 + 1], Z = xyz[i * 3 + 2];
+        let x = m[0] * X + m[1] * Y + m[2] * Z, y = m[3] * X + m[4] * Y + m[5] * Z;
+        if (m[6] * X + m[7] * Y + m[8] * Z > 0) seen = true; else { const l = Math.hypot(x, y) || 1; x /= l; y /= l; }
+        buf[o++] = cx + R * x; buf[o++] = cy - R * y;
+      }
+      if (!seen) continue;
+      path.moveTo(buf[0], buf[1]);
+      for (let i = 2; i < o; i += 2) path.lineTo(buf[i], buf[i + 1]);
+      path.closePath();
+    }
+    return path;
+  }
   draw(now) {
-    const { ctx, w, h, k, dpr } = this;
+    const { ctx, w, h, R, dpr } = this, cx = w / 2, cy = this.cy;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.globalCompositeOperation = 'source-over';
     ctx.clearRect(0, 0, w, h);
-    const ox = w / 2 - this.cx * k, oy = h / 2 - this.cy * k;
-    // Lines of latitude and longitude every 30 degrees.
-    ctx.strokeStyle = COL.grid; ctx.lineWidth = 1; ctx.beginPath();
-    for (let lon = -180; lon <= 180; lon += 30) { const x = Math.round(ox + projX(lon) * k) + 0.5; ctx.moveTo(x, oy + WORLD_TOP * k); ctx.lineTo(x, oy + WORLD_BOTTOM * k); }
-    for (let lat = -30; lat <= 60; lat += 30) { const y = Math.round(oy + projY(lat) * k) + 0.5; ctx.moveTo(ox, y); ctx.lineTo(ox + k, y); }
-    ctx.stroke();
-    // Land. The shapes are in world units, so the canvas does the projection to the screen.
-    ctx.setTransform(dpr * k, 0, 0, dpr * k, dpr * ox, dpr * oy);
-    ctx.lineJoin = 'round';
-    ctx.strokeStyle = COL.shore; ctx.lineWidth = 3.5 / k;
-    for (const s of this.shapes) ctx.stroke(s.path);
-    ctx.fillStyle = COL.land;
-    for (const s of this.shapes) ctx.fill(s.path, 'evenodd');
-    // With borders off, the same stroke in the land's colour closes the hairline gaps between neighbours.
-    ctx.strokeStyle = this.borders ? COL.landEdge : COL.land; ctx.lineWidth = (this.borders ? 0.8 : 0.6) / k;
-    for (const s of this.shapes) ctx.stroke(s.path);
+    // Land, as one shape, so neighbours join without a seam or a border.
+    ctx.fillStyle = COL.land; ctx.fill(this.outline(this.shapes), 'nonzero');
+    // Its colours: the picture of the Earth, kept only where land has just been drawn.
+    if (this.skin && this.skin.ready) {
+      this.skin.render(this.canvas.width, this.canvas.height, cx * dpr, (h - cy) * dpr, R * dpr, this.m);
+      ctx.globalCompositeOperation = 'source-in'; ctx.drawImage(this.skin.canvas, 0, 0, w, h);
+      ctx.globalCompositeOperation = 'source-over';
+    }
     if (this.highlight) {
       const s = this.shapes.find(s => s.id === this.highlight);
       if (s) {
-        const pulse = 0.55 + 0.25 * Math.sin(Math.min(1600, now - this.hintAt) / 1600 * Math.PI * 5);
-        ctx.fillStyle = COL.hint; ctx.globalAlpha = pulse; ctx.fill(s.path, 'evenodd'); ctx.globalAlpha = 1;
-        ctx.strokeStyle = '#c98a00'; ctx.lineWidth = 1.5 / k; ctx.stroke(s.path);
+        const path = this.outline([s]), pulse = 0.6 + 0.25 * Math.sin(Math.min(1600, now - this.hintAt) / 1600 * Math.PI * 5);
+        ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.clip();
+        ctx.fillStyle = COL.hint; ctx.globalAlpha = pulse; ctx.fill(path, 'nonzero'); ctx.globalAlpha = 1;
+        ctx.strokeStyle = '#7a5200'; ctx.lineWidth = 1.5; ctx.lineJoin = 'round'; ctx.stroke(path); ctx.restore();
       }
     }
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // Behind the land: lines of latitude and longitude, the sea, and a glow round the globe.
+    ctx.globalCompositeOperation = 'destination-over';
+    ctx.strokeStyle = 'rgba(255, 255, 255, .13)'; ctx.lineWidth = 1; ctx.beginPath();
+    const line = at => { let pen = false; for (let i = 0; i <= 60; i++) { const p = at(i); const s = this.toScreen(p[0], p[1]); if (!s[2]) { pen = false; continue; } if (pen) ctx.lineTo(s[0], s[1]); else ctx.moveTo(s[0], s[1]); pen = true; } };
+    for (let lon = -180; lon < 180; lon += 30) line(i => [-84 + i * 2.8, lon]);
+    for (let lat = -60; lat <= 60; lat += 30) line(i => [lat, -180 + i * 6]);
+    ctx.stroke();
+    const sea = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.05, cx, cy, R);
+    sea.addColorStop(0, '#3d8fc4'); sea.addColorStop(0.6, '#236fa6'); sea.addColorStop(1, '#134a78');
+    ctx.fillStyle = sea; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.fill();
+    if (R < 4 * Math.max(w, h)) {
+      const glow = ctx.createRadialGradient(cx, cy, R, cx, cy, R * 1.09);
+      glow.addColorStop(0, 'rgba(120, 190, 255, .45)'); glow.addColorStop(1, 'rgba(120, 190, 255, 0)');
+      ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(cx, cy, R * 1.09, 0, 7); ctx.fill();
+    }
+    ctx.globalCompositeOperation = 'source-over';
+    // Light from the upper left and shade toward the rim make the disc a ball.
+    if (R < 4 * Math.max(w, h)) {
+      const shade = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.1, cx, cy, R);
+      shade.addColorStop(0, 'rgba(255, 255, 255, .12)'); shade.addColorStop(0.55, 'rgba(255, 255, 255, 0)'); shade.addColorStop(0.8, 'rgba(4, 16, 36, .08)'); shade.addColorStop(1, 'rgba(4, 16, 36, .5)');
+      ctx.fillStyle = shade; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.fill();
+    }
     for (const m of this.marks) this.drawMark(m, now);
-    if (this.pin) this.drawPin(...this.toScreen(this.pin.lat, this.pin.lon), COL.pin);
+    if (this.pin) { const s = this.toScreen(this.pin.lat, this.pin.lon); if (s[2]) this.drawPin(s[0], s[1], COL.pin); }
   }
   drawMark(m, now) {
-    const { ctx } = this, t = m.only ? 1 : Math.min(1, (now - m.t0) / 650);
+    const t = m.only ? 1 : Math.min(1, (now - m.t0) / 650);
     if (!m.only) this.drawLine(m, t);
     if (t < 1 || m.plain) return;
     this.drawSpot(m, now);
@@ -179,21 +237,23 @@ export class MapView {
     ctx.lineCap = 'round'; ctx.setLineDash([2, 7]);
     for (const [col, width] of [['rgba(13, 33, 54, .55)', 5], ['#fff', 2.5]]) {
       ctx.strokeStyle = col; ctx.lineWidth = width; ctx.beginPath();
-      let prev = null;
+      let pen = false;
       for (let i = 0; i <= upto; i++) {
         const p = this.toScreen(line[i][0], line[i][1]);
-        // A line that leaves one edge of the map and comes back on the other is not joined across it.
-        if (!prev || Math.abs(line[i][1] - line[i - 1][1]) > 180) ctx.moveTo(p[0], p[1]); else ctx.lineTo(p[0], p[1]);
-        prev = p;
+        if (!p[2]) { pen = false; continue; } // round the back of the globe
+        if (pen) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]);
+        pen = true;
       }
       ctx.stroke();
     }
     ctx.setLineDash([]);
-    this.drawPin(...this.toScreen(m.lat, m.lon), m.col || COL.pin, m.who);
+    const s = this.toScreen(m.lat, m.lon);
+    if (s[2]) this.drawPin(s[0], s[1], m.col || COL.pin, m.who);
   }
   drawSpot(m, now) {
     const { ctx } = this;
-    const pop = Math.min(1, Math.max(0, (now - m.t0 - 650) / 220)), [x, y] = this.toScreen(m.tlat, m.tlon);
+    const pop = Math.min(1, Math.max(0, (now - m.t0 - 650) / 220)), [x, y, seen] = this.toScreen(m.tlat, m.tlon);
+    if (!seen) return;
     ctx.beginPath(); ctx.arc(x, y, 6 + 10 * pop, 0, 7); ctx.fillStyle = 'rgba(18, 163, 143, ' + 0.28 * pop + ')'; ctx.fill();
     ctx.beginPath(); ctx.arc(x, y, 7, 0, 7); ctx.fillStyle = COL.target; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.stroke();
     if (m.label) {
@@ -215,4 +275,56 @@ export class MapView {
       ctx.textAlign = 'left';
     }
   }
+}
+
+// The picture of the Earth wrapped round the ball. For each pixel of the globe's face the program works out
+// which place is seen there and looks up its colour. Without WebGL the land is one plain colour.
+function makeSkin(url, onready) {
+  const canvas = document.createElement('canvas');
+  const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false });
+  if (!gl) return null;
+  const sh = (type, src) => { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s); return s; };
+  const prog = gl.createProgram();
+  gl.attachShader(prog, sh(gl.VERTEX_SHADER, 'attribute vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }'));
+  gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, `
+    #ifdef GL_FRAGMENT_PRECISION_HIGH
+    precision highp float;
+    #else
+    precision mediump float;
+    #endif
+    uniform vec2 uC; uniform float uR; uniform mat3 uM; uniform sampler2D uT;
+    void main() {
+      vec2 p = (gl_FragCoord.xy - uC) / uR;
+      float d = min(1.0, dot(p, p));
+      vec3 w = uM * vec3(p, sqrt(1.0 - d));
+      gl_FragColor = vec4(texture2D(uT, vec2(atan(w.x, w.z) / 6.2831853 + 0.5, 0.5 - asin(clamp(w.y, -1.0, 1.0)) / 3.14159265)).rgb, 1.0);
+    }`));
+  gl.linkProgram(prog);
+  if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
+  gl.useProgram(prog);
+  gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+  const at = gl.getAttribLocation(prog, 'p');
+  gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
+  const uC = gl.getUniformLocation(prog, 'uC'), uR = gl.getUniformLocation(prog, 'uR'), uM = gl.getUniformLocation(prog, 'uM');
+  const skin = { canvas, ready: false, render(w, h, cx, cy, r, m) {
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    gl.viewport(0, 0, w, h);
+    // The nine numbers go in row by row and WebGL reads them column by column, which turns the matrix
+    // over: just what is wanted, since the program goes from the screen back to the place.
+    gl.uniform2f(uC, cx, cy); gl.uniform1f(uR, r); gl.uniformMatrix3fv(uM, false, new Float32Array(m));
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  } };
+  const img = new Image();
+  img.onload = () => {
+    if (gl.isContextLost()) return;
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    skin.ready = true; onready();
+  };
+  img.src = url;
+  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); skin.ready = false; onready(); });
+  return skin;
 }

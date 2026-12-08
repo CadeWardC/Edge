@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import * as G from '../js/game.js';
-import { distanceKm, greatCircle, projX, projY, unprojX, unprojY, decodeWorld } from '../js/geo.js';
+import { distanceKm, greatCircle, toVec, turn, turned, seenAt, decodeWorld } from '../js/geo.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const db = G.parseData(readFileSync(join(root, 'data/cities.txt'), 'utf8'), JSON.parse(readFileSync(join(root, 'data/countries.json'), 'utf8')));
@@ -26,8 +26,17 @@ test('distance and projection', () => {
   const d = distanceKm(51.5074, -0.1278, 40.7128, -74.006);
   assert.ok(Math.abs(d - 5570) < 15, 'London to New York: ' + d);
   assert.equal(distanceKm(10, 20, 10, 20), 0);
-  for (const [lat, lon] of [[0, 0], [51.5, -0.1], [-33.9, 151.2], [64.1, -21.9], [-54.8, -68.3]]) {
-    assert.ok(Math.abs(unprojY(projY(lat)) - lat) < 1e-9 && Math.abs(unprojX(projX(lon)) - lon) < 1e-9);
+  // The globe: the place it is turned to sits in the middle, facing out; what is seen at a spot is the place drawn there.
+  for (const [lat0, lon0] of [[0, 0], [20, 10], [-45, 170], [80, -120]]) {
+    const m = turn(lat0, lon0), mid = turned(m, toVec(lat0, lon0));
+    assert.ok(Math.abs(mid[0]) < 1e-9 && Math.abs(mid[1]) < 1e-9 && Math.abs(mid[2] - 1) < 1e-9);
+    assert.ok(turned(m, toVec(lat0 > 0 ? lat0 - 30 : lat0 + 30, lon0))[1] * (lat0 > 0 ? -1 : 1) > 0, 'north is up');
+    assert.ok(turned(m, toVec(-lat0, lon0 + 180))[2] < -0.99, 'the far side faces away');
+    for (const [lat, lon] of [[lat0 + 5, lon0 + 20], [lat0 - 8, lon0 - 30], [lat0, lon0 + 60]]) {
+      const v = turned(m, toVec(lat, lon)), back = seenAt(m, v[0], v[1]);
+      assert.ok(v[2] > 0 && Math.abs(back[0] - lat) < 1e-6 && Math.abs(((back[1] - lon + 540) % 360) - 180) < 1e-6, lat + ',' + lon);
+    }
+    assert.equal(seenAt(m, 0.9, 0.9), null);
   }
   const gc = greatCircle(35.7, 139.7, 37.8, -122.4);
   assert.ok(Math.abs(gc[0][0] - 35.7) < 1e-6 && Math.abs(gc.at(-1)[1] + 122.4) < 1e-6 && gc.some(p => p[0] > 45), 'Tokyo to San Francisco arcs north');
@@ -36,12 +45,16 @@ test('distance and projection', () => {
 test('the map shapes', () => {
   const shapes = decodeWorld(JSON.parse(readFileSync(join(root, 'data/world.json'), 'utf8')));
   assert.ok(shapes.length > 200);
-  for (const s of shapes) for (const r of s.rings) { assert.ok(r.length >= 8); for (const v of r) assert.ok(v >= 0 && v <= 1); }
+  for (const s of shapes) for (const r of s.rings) { assert.ok(r.length >= 8); for (let i = 0; i < r.length; i += 2) assert.ok(Math.abs(r[i]) <= 180 && Math.abs(r[i + 1]) <= 90); }
+  const coarse = decodeWorld(JSON.parse(readFileSync(join(root, 'data/world.json'), 'utf8')), 8);
+  const count = ss => ss.reduce((a, s) => a + s.rings.reduce((b, r) => b + r.length / 2, 0), 0);
+  assert.ok(coarse.length === shapes.length && count(coarse) < count(shapes) / 3, 'the coarse outline has far fewer points');
+  for (const s of coarse) for (const r of s.rings) assert.ok(r.length >= 6 && r[0] === r.at(-2) && r[1] === r.at(-1), 'and its rings still close');
   // Point in polygon: each of these cities stands inside its own country's shape.
   const inside = (ring, x, y) => { let hit = false; for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) if ((ring[i + 1] > y) !== (ring[j + 1] > y) && x < (ring[j] - ring[i]) * (y - ring[i + 1]) / (ring[j + 1] - ring[i + 1]) + ring[i]) hit = !hit; return hit; };
   for (const [name, cc] of [['Madrid', 'ES'], ['Brasília', 'BR'], ['Nairobi', 'KE'], ['Delhi', 'IN'], ['Denver', 'US'], ['Alice Springs', 'AU']]) {
     const c = db.cities.find(c => c.name === name && c.cc === cc), shape = shapes.find(s => s.id === db.countries[cc].id);
-    assert.ok(shape.rings.filter(r => inside(r, projX(c.lon), projY(c.lat))).length % 2 === 1, name + ' is inside ' + cc);
+    assert.ok(shape.rings.filter(r => inside(r, c.lon, c.lat)).length % 2 === 1, name + ' is inside ' + cc);
   }
 });
 

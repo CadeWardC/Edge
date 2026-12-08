@@ -2,7 +2,6 @@
 
 const RAD = Math.PI / 180;
 export const EARTH_KM = 6371;
-export const MAX_LAT = 84, MIN_LAT = -58;
 
 // Great-circle distance in kilometres.
 export function distanceKm(lat1, lon1, lat2, lon2) {
@@ -27,25 +26,36 @@ export function greatCircle(lat1, lon1, lat2, lon2, n = 48) {
   return out;
 }
 
-// Mercator, with the whole world 1 unit wide: x runs 0..1 from 180°W to 180°E, y grows southward.
-export const projX = lon => (lon + 180) / 360;
-export const projY = lat => {
-  const s = Math.sin(Math.max(-85, Math.min(85, lat)) * RAD);
-  return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI);
-};
-export const unprojX = x => x * 360 - 180;
-export const unprojY = y => Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) / RAD;
-export const WORLD_TOP = projY(MAX_LAT), WORLD_BOTTOM = projY(MIN_LAT);
+// ---- the globe ----
+// A place as a point on a ball of radius 1: x to the east of 0°N 0°E, y to the north pole, z out through 0°N 0°E.
+export const toVec = (lat, lon) => { const p = lat * RAD, l = lon * RAD, c = Math.cos(p); return [c * Math.sin(l), Math.sin(p), c * Math.cos(l)]; };
+// The turn that brings (lat0, lon0) to face the viewer, north up: nine numbers, row by row. After it, x is
+// right on the screen, y is up, and z comes out of it, so a place can be seen when its z is above 0.
+export function turn(lat0, lon0) {
+  const sp = Math.sin(lat0 * RAD), cp = Math.cos(lat0 * RAD), sl = Math.sin(lon0 * RAD), cl = Math.cos(lon0 * RAD);
+  return [cl, 0, -sl, -sp * sl, cp, -sp * cl, cp * sl, sp, cp * cl];
+}
+export const turned = (m, v) => [m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2], m[6] * v[0] + m[7] * v[1] + m[8] * v[2]];
+// The place seen at (x, y) on the face of the ball (each from -1 to 1), as [lat, lon]; null off the ball.
+export function seenAt(m, x, y) {
+  const d = x * x + y * y;
+  if (d > 1) return null;
+  const z = Math.sqrt(1 - d), wx = m[0] * x + m[3] * y + m[6] * z, wy = m[1] * x + m[4] * y + m[7] * z, wz = m[2] * x + m[5] * y + m[8] * z;
+  return [Math.asin(Math.max(-1, Math.min(1, wy))) / RAD, Math.atan2(wx, wz) / RAD];
+}
 
-// The country shapes arrive as TopoJSON-style arcs (see tools/build-data.mjs). This turns them into
-// rings of projected points: [{ id, rings: [Float32Array of x,y pairs, ...] }, ...]
-export function decodeWorld(world) {
+// The country shapes arrive as TopoJSON-style arcs (see tools/build-data.mjs). This turns them into rings of
+// longitude and latitude: [{ id, rings: [Float32Array of lon,lat pairs, ...] }, ...]
+// With a step above 1 only every step-th point of each arc is kept (and its two ends), for a coarser outline.
+// Neighbouring countries share the arc along their border, so thinned this way they still meet exactly.
+export function decodeWorld(world, step = 1) {
   const [sx, sy] = world.transform.scale, [tx, ty] = world.transform.translate;
   const arcs = world.arcs.map(arc => {
-    const pts = new Float32Array(arc.length * 2);
+    // A short arc keeps at least four of its points, so a small island is still an island.
+    const pts = [], last = arc.length - 1, st = Math.max(1, Math.min(step, Math.floor(last / 3)));
     let x = 0, y = 0;
-    arc.forEach((p, i) => { x += p[0]; y += p[1]; pts[i * 2] = projX(x * sx + tx); pts[i * 2 + 1] = projY(y * sy + ty); });
-    return pts;
+    arc.forEach((p, i) => { x += p[0]; y += p[1]; if (i % st === 0 || i === last) pts.push(x * sx + tx, y * sy + ty); });
+    return Float32Array.from(pts);
   });
   const ring = idx => {
     let n = 0;

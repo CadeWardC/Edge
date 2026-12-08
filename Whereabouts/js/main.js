@@ -11,7 +11,7 @@ const num = n => n.toLocaleString('en');
 
 // ---- what is remembered ----
 const KEY = 'whereabouts.v1';
-const store = Object.assign({ miles: false, borders: true, daily: {}, progress: null, best: {}, games: 0, setup: {}, name: '' }, (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })());
+const store = Object.assign({ miles: false, daily: {}, progress: null, best: {}, games: 0, setup: {}, name: '' }, (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })());
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch { /* private browsing: play on without saving */ } };
 
 let db, map, game = null, timer = null, clock = 0, autoNext = 0, setupMode = 'classic';
@@ -40,7 +40,6 @@ function refreshMenu() {
   const s = G.streak(store.daily, t);
   $('mStreak').textContent = s > 1 ? s + ' days in a row' : s === 1 && !done ? 'Play today to keep your streak going' : '';
   $('mUnits').textContent = store.miles ? 'Miles' : 'Kilometres';
-  $('mBorders').textContent = store.borders ? 'Borders on' : 'Borders off';
   $('mVer').textContent = num(db.cities.length) + ' cities in ' + Object.values(db.countries).filter(c => c.count).length + ' countries and territories';
 }
 
@@ -87,7 +86,7 @@ function setupFor(mode) {
 function start(opts, replay = []) {
   stopClock();
   game = G.createGame(db, opts);
-  map.borders = store.borders; map.locked = false; map.setMarks([]); map.setPin(null); map.setHighlight(null);
+  map.locked = false; map.setMarks([]); map.setPin(null); map.setHighlight(null);
   show(null);
   $('scoreLbl').textContent = game.mode === 'survival' ? 'found' : 'points';
   measure();
@@ -272,8 +271,8 @@ function wire() {
     if (!game || game.guessed || !G.useHint(game)) return;
     const country = db.countries[game.current.cc];
     map.setHighlight(country.id); $('hint').disabled = true; $('hint').textContent = 'Half points';
-    const box = G.regionBox(db, game.current.cc);
-    if (country.count >= 5 && game.region === 'world') map.fitPoints([[box.s, box.w], [box.n, box.e], [game.current.lat > 0 ? Math.max(-58, box.s - 30) : Math.min(84, box.n + 30), (box.w + box.e) / 2]], 700);
+    // The globe turns to face the country, from far enough off not to give the city away.
+    if (country.count >= 5 && game.region === 'world') { const box = G.regionBox(db, game.current.cc); map.fitPoints([[box.s, box.w], [box.n, box.e], [box.s, box.e], [box.n, box.w]], 700, 2.2); }
     toast(country.name + ' is lit up. Half points this round.');
   };
   $('quit').onclick = () => {
@@ -290,7 +289,6 @@ function wire() {
   $('mHelp').onclick = () => show('help'); $('hClose').onclick = () => show('menu');
   $('sBack').onclick = () => show('menu');
   $('mUnits').onclick = () => { store.miles = !store.miles; save(); refreshMenu(); };
-  $('mBorders').onclick = () => { store.borders = !store.borders; save(); map.borders = store.borders; map.dirty = true; refreshMenu(); };
   $('oShare').onclick = () => vs ? share(vsShare(), pageUrl()) : share(G.shareText(db, game, store.miles), game.mode === 'daily' ? pageUrl() : pageUrl() + '#' + G.challengeCode(game));
   $('oChallenge').onclick = () => share('Can you beat ' + (game.mode === 'survival' ? G.finalScore(game) + ' cities' : num(game.total) + ' points') + ' at Whereabouts? Same cities:', pageUrl() + '#' + G.challengeCode(game));
   $('oAgain').onclick = () => vs ? vsLobby() : game.mode === 'daily' ? setupFor('classic') : start({ mode: game.mode, region: game.region, tier: game.tier, seed: G.randomSeed() });
@@ -569,8 +567,8 @@ async function boot() {
     const get = async (f, json) => { const r = await fetch('data/' + f + V); if (!r.ok) throw new Error(f + ' ' + r.status); return json ? r.json() : r.text(); };
     const [cities, info, world] = await Promise.all([get('cities.txt'), get('countries.json', true), get('world.json', true)]);
     db = G.parseData(cities, info);
-    map = new MapView($('map'), decodeWorld(world));
-    map.borders = store.borders; map.resize(); map.fit(G.regionBox(db, 'world'), 0);
+    map = new MapView($('map'), [1, 2, 4, 8].map(step => decodeWorld(world, step)), 'data/land.jpg' + V);
+    map.resize(); map.fit(G.regionBox(db, 'world'), 0);
     wire();
     if (!challenge()) show('menu');
     if (/[?&]debug/.test(location.search)) window.wb = { G, db, map, store, get game() { return game; } };
