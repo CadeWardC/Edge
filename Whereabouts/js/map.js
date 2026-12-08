@@ -168,7 +168,13 @@ export class MapView {
     if (this.pin) this.drawPin(...this.toScreen(this.pin.lat, this.pin.lon), COL.pin);
   }
   drawMark(m, now) {
-    const { ctx } = this, t = Math.min(1, (now - m.t0) / 650);
+    const { ctx } = this, t = m.only ? 1 : Math.min(1, (now - m.t0) / 650);
+    if (!m.only) this.drawLine(m, t);
+    if (t < 1 || m.plain) return;
+    this.drawSpot(m, now);
+  }
+  drawLine(m, t) {
+    const { ctx } = this;
     const line = greatCircle(m.lat, m.lon, m.tlat, m.tlon, 64), upto = Math.max(1, Math.floor(ease(t) * (line.length - 1)));
     ctx.lineCap = 'round'; ctx.setLineDash([2, 7]);
     for (const [col, width] of [['rgba(13, 33, 54, .55)', 5], ['#fff', 2.5]]) {
@@ -184,8 +190,10 @@ export class MapView {
     }
     ctx.setLineDash([]);
     this.drawPin(...this.toScreen(m.lat, m.lon), m.col || COL.pin, m.who);
-    if (t < 1 || m.plain) return;
-    const pop = Math.min(1, (now - m.t0 - 650) / 220), [x, y] = this.toScreen(m.tlat, m.tlon);
+  }
+  drawSpot(m, now) {
+    const { ctx } = this;
+    const pop = Math.min(1, Math.max(0, (now - m.t0 - 650) / 220)), [x, y] = this.toScreen(m.tlat, m.tlon);
     ctx.beginPath(); ctx.arc(x, y, 6 + 10 * pop, 0, 7); ctx.fillStyle = 'rgba(18, 163, 143, ' + 0.28 * pop + ')'; ctx.fill();
     ctx.beginPath(); ctx.arc(x, y, 7, 0, 7); ctx.fillStyle = COL.target; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.stroke();
     if (m.label) {

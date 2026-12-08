@@ -156,6 +156,14 @@ export function guess(g, lat, lon) {
   if (g.round + 1 >= g.rounds || g.lives === 0) g.over = true;
   return res;
 }
+// A round that ends with no pin on the map (the clock ran out in a game against friends) scores nothing.
+export function skip(g) {
+  if (g.over || g.guessed) return null;
+  const res = { city: g.current, lat: null, lon: null, km: null, points: 0, hint: false, miss: false, skipped: true };
+  g.results.push(res); g.guessed = true;
+  if (g.round + 1 >= g.rounds) g.over = true;
+  return res;
+}
 export function next(g) {
   if (g.over || !g.guessed) return g.current;
   g.round++; deal(g);

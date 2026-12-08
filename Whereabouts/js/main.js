@@ -15,7 +15,7 @@ const store = Object.assign({ miles: false, borders: true, daily: {}, progress: 
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch { /* private browsing: play on without saving */ } };
 
 let db, map, game = null, timer = null, clock = 0, autoNext = 0, setupMode = 'classic';
-let vs = null; // a game against friends: see the end of this file
+let vsTimer = null, vs = null; // a game against friends: see the end of this file
 const today = () => G.dateStr(new Date());
 
 // ---- screens ----
@@ -122,9 +122,10 @@ function showRound() {
   $('hint').hidden = !game.canHint; $('hint').disabled = false; $('hint').textContent = 'Hint';
   $('lock').hidden = game.mode === 'rush';
   $('lock').disabled = true; $('lock').textContent = 'Tap the map to drop your pin';
-  $('meter').hidden = game.mode !== 'survival' && game.mode !== 'rush';
+  $('meter').hidden = game.mode !== 'survival' && game.mode !== 'rush' && !(vs && vs.opts.secs);
   if (game.mode === 'survival') { $('meterFill').style.width = '0'; $('meterText').textContent = '♥'.repeat(game.lives) + '♡'.repeat(G.LIVES - game.lives) + '  ·  land within ' + G.fmtDist(game.limitKm, store.miles); }
   if (game.mode === 'rush') paintClock();
+  if (vs && vs.opts.secs) vsClock();
   map.locked = false; map.setPin(null); map.setMarks([]); map.setHighlight(null);
   measure();
 }
@@ -145,13 +146,14 @@ function lockIn() {
 }
 function showResult(res, marks) {
   const { lat, lon } = res;
+  clearInterval(vsTimer); vsTimer = null; if (vs) $('meter').hidden = true; $('toast').hidden = true;
   const c = res.city, rush = game.mode === 'rush';
   map.locked = true; map.setPin(null); map.setHighlight(null);
   map.setMarks(marks || [{ lat, lon, tlat: c.lat, tlon: c.lon, label: c.name }]);
   if (game.mode === 'daily') { store.progress = { date: game.seed, guesses: game.results.map(r => [r.lat, r.lon, r.hint ? 1 : 0]) }; save(); }
   $('score').textContent = num(G.finalScore(game));
   $('guessBar').hidden = true; $('result').hidden = false; $('result').classList.toggle('quick', rush);
-  $('rDist').textContent = res.points === G.MAX_POINTS || (res.hint && res.points === G.MAX_POINTS / 2) ? 'Bullseye! ' + G.fmtDist(res.km, store.miles) : G.fmtDist(res.km, store.miles) + ' away';
+  $('rDist').textContent = res.skipped ? 'Out of time' : res.points === G.MAX_POINTS || (res.hint && res.points === G.MAX_POINTS / 2) ? 'Bullseye! ' + G.fmtDist(res.km, store.miles) : G.fmtDist(res.km, store.miles) + ' away';
   $('rPts').className = res.miss ? 'miss' : '';
   $('rPts').textContent = game.mode === 'survival' ? (res.miss ? 'Too far: a life lost' : 'Safe') : '+' + num(res.points) + (res.hint ? ' (hint)' : '');
   const country = db.countries[c.cc];
@@ -182,7 +184,7 @@ function startClock() {
     if (clock <= 0) { clock = 0; stopClock(); G.finish(game); end(true); } else paintClock();
   }, 100);
 }
-function stopClock() { clearInterval(timer); timer = null; clearTimeout(autoNext); }
+function stopClock() { clearInterval(timer); timer = null; clearTimeout(autoNext); clearInterval(vsTimer); vsTimer = null; }
 function paintClock() {
   $('meterFill').style.width = clock / (G.RUSH_SECONDS * 10) + '%';
   $('meterFill').classList.toggle('low', clock < 15000);
@@ -208,7 +210,7 @@ function end(fresh) {
   const rows = $('oRows'); rows.textContent = '';
   const shown = g.results.length > 8 ? g.results.slice().sort((a, b) => a.km - b.km).slice(0, 8) : g.results;
   if (shown !== g.results) rows.append(row('Your closest pins', '', '', ''));
-  for (const r of shown) rows.append(row(G.grade(r.points) + ' ' + G.cityLabel(r.city), db.countries[r.city.cc].name, G.fmtDist(r.km, store.miles), g.mode === 'survival' ? (r.miss ? '✗' : '✓') : num(r.points)));
+  for (const r of shown) rows.append(row(G.grade(r.points) + ' ' + G.cityLabel(r.city), db.countries[r.city.cc].name, r.skipped ? 'no pin' : G.fmtDist(r.km, store.miles), g.mode === 'survival' ? (r.miss ? '✗' : '✓') : num(r.points)));
   $('oChallenge').hidden = g.mode === 'daily' || !!vs;
   $('oAgain').hidden = !!vs && !vs.host;
   $('oAgain').textContent = vs ? 'Play again' : g.mode === 'daily' ? 'Play Free roam' : 'New game';
@@ -216,9 +218,9 @@ function end(fresh) {
   show('over');
   map.locked = true; map.setPin(null); map.setHighlight(null);
   const marks = g.results.slice(-12);
-  map.setMarks(marks.map(r => ({ lat: r.lat, lon: r.lon, tlat: r.city.lat, tlon: r.city.lon, label: marks.length <= 6 ? r.city.name : '' })));
+  map.setMarks(marks.map(r => ({ only: r.skipped, lat: r.skipped ? r.city.lat : r.lat, lon: r.skipped ? r.city.lon : r.lon, tlat: r.city.lat, tlon: r.city.lon, label: marks.length <= 6 ? r.city.name : '' })));
   measure();
-  if (marks.length) map.fitPoints(marks.flatMap(r => [[r.lat, r.lon], [r.city.lat, r.city.lon]]), 900);
+  if (marks.length) map.fitPoints(marks.flatMap(r => r.skipped ? [[r.city.lat, r.city.lon]] : [[r.lat, r.lon], [r.city.lat, r.city.lon]]), 900);
 }
 const verdict = t => t >= 4800 ? 'You could draw the map yourself.' : t >= 4000 ? 'A seasoned navigator.' : t >= 3000 ? 'You know your way around.' : t >= 1800 ? 'A few wrong turns.' : 'Lost, but in interesting places.';
 function row(name, sub, far, pts, button) {
@@ -320,11 +322,12 @@ function challenge() {
 //   vs = { host, code, me, players: [{ name, gone }], opts, totals, pins (this round's, once shown), locked: Set, mine }
 //   and on the host: room, conns (player number -> connection), guesses (this round's), playing, revealed
 const COLORS = ['#ff5e3a', '#7a5cff', '#e09a00', '#e0409a'];
+const SECS = [0, 20, 30, 60], GRACE = 3000; // the clock choices, and how long the host waits past zero for late pins
 const myName = () => (store.name || '').trim().slice(0, 12) || 'Player';
 const cleanName = n => String(n == null ? '' : n).replace(/[\u0000-\u001f]/g, '').trim().slice(0, 12) || 'Player';
 const active = () => vs.players.map((p, i) => i).filter(i => !vs.players[i].gone);
 const vsOptsOk = o => o && (o.mode === 'classic' || o.mode === 'capitals') && typeof o.region === 'string' && G.validRegion(db, o.region) && !!G.TIERS[o.tier]
-  && (o.mode === 'capitals') === (o.tier === 'capitals') && !(o.mode === 'capitals' && G.isCountry(o.region)) && /^[a-z0-9]{1,12}$/.test(String(o.seed == null ? 'x' : o.seed));
+  && (o.mode === 'capitals') === (o.tier === 'capitals') && !(o.mode === 'capitals' && G.isCountry(o.region)) && /^[a-z0-9]{1,12}$/.test(String(o.seed == null ? 'x' : o.seed)) && SECS.includes(o.secs);
 
 function wireVs() {
   const msg = t => { $('mMsg').textContent = t; };
@@ -339,7 +342,7 @@ function wireVs() {
         const room = await hostRoom(code);
         const p = store.setup.vs || {};
         vs = { host: true, code, room, conns: new Map(), me: 0, players: [{ name: myName() }], guesses: [], playing: false, revealed: false,
-          opts: { mode: p.tier === 'capitals' ? 'capitals' : 'classic', region: p.region && G.validRegion(db, p.region) && !(p.tier === 'capitals' && G.isCountry(p.region)) ? p.region : 'world', tier: G.TIERS[p.tier] ? p.tier : 'known' } };
+          opts: { mode: p.tier === 'capitals' ? 'capitals' : 'classic', region: p.region && G.validRegion(db, p.region) && !(p.tier === 'capitals' && G.isCountry(p.region)) ? p.region : 'world', tier: G.TIERS[p.tier] ? p.tier : 'known', secs: SECS.includes(p.secs) ? p.secs : 30 } };
         room.onconn = hostConn; msg(''); return vsLobby();
       } catch (e) { if (!e || e.type !== 'unavailable-id') return msg('Could not open a room. Are you online?'); }
     }
@@ -360,9 +363,10 @@ function wireVs() {
   $('lBack').onclick = () => { vsLeave(); show('menu'); };
   $('lStart').onclick = () => {
     if (!vs || !vs.host || active().length < 2) return;
-    store.setup.vs = { region: vs.opts.region, tier: vs.opts.tier }; save();
+    store.setup.vs = { region: vs.opts.region, tier: vs.opts.tier, secs: vs.opts.secs }; save();
     vs.opts.seed = G.randomSeed(); vs.playing = true; vs.revealed = false; vs.guesses = [];
     vsDeliver({ t: 'start', opts: vs.opts, players: vs.players.map(p => ({ name: p.name, gone: !!p.gone })) });
+    hostDeadline();
   };
   // The host's choice of where and which cities.
   const reg = $('lRegion'), tier = $('lTier');
@@ -375,16 +379,17 @@ function wireVs() {
   const changed = () => {
     if (!vs || !vs.host) return;
     if (tier.value === 'capitals' && G.isCountry(reg.value)) reg.value = 'world';
-    vs.opts = { mode: tier.value === 'capitals' ? 'capitals' : 'classic', region: reg.value, tier: tier.value };
+    vs.opts = { mode: tier.value === 'capitals' ? 'capitals' : 'classic', region: reg.value, tier: tier.value, secs: +$('lTime').value };
     vsLobby();
   };
-  reg.onchange = changed; tier.onchange = changed;
+  reg.onchange = changed; tier.onchange = changed; $('lTime').onchange = changed;
   addEventListener('pagehide', () => { if (vs) vsLeave(); });
 }
 function backToMenu() { stopClock(); game = null; map.setMarks([]); map.setPin(null); map.setHighlight(null); map.fit(G.regionBox(db, 'world'), 500); show('menu'); }
 function vsLeave() {
   if (!vs) return;
   const v = vs; vs = null;
+  clearTimeout(v.dl); clearInterval(vsTimer); vsTimer = null;
   try { if (v.host) { for (const c of v.conns.values()) c.close(); v.room.close(); } else v.conn.close(); } catch { /* already gone */ }
 }
 
@@ -411,25 +416,38 @@ function hostConn(conn) {
 }
 function hostMsg(i, m) {
   if (!vs.playing || !game || m.round !== game.round) return;
-  if (m.t === 'guess' && !vs.revealed && !vs.guesses[i] && Number.isFinite(m.lat) && Number.isFinite(m.lon) && Math.abs(m.lat) <= 90 && Math.abs(m.lon) <= 180) {
-    vs.guesses[i] = { lat: m.lat, lon: m.lon };
+  if (m.t === 'guess' && !vs.revealed && !vs.guesses[i] && (m.pass === true || (Number.isFinite(m.lat) && Number.isFinite(m.lon) && Math.abs(m.lat) <= 90 && Math.abs(m.lon) <= 180))) {
+    vs.guesses[i] = m.pass === true ? { pass: true } : { lat: m.lat, lon: m.lon };
     vsDeliver({ t: 'locked', who: i }); hostCheck();
   } else if (m.t === 'next' && vs.revealed) {
     vs.revealed = false; vs.guesses = [];
     vsDeliver({ t: 'next', round: m.round });
+    if (game && !game.over) hostDeadline(); else clearTimeout(vs.dl);
   }
 }
 function hostCheck() {
   if (vs.revealed || !active().every(i => vs.guesses[i])) return;
-  vs.revealed = true;
-  vsDeliver({ t: 'reveal', round: game.round, guesses: vs.players.map((p, i) => vs.guesses[i] || null) });
+  vs.revealed = true; clearTimeout(vs.dl);
+  vsDeliver({ t: 'reveal', round: game.round, guesses: vs.players.map((p, i) => vs.guesses[i] && !vs.guesses[i].pass ? vs.guesses[i] : null) });
+}
+// With a clock, every phone sends its pin (or none) at zero. The host waits a little longer, then shows the
+// answer whatever has arrived, so a phone that has gone quiet cannot hold the round up.
+function hostDeadline() {
+  clearTimeout(vs.dl);
+  if (!vs.opts.secs) return;
+  const room = vs, round = game.round;
+  vs.dl = setTimeout(() => {
+    if (vs !== room || !vs.playing || vs.revealed || !game || game.round !== round) return;
+    for (const i of active()) if (!vs.guesses[i]) vs.guesses[i] = { pass: true };
+    hostCheck();
+  }, vs.opts.secs * 1000 + GRACE);
 }
 function vsDeliver(m) { for (const [i, c] of vs.conns) c.send(m.t === 'lobby' ? { ...m, you: i } : m); vsHandle(m.t === 'lobby' ? { ...m, you: 0 } : m); }
 const vsSend = m => { if (!vs) return; if (vs.host) hostMsg(0, m); else vs.conn.send(m); };
 // Back to the room: the host calls this, and it tells everybody who is there and what will be played.
 function vsLobby() {
   if (!vs.host) return;
-  vs.playing = false; vs.revealed = false; vs.guesses = [];
+  vs.playing = false; vs.revealed = false; vs.guesses = []; clearTimeout(vs.dl);
   vsDeliver({ t: 'lobby', code: vs.code, opts: vs.opts, players: vs.players.map(p => ({ name: p.name, gone: !!p.gone })) });
 }
 
@@ -465,10 +483,11 @@ function paintLobby() {
   $('lHint').textContent = vs.host ? (n < 2 ? 'Tell your friend this code. They type it on their own phone and tap Join.' : 'Everyone here? Up to four can play.') : 'Waiting for ' + vs.players[0].name + ' to start the game.';
   const list = $('lPlayers'); list.textContent = '';
   for (const i of active()) { const r = row(vs.players[i].name + (i === vs.me ? ' (you)' : ''), i === 0 ? 'Host' : '', '', ''); const d = el('span', 'dot'); d.style.background = COLORS[i % 4]; r.prepend(d); list.append(r); }
-  $('lWhere').hidden = $('lHow').hidden = !vs.host;
+  $('lWhere').hidden = $('lHow').hidden = $('lClock').hidden = !vs.host;
   const o = vs.opts, ok = o && G.validRegion(db, String(o.region)) && G.TIERS[o.tier];
-  if (vs.host) { $('lRegion').value = o.region; $('lTier').value = o.tier; }
-  $('lPick').textContent = ok ? 'Five cities · ' + G.regionName(db, o.region) + ' · ' + G.TIERS[o.tier].name + (vs.host ? ' · ' + num(G.pool(db, o.region, o.tier).length) + ' to draw from' : '') : '';
+  if (vs.host) { $('lRegion').value = o.region; $('lTier').value = o.tier; $('lTime').value = o.secs; }
+  const pace = ok && SECS.includes(o.secs) ? (o.secs ? ' · ' + o.secs + ' seconds a city' : ' · no clock') : '';
+  $('lPick').textContent = ok ? 'Five cities · ' + G.regionName(db, o.region) + ' · ' + G.TIERS[o.tier].name + (vs.host ? ' · ' + num(G.pool(db, o.region, o.tier).length) + ' to draw from' : pace) : '';
   $('lStart').hidden = !vs.host; $('lStart').disabled = n < 2;
   $('lStart').textContent = n < 2 ? 'Waiting for a friend…' : 'Start';
 }
@@ -478,6 +497,26 @@ function vsLock() {
   paintWaiting();
   vsSend({ t: 'guess', round: game.round, lat: vs.mine.lat, lon: vs.mine.lon });
 }
+// The round's clock. At zero the pin on the map is locked in as it stands; with no pin, the round is passed.
+function vsClock() {
+  clearInterval(vsTimer);
+  const total = vs.opts.secs * 1000, end = performance.now() + total, round = game.round;
+  const paint = left => {
+    $('meterFill').style.width = left / total * 100 + '%'; $('meterFill').classList.toggle('low', left < 6000);
+    $('meterText').textContent = Math.ceil(left / 1000) + ' s';
+  };
+  paint(total);
+  vsTimer = setInterval(() => {
+    if (!vs || !game || game.round !== round || game.guessed) { clearInterval(vsTimer); vsTimer = null; return; }
+    const left = end - performance.now();
+    if (left > 0) return paint(left);
+    clearInterval(vsTimer); vsTimer = null; paint(0); $('meterText').textContent = "Time's up";
+    if (vs.mine) return;
+    if (map.pin) return vsLock();
+    vs.mine = { pass: true }; map.locked = true; paintWaiting();
+    vsSend({ t: 'guess', round: game.round, pass: true });
+  }, 100);
+}
 function paintWaiting() {
   if (!vs || !vs.mine || game.guessed) return;
   const wait = active().filter(i => !vs.locked.has(i) && i !== vs.me).map(i => vs.players[i].name);
@@ -485,23 +524,25 @@ function paintWaiting() {
 }
 // Every pin is in: score them all, show them all.
 function vsReveal(guesses) {
-  const mine = guesses[vs.me] || vs.mine, c = game.current;
-  if (!mine || !Number.isFinite(mine.lat) || !Number.isFinite(mine.lon)) return;
-  const res = G.guess(game, mine.lat, mine.lon), marks = [], round = [];
+  const mine = guesses[vs.me], c = game.current, pinned = mine && Number.isFinite(mine.lat) && Number.isFinite(mine.lon);
+  const res = pinned ? G.guess(game, mine.lat, mine.lon) : G.skip(game), marks = [], round = [];
+  map.setPin(null);
   vs.players.forEach((p, i) => {
     const g = guesses[i];
-    if (!g || !Number.isFinite(g.lat) || !Number.isFinite(g.lon)) return;
+    if (p.gone && !g) return;
+    if (!g || !Number.isFinite(g.lat) || !Number.isFinite(g.lon)) { round.push({ i, km: null, pts: 0 }); return; }
     const km = i === vs.me ? res.km : kmBetween(g.lat, g.lon, c.lat, c.lon), pts = i === vs.me ? res.points : G.points(km, game.scaleKm);
     vs.totals[i] += pts; round.push({ i, km, pts });
-    marks.push({ lat: g.lat, lon: g.lon, tlat: c.lat, tlon: c.lon, col: COLORS[i % 4], who: i === vs.me ? 'You' : p.name, label: c.name, plain: i !== vs.me });
+    marks.push({ lat: g.lat, lon: g.lon, tlat: c.lat, tlon: c.lon, col: COLORS[i % 4], who: i === vs.me ? 'You' : p.name, plain: true, mine: i === vs.me });
   });
   vs.history.push(round);
-  // Mine is drawn last, so it is on top and carries the answer's dot and name.
-  marks.sort((a, b) => (a.plain ? 0 : 1) - (b.plain ? 0 : 1));
+  // My pin is drawn over the others, and the answer over them all.
+  marks.sort((a, b) => (a.mine ? 1 : 0) - (b.mine ? 1 : 0));
+  marks.push({ only: true, lat: c.lat, lon: c.lon, tlat: c.lat, tlon: c.lon, label: c.name });
   showResult(res, marks);
   const rows = $('rRows'); rows.textContent = '';
-  for (const r of round.sort((a, b) => b.pts - a.pts || a.km - b.km)) {
-    const d = row((r.i === vs.me ? 'You' : vs.players[r.i].name), '', G.fmtDist(r.km, store.miles), '+' + num(r.pts) + '  ·  ' + num(vs.totals[r.i]));
+  for (const r of round.sort((a, b) => b.pts - a.pts || (a.km == null) - (b.km == null) || a.km - b.km)) {
+    const d = row((r.i === vs.me ? 'You' : vs.players[r.i].name), '', r.km == null ? 'no pin' : G.fmtDist(r.km, store.miles), '+' + num(r.pts) + '  ·  ' + num(vs.totals[r.i]));
     const dot = el('span', 'dot'); dot.style.background = COLORS[r.i % 4]; d.prepend(dot); rows.append(d);
   }
   $('score').textContent = num(vs.totals[vs.me]);

@@ -114,6 +114,15 @@ test('the daily game', () => {
   assert.equal(G.streak({ '2026-12-08': 1 }, '2026-12-10'), 0);
 });
 
+test('a round with no pin', () => {
+  const g = G.createGame(db, { mode: 'classic', region: 'world', tier: 'known', seed: 't' });
+  const r = G.skip(g);
+  assert.ok(r.skipped && r.points === 0 && r.km === null && g.guessed && g.total === 0);
+  assert.equal(G.skip(g), null); assert.equal(G.guess(g, 0, 0), null);
+  for (let i = 0; i < 4; i++) { G.next(g); G.skip(g); }
+  assert.ok(g.over && g.results.length === 5);
+});
+
 test('survival', () => {
   const g = G.createGame(db, { mode: 'survival', region: 'world', tier: 'known', seed: 's' });
   assert.equal(g.lives, 3);

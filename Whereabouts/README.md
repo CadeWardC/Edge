@@ -10,7 +10,7 @@ it in. The closer the pin, the more points. Every game deals new cities. It runs
 | | |
 | --- | --- |
 | **Play solo** | Five new cities straight away, from wherever and however hard Free roam was last set to. |
-| **Against a friend** | One player hosts and shares a 4-letter code; up to three more join. Everyone gets the same city on their own phone and pins it in secret; when all the pins are in, the map shows them all. Five cities, highest total wins, and the host can start another from the room. |
+| **Against a friend** | One player hosts and shares a 4-letter code; up to three more join. Everyone gets the same city on their own phone and pins it in secret; when all the pins are in, the map shows them all. Five cities, highest total wins, and the host can start another from the room. The host sets a clock for each city (20, 30 or 60 seconds, or none; 30 to begin with): at zero the pin on the map is locked in as it stands, and no pin scores nothing. |
 | **Today's five** | The same five cities for everybody, new each day, from famous to obscure. Days in a row make a streak, and the last week's games can still be played under Scores. A game left half way carries on where it stopped. |
 | **Free roam** | Five cities from the whole world, a continent or one of about 190 countries, at one of four difficulties. |
 | **Capitals** | Five national capitals, from the world or a continent. |
