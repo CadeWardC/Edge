@@ -6,7 +6,7 @@ const CACHE = 'arcade-' + VERSION;
 const ASSETS = [
   './', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
-  'Warcamp/icons/icon.svg', 'Belay/icons/icon.svg', 'Tightrope/icons/icon.svg', 'Holdout/icons/icon.svg',
+  'Warcamp/icons/icon.svg', 'Belay/icons/icon.svg', 'Tightrope/icons/icon.svg', 'Holdout/icons/icon.svg', 'Whereabouts/icons/icon.svg',
 ];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));

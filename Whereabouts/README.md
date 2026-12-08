@@ -1,0 +1,54 @@
+# Whereabouts: stick a pin in the world
+
+A map game for one player. The game names a city; you find it on the map, drop a pin and lock it in. The closer
+the pin, the more points. It runs in the browser, installs as an app and works offline.
+
+![Asking for a city, the answer, and the end of a daily game and a Survival game](docs/screenshot.png)
+
+## The games
+
+| | |
+| --- | --- |
+| **Today's five** | The same five cities for everybody, new each day, from famous to obscure. Days in a row make a streak, and the last week's games can still be played under Scores. A game left half way carries on where it stopped. |
+| **Free roam** | Five cities from the whole world, a continent or one of about 190 countries, at one of four difficulties. |
+| **Capitals** | Five national capitals, from the world or a continent. |
+| **Survival** | Three lives. A pin outside the margin costs one; the margin shrinks 7% a round (2,400 km down to 300 km on the world map) while the cities get more obscure. The score is the number of cities found. |
+| **Rush** | 90 seconds, and every tap is final. The clock stops while the answer shows. |
+
+After any game but the daily one, **Challenge a friend** makes a link that deals exactly the same cities.
+
+## Scoring
+
+Up to 1,000 points a city. A pin within the bullseye scores all of them; beyond it the points fall away evenly
+with distance: `1000 × e^(−(distance − bullseye) / scale)`. On the world map the scale is 1,500 km and the
+bullseye 50 km, so 500 km off scores 741 and 2,000 km off scores 273. Inside a continent or country the scale is
+8% of the distance across it (never under 40 km), and the bullseye a thirtieth of that. A hint lights up the
+country and halves the round.
+
+## The data
+
+`tools/build-data.mjs` writes the three files in `data/` from open data:
+
+- `cities.txt`: 46,566 places with at least 5,000 people (and every capital), most populous first, from
+  [GeoNames](https://www.geonames.org/) (CC BY 4.0) by way of the `all-the-cities` package.
+- `world.json`: country shapes from [Natural Earth](https://www.naturalearthdata.com/) 1:50m (public domain) by
+  way of `world-atlas`.
+- `countries.json`: names, continents and flags from [mledoze/countries](https://github.com/mledoze/countries) (ODbL).
+
+To rebuild: `npm i all-the-cities world-atlas world-countries` in an empty folder, then
+`node Whereabouts/tools/build-data.mjs <that folder>`. New data changes which cities a seed deals, so the daily
+game changes with it.
+
+## The code
+
+- `js/game.js`: the rules, with no browser in it: the database, the pools of cities, scoring, the four kinds of game, days and links.
+- `js/geo.js`: distances, the Mercator projection and decoding the country shapes.
+- `js/map.js`: the canvas map: drag, pinch, wheel, the pin and the answer.
+- `js/main.js`: screens, buttons and what is saved (in `localStorage`, on the device only).
+
+```sh
+node Whereabouts/test/sim.test.mjs      # plays every kind of game headless against the real database
+node Whereabouts/test/assets.test.mjs   # every file the page asks for exists
+```
+
+To play locally, see [Arcade](../Arcade/README.md).

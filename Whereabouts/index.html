@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Whereabouts</title>
+<meta name="description" content="Stick a pin in the world: a map game with 46,000 cities, a new game of five every day, capitals, Survival and Rush. Works offline, plays on phones.">
+<meta name="theme-color" content="#0f2a44">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Whereabouts">
+<meta name="format-detection" content="telephone=no">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="map"></canvas>
+<div id="zoom">
+  <button id="zIn" aria-label="Zoom in">+</button>
+  <button id="zOut" aria-label="Zoom out">&minus;</button>
+</div>
+
+<div id="hud" hidden>
+  <div id="top">
+    <button id="quit" aria-label="Leave the game"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <div id="ask">
+      <span id="askRound"></span>
+      <b id="askCity"></b>
+      <span id="askWhere"></span>
+    </div>
+    <div id="tally"><b id="score">0</b><span id="scoreLbl">points</span></div>
+  </div>
+  <div id="meter" hidden><div id="meterFill"></div><span id="meterText"></span></div>
+  <div id="bottom">
+    <div id="guessBar">
+      <button id="hint">Hint</button>
+      <button id="lock" class="big" disabled>Tap the map to drop your pin</button>
+    </div>
+    <div id="result" hidden>
+      <div class="rHead"><b id="rDist"></b><span id="rPts"></span></div>
+      <p id="rFact"></p>
+      <button id="nextBtn" class="big">Next city</button>
+    </div>
+  </div>
+</div>
+
+<div id="loading" class="screen"><div class="card"><h1>Whereabouts</h1><p class="tag" id="loadMsg">Unrolling the map…</p></div></div>
+
+<div id="menu" class="screen" hidden>
+  <div class="card">
+    <h1>Whereabouts</h1>
+    <p class="tag">Stick a pin in the world.</p>
+    <button id="mDaily" class="big mode"><b>Today's five</b><span id="mDailySub"></span></button>
+    <div class="grid">
+      <button id="mClassic" class="mode"><b>Free roam</b><span>Any region, any difficulty</span></button>
+      <button id="mCapitals" class="mode"><b>Capitals</b><span>Five national capitals</span></button>
+      <button id="mSurvival" class="mode"><b>Survival</b><span>Three lives, shrinking margin</span></button>
+      <button id="mRush" class="mode"><b>Rush</b><span>90 seconds, one tap each</span></button>
+    </div>
+    <p id="mStreak" class="hint"></p>
+    <div class="links">
+      <button id="mDays">Scores and past days</button>
+      <button id="mHelp">How to play</button>
+      <button id="mUnits"></button>
+      <button id="mBorders"></button>
+      <a href="../">All games</a>
+    </div>
+    <p id="mVer" class="hint"></p>
+  </div>
+</div>
+
+<div id="setup" class="screen" hidden>
+  <div class="card">
+    <h2 id="sTitle"></h2>
+    <p class="hint" id="sBlurb"></p>
+    <label class="field">Where<select id="sRegion"></select></label>
+    <div id="sTiers" class="tiers"></div>
+    <p id="sCount" class="hint"></p>
+    <div class="row">
+      <button id="sBack">Back</button>
+      <button id="sStart" class="big">Start</button>
+    </div>
+  </div>
+</div>
+
+<div id="days" class="screen" hidden>
+  <div class="card wide">
+    <h2>Scores</h2>
+    <div id="dStats" class="stats"></div>
+    <h3>Daily games</h3>
+    <div id="dList" class="rows"></div>
+    <h3 id="dBestHead">Your bests</h3>
+    <div id="dBest" class="rows"></div>
+    <button id="dClose" class="big">Back</button>
+  </div>
+</div>
+
+<div id="help" class="screen" hidden>
+  <div class="card wide">
+    <h2>How to play</h2>
+    <ul>
+      <li><b>The game names a city.</b> Find where it is on the map, tap to drop your pin, then lock it in. Tap again to move the pin first.</li>
+      <li><b>Get around:</b> drag to move the map, pinch or use the wheel (or the + and &minus; buttons) to zoom. Zooming in lets you place the pin precisely.</li>
+      <li><b>Points:</b> up to 1,000 a city. Within 50 km is a bullseye; from there the points fade with distance, to about half at 1,000 km. Playing inside one continent or country, the scale shrinks to fit: a bullseye in Japan is about 5 km.</li>
+      <li><b>Hint:</b> lights up the country, and halves that round's points.</li>
+      <li><b>Today's five</b> is the same five cities for everybody, new each day, from famous to obscure. Play it every day to build a streak; days you missed are waiting under Scores.</li>
+      <li><b>Free roam:</b> five cities from the whole world, a continent or a single country, at the difficulty you choose.</li>
+      <li><b>Capitals:</b> five national capitals.</li>
+      <li><b>Survival:</b> you have three lives and a margin for error that shrinks every round, while the cities get more obscure. A pin outside the margin costs a life. Count how many cities you find.</li>
+      <li><b>Rush:</b> 90 seconds on the clock, and every tap is final. The clock stops while the answer shows.</li>
+      <li><b>Challenge a friend:</b> after a game, send the link and they get exactly the same cities.</li>
+      <li>On a keyboard: Enter locks the pin in and moves on, H asks for the hint.</li>
+    </ul>
+    <p class="hint">Cities: GeoNames (CC BY 4.0). Map: Natural Earth. Countries: mledoze/countries (ODbL).</p>
+    <button id="hClose" class="big">Got it</button>
+  </div>
+</div>
+
+<div id="over" class="screen sheet" hidden>
+  <div class="card">
+    <p class="hint" id="oKind"></p>
+    <h2 id="oTitle"></h2>
+    <p id="oSub" class="hint"></p>
+    <div class="row">
+      <button id="oShare" class="big">Share</button>
+      <button id="oAgain">Play again</button>
+    </div>
+    <div class="row">
+      <button id="oChallenge">Challenge a friend</button>
+      <button id="oMenu">Menu</button>
+    </div>
+    <div id="oRows" class="rows"></div>
+  </div>
+</div>
+
+<div id="toast" hidden></div>
+
+<script type="module" src="js/main.js"></script>
+<script>
+(function () {
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) && !/[?&]nosw/.test(location.search)) {
+    var had = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+    // A new release takes over at once; reload to run it, unless a game is under way.
+    navigator.serviceWorker.addEventListener('controllerchange', function () { if (had && !document.body.classList.contains('playing')) location.reload(); });
+  }
+})();
+</script>
+</body>
+</html>

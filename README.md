@@ -6,10 +6,11 @@ or any voice cloned from a short recording.
 This repo also holds **[Shuō 说](Shuo/README.md)**, a separate app for learning to speak and understand Mandarin:
 lessons, spaced review, tone drills, listening and corrected conversation (`shuo-build-N` releases).
 
-And four browser games that install as apps, behind one menu ([Arcade](Arcade/README.md)):
+And five browser games that install as apps, behind one menu ([Arcade](Arcade/README.md)):
 **[Warcamp](Warcamp/README.md)**, real-time strategy, **[Belay](Belay/README.md)**, climbers roped together on
 an endless wall, and **[Tight Rope](Tightrope/README.md)**, a balancing race along four ropes, and **[Holdout](Holdout/README.md)**, a zombie base defense with a
-truck to go scavenging in, all for 1 to 4 players.
+truck to go scavenging in, all for 1 to 4 players, and **[Whereabouts](Whereabouts/README.md)**, a map game for one: find the
+city, with a new five every day.
 
 - **Papers:** import a PDF (or share one to Edge). DeepSeek writes two audios from two prompts you can edit: a light
   **introduction** (5–6 minutes) and an **in-depth recap** (15–16 minutes). Add, remove or change the audios in
