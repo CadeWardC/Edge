@@ -5,7 +5,7 @@ lock it in. The closer the pin, the more points. Every game deals new cities. It
 
 ![The menu, the globe, an answer, a round against a friend, and the end of a game](docs/screenshot.png)
 
-The globe has no borders on it. The land shows its forests, deserts and ice, and where the countries are is up to you.
+Zoom in and the globe flattens into a flat map of wherever it faces. It has no borders on it. The land shows its forests, deserts and ice, and where the countries are is up to you.
 
 ## The games
 

@@ -1,5 +1,6 @@
 // The map: a globe on a canvas that you can spin with a finger, pinch and wheel, that reports taps as
-// latitude and longitude and draws the pin, the answer and the line between them.
+// latitude and longitude and draws the pin, the answer and the line between them. Zoomed in, the globe
+// flattens into a flat map of the place it faces.
 // The land's outline comes from the country shapes; its colours (green forest, tan desert, white ice) come
 // from a picture of the Earth wrapped round the ball by a small WebGL program and shown only where there is land.
 import { toVec, turn, turned, seenAt, greatCircle, EARTH_KM } from './geo.js';
@@ -43,6 +44,11 @@ export class MapView {
   get rMin() { return 0.3 * Math.min(this.w, this.h); }
   get rMax() { return EARTH_KM * 8; } // eight pixels to the kilometre
   get k() { return this.R; }
+  // How flat the map is: 0 is the ball, 1 a flat map, changing over between 1.4 and 3.5 times the whole globe.
+  // On the ball a place at angle c from the middle is drawn sin(c) radii out, which squeezes everything near
+  // the rim; on the flat map it is drawn c radii out, so distance from the middle is true all the way.
+  get flat() { const t = Math.max(0, Math.min(1, (this.R / this.whole - 1.4) / 2.1)); return t * t * (3 - 2 * t); }
+  get rim() { const t = this.flat; return 1 - t + t * Math.PI / 2; } // where the far side begins, in radii
   set(v) {
     this.lat0 = Math.max(-85, Math.min(85, v.lat0)); this.lon0 = ((v.lon0 + 540) % 360) - 180;
     this.R = Math.max(this.rMin, Math.min(this.rMax, v.R)); this.cy = v.cy;
@@ -55,8 +61,21 @@ export class MapView {
     this.set({ lat0: this.lat0, lon0: this.lon0, R: first ? this.whole : this.R, cy: first ? this.mid : Math.min(this.cy, this.h) });
   }
   // [x, y, in sight] on the screen.
-  toScreen(lat, lon) { const v = turned(this.m, toVec(lat, lon)); return [this.w / 2 + this.R * v[0], this.cy - this.R * v[1], v[2] > 0]; }
-  toGeo(x, y) { return seenAt(this.m, (x - this.w / 2) / this.R, (this.cy - y) / this.R); }
+  toScreen(lat, lon) {
+    const v = turned(this.m, toVec(lat, lon)), t = this.flat, rho = Math.hypot(v[0], v[1]);
+    const k = this.R * (t > 0 && rho > 1e-9 ? ((1 - t) * rho + t * Math.atan2(rho, v[2])) / rho : 1);
+    return [this.w / 2 + k * v[0], this.cy - k * v[1], v[2] > 0];
+  }
+  toGeo(x, y) {
+    const px = (x - this.w / 2) / this.R, py = (this.cy - y) / this.R, t = this.flat, r = Math.hypot(px, py);
+    if (t === 0 || r < 1e-9) return seenAt(this.m, px, py);
+    if (r > this.rim) return null;
+    // Which angle from the middle is drawn r radii out: a few steps of Newton's method find it.
+    let c = Math.min(r, Math.PI / 2);
+    for (let i = 0; i < 6; i++) c = Math.max(0, Math.min(Math.PI / 2, c - ((1 - t) * Math.sin(c) + t * c - r) / ((1 - t) * Math.cos(c) + t)));
+    const k = Math.sin(c) / r;
+    return seenAt(this.m, px * k, py * k);
+  }
   // Drag the surface by this many pixels.
   drag(dx, dy) {
     this.set({ lat0: this.lat0 + dy / this.R / RAD, lon0: this.lon0 - dx / (this.R * Math.max(0.2, Math.cos(this.lat0 * RAD))) / RAD, R: this.R, cy: this.cy });
@@ -154,21 +173,23 @@ export class MapView {
   // and a pixel is then tens of kilometres.
   get shapes() { const R = this.R, n = this.levels.length - 1; return this.levels[Math.min(n, R < 300 ? 3 : R < 700 ? 2 : R < 1600 ? 1 : 0)]; }
   outline(shapes) {
-    const { m, R, w, h, buf } = this, cx = w / 2, cy = this.cy, path = new Path2D();
+    const { m, R, w, h, buf } = this, cx = w / 2, cy = this.cy, path = new Path2D(), t = this.flat, rim = this.rim;
     for (const s of shapes) for (const r of s.rings) {
       const { xyz, n, c } = r;
       const cz = m[6] * c[0] + m[7] * c[1] + m[8] * c[2];
       if (cz < -r.reach && !r.wide) continue; // all of it is round the back
       if (R * r.reach < 0.6) continue; // an island smaller than a pixel
       if (!r.wide && cz > 0) { // or off the screen
-        const px = cx + R * (m[0] * c[0] + m[1] * c[1] + m[2] * c[2]), py = cy - R * (m[3] * c[0] + m[4] * c[1] + m[5] * c[2]), far = R * r.reach + 2;
+        const mid = this.toScreen(Math.asin(c[1]) / RAD, Math.atan2(c[0], c[2]) / RAD), px = mid[0], py = mid[1], far = R * r.reach * (t > 0 ? 1.6 : 1) + 2;
         if (px + far < 0 || px - far > w || py + far < 0 || py - far > h) continue;
       }
       let seen = false, o = 0;
       for (let i = 0; i < n; i++) {
         const X = xyz[i * 3], Y = xyz[i * 3 + 1], Z = xyz[i * 3 + 2];
         let x = m[0] * X + m[1] * Y + m[2] * Z, y = m[3] * X + m[4] * Y + m[5] * Z;
-        if (m[6] * X + m[7] * Y + m[8] * Z > 0) seen = true; else { const l = Math.hypot(x, y) || 1; x /= l; y /= l; }
+        const z = m[6] * X + m[7] * Y + m[8] * Z, rho = Math.hypot(x, y) || 1;
+        if (z > 0) { seen = true; if (t > 0) { const k = ((1 - t) * rho + t * Math.atan2(rho, z)) / rho; x *= k; y *= k; } }
+        else { x *= rim / rho; y *= rim / rho; }
         buf[o++] = cx + R * x; buf[o++] = cy - R * y;
       }
       if (!seen) continue;
@@ -179,7 +200,7 @@ export class MapView {
     return path;
   }
   draw(now) {
-    const { ctx, w, h, R, dpr } = this, cx = w / 2, cy = this.cy;
+    const { ctx, w, h, dpr } = this, cx = w / 2, cy = this.cy, ball = 1 - this.flat, R = this.R * this.rim; // R: the rim on screen
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.globalCompositeOperation = 'source-over';
     ctx.clearRect(0, 0, w, h);
@@ -187,7 +208,7 @@ export class MapView {
     ctx.fillStyle = COL.land; ctx.fill(this.outline(this.shapes), 'nonzero');
     // Its colours: the picture of the Earth, kept only where land has just been drawn.
     if (this.skin && this.skin.ready) {
-      this.skin.render(this.canvas.width, this.canvas.height, cx * dpr, (h - cy) * dpr, R * dpr, this.m);
+      this.skin.render(this.canvas.width, this.canvas.height, cx * dpr, (h - cy) * dpr, this.R * dpr, this.m, this.flat);
       ctx.globalCompositeOperation = 'source-in'; ctx.drawImage(this.skin.canvas, 0, 0, w, h);
       ctx.globalCompositeOperation = 'source-over';
     }
@@ -210,17 +231,19 @@ export class MapView {
     const sea = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.05, cx, cy, R);
     sea.addColorStop(0, '#3d8fc4'); sea.addColorStop(0.6, '#236fa6'); sea.addColorStop(1, '#134a78');
     ctx.fillStyle = sea; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.fill();
-    if (R < 4 * Math.max(w, h)) {
+    if (ball > 0) {
       const glow = ctx.createRadialGradient(cx, cy, R, cx, cy, R * 1.09);
-      glow.addColorStop(0, 'rgba(120, 190, 255, .45)'); glow.addColorStop(1, 'rgba(120, 190, 255, 0)');
+      glow.addColorStop(0, 'rgba(120, 190, 255, ' + 0.45 * ball + ')'); glow.addColorStop(1, 'rgba(120, 190, 255, 0)');
       ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(cx, cy, R * 1.09, 0, 7); ctx.fill();
     }
     ctx.globalCompositeOperation = 'source-over';
     // Light from the upper left and shade toward the rim make the disc a ball.
-    if (R < 4 * Math.max(w, h)) {
+    if (ball > 0) {
+      ctx.globalAlpha = ball;
       const shade = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.1, cx, cy, R);
       shade.addColorStop(0, 'rgba(255, 255, 255, .12)'); shade.addColorStop(0.55, 'rgba(255, 255, 255, 0)'); shade.addColorStop(0.8, 'rgba(4, 16, 36, .08)'); shade.addColorStop(1, 'rgba(4, 16, 36, .5)');
       ctx.fillStyle = shade; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.fill();
+      ctx.globalAlpha = 1;
     }
     for (const m of this.marks) this.drawMark(m, now);
     if (this.pin) { const s = this.toScreen(this.pin.lat, this.pin.lon); if (s[2]) this.drawPin(s[0], s[1], COL.pin); }
@@ -292,11 +315,19 @@ function makeSkin(url, onready) {
     #else
     precision mediump float;
     #endif
-    uniform vec2 uC; uniform float uR; uniform mat3 uM; uniform sampler2D uT;
+    uniform vec2 uC; uniform float uR; uniform float uF; uniform mat3 uM; uniform sampler2D uT;
     void main() {
       vec2 p = (gl_FragCoord.xy - uC) / uR;
-      float d = min(1.0, dot(p, p));
-      vec3 w = uM * vec3(p, sqrt(1.0 - d));
+      float r = length(p);
+      vec3 v;
+      if (uF <= 0.0) v = vec3(p, sqrt(1.0 - min(1.0, r * r)));
+      else {
+        // The flattened map: find the angle from the middle that is drawn r radii out (see toGeo).
+        float c = min(r, 1.5707963);
+        for (int i = 0; i < 6; i++) c = clamp(c - ((1.0 - uF) * sin(c) + uF * c - r) / ((1.0 - uF) * cos(c) + uF), 0.0, 1.5707963);
+        v = vec3(p * (sin(c) / max(r, 1e-6)), cos(c));
+      }
+      vec3 w = uM * v;
       gl_FragColor = vec4(texture2D(uT, vec2(atan(w.x, w.z) / 6.2831853 + 0.5, 0.5 - asin(clamp(w.y, -1.0, 1.0)) / 3.14159265)).rgb, 1.0);
     }`));
   gl.linkProgram(prog);
@@ -306,13 +337,13 @@ function makeSkin(url, onready) {
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
   const at = gl.getAttribLocation(prog, 'p');
   gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
-  const uC = gl.getUniformLocation(prog, 'uC'), uR = gl.getUniformLocation(prog, 'uR'), uM = gl.getUniformLocation(prog, 'uM');
-  const skin = { canvas, ready: false, render(w, h, cx, cy, r, m) {
+  const uC = gl.getUniformLocation(prog, 'uC'), uR = gl.getUniformLocation(prog, 'uR'), uM = gl.getUniformLocation(prog, 'uM'), uF = gl.getUniformLocation(prog, 'uF');
+  const skin = { canvas, ready: false, render(w, h, cx, cy, r, m, flat) {
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     gl.viewport(0, 0, w, h);
     // The nine numbers go in row by row and WebGL reads them column by column, which turns the matrix
     // over: just what is wanted, since the program goes from the screen back to the place.
-    gl.uniform2f(uC, cx, cy); gl.uniform1f(uR, r); gl.uniformMatrix3fv(uM, false, new Float32Array(m));
+    gl.uniform2f(uC, cx, cy); gl.uniform1f(uR, r); gl.uniform1f(uF, flat); gl.uniformMatrix3fv(uM, false, new Float32Array(m));
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   } };
   const img = new Image();
