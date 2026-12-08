@@ -1,7 +1,8 @@
 // Whereabouts: the screens, the buttons and what is remembered between visits. The rules are in game.js.
 import * as G from './game.js';
-import { decodeWorld } from './geo.js';
+import { decodeWorld, distanceKm as kmBetween } from './geo.js';
 import { MapView } from './map.js';
+import { hostRoom, joinRoom, makeCode } from './net.js';
 
 const V = new URL(import.meta.url).search; // ?v=release, so the data comes from the same release as this script
 const $ = id => document.getElementById(id);
@@ -10,14 +11,15 @@ const num = n => n.toLocaleString('en');
 
 // ---- what is remembered ----
 const KEY = 'whereabouts.v1';
-const store = Object.assign({ miles: false, borders: true, daily: {}, progress: null, best: {}, games: 0, setup: {} }, (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })());
+const store = Object.assign({ miles: false, borders: true, daily: {}, progress: null, best: {}, games: 0, setup: {}, name: '' }, (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })());
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch { /* private browsing: play on without saving */ } };
 
 let db, map, game = null, timer = null, clock = 0, autoNext = 0, setupMode = 'classic';
+let vs = null; // a game against friends: see the end of this file
 const today = () => G.dateStr(new Date());
 
 // ---- screens ----
-const SCREENS = ['loading', 'menu', 'setup', 'days', 'help', 'over'];
+const SCREENS = ['loading', 'menu', 'setup', 'lobby', 'days', 'help', 'over'];
 function show(name) {
   for (const s of SCREENS) $(s).hidden = s !== name;
   if (name) { $(name).scrollTop = 0; $(name).firstElementChild.scrollTop = 0; }
@@ -32,6 +34,9 @@ function toast(text, ms = 2200) { const t = $('toast'); t.textContent = text; t.
 function refreshMenu() {
   const t = today(), done = store.daily[t], going = store.progress && store.progress.date === t && store.progress.guesses.length;
   $('mDailySub').textContent = done ? 'Played: ' + num(done.total) + ' points. Back tomorrow!' : going ? 'Carry on: city ' + (going + 1) + ' of ' + G.ROUNDS : 'Daily #' + G.dayNumber(t) + ' · the same five cities for everyone';
+  const last = soloOpts();
+  $('mSoloSub').textContent = 'Five new cities · ' + G.regionName(db, last.region) + ' · ' + G.TIERS[last.tier].name;
+  $('name').value = store.name;
   const s = G.streak(store.daily, t);
   $('mStreak').textContent = s > 1 ? s + ' days in a row' : s === 1 && !done ? 'Play today to keep your streak going' : '';
   $('mUnits').textContent = store.miles ? 'Miles' : 'Kilometres';
@@ -40,6 +45,11 @@ function refreshMenu() {
 }
 
 // ---- starting a game ----
+// Play solo deals a new five straight away, from wherever Free roam was last set to.
+function soloOpts() {
+  const p = store.setup.classic || {};
+  return { mode: 'classic', region: p.region && G.validRegion(db, p.region) ? p.region : 'world', tier: p.tier && G.TIERS[p.tier] && p.tier !== 'capitals' ? p.tier : 'known' };
+}
 function setupFor(mode) {
   setupMode = mode;
   const prev = store.setup[mode] || {};
@@ -83,6 +93,8 @@ function start(opts, replay = []) {
   measure();
   map.fit(G.regionBox(db, game.region), 600);
   // A daily game left half way is played back to where it stopped.
+  if (vs) game.canHint = false;
+  $('rRows').hidden = !vs;
   for (const [lat, lon, hint] of replay) { if (game.over) break; if (hint) G.useHint(game); G.guess(game, lat, lon); G.next(game); }
   if (game.over) return end(false);
   if (game.mode === 'rush') { clock = G.RUSH_SECONDS * 1000; startClock(); }
@@ -126,11 +138,16 @@ function placePin(lat, lon) {
 
 function lockIn() {
   if (!game || game.guessed || !map.pin) return;
+  if (vs) return vsLock();
   const { lat, lon } = map.pin, res = G.guess(game, lat, lon);
   if (!res) return;
+  showResult(res);
+}
+function showResult(res, marks) {
+  const { lat, lon } = res;
   const c = res.city, rush = game.mode === 'rush';
   map.locked = true; map.setPin(null); map.setHighlight(null);
-  map.setMarks([{ lat, lon, tlat: c.lat, tlon: c.lon, label: c.name }]);
+  map.setMarks(marks || [{ lat, lon, tlat: c.lat, tlon: c.lon, label: c.name }]);
   if (game.mode === 'daily') { store.progress = { date: game.seed, guesses: game.results.map(r => [r.lat, r.lon, r.hint ? 1 : 0]) }; save(); }
   $('score').textContent = num(G.finalScore(game));
   $('guessBar').hidden = true; $('result').hidden = false; $('result').classList.toggle('quick', rush);
@@ -139,11 +156,11 @@ function lockIn() {
   $('rPts').textContent = game.mode === 'survival' ? (res.miss ? 'Too far: a life lost' : 'Safe') : '+' + num(res.points) + (res.hint ? ' (hint)' : '');
   const country = db.countries[c.cc];
   $('rFact').textContent = G.cityLabel(c) + (c.cap ? ' is the capital of ' + country.name : ' is in ' + country.name) + (c.pop ? ', with about ' + G.fmtPop(c.pop) + ' people.' : '.');
-  $('nextBtn').textContent = game.over ? 'See how you did' : 'Next city';
+  $('nextBtn').textContent = game.over ? (vs ? 'See who won' : 'See how you did') : 'Next city';
   if (game.mode === 'survival') $('meterText').textContent = '♥'.repeat(game.lives) + '♡'.repeat(G.LIVES - game.lives) + '  ·  the margin was ' + G.fmtDist(res.limitKm, store.miles);
   measure();
   if (rush) { stopClock(); autoNext = setTimeout(advance, 1100); }
-  else map.fitPoints([[lat, lon], [c.lat, c.lon]], 800);
+  else map.fitPoints([[c.lat, c.lon], ...(marks || [{ lat, lon }]).map(m => [m.lat, m.lon])], 800);
 }
 
 function advance() {
@@ -177,7 +194,8 @@ function end(fresh) {
   stopClock();
   const g = game, score = G.finalScore(g), key = G.bestKey(g);
   let record = false;
-  if (fresh) {
+  if (fresh && vs) { store.games++; save(); }
+  else if (fresh) {
     store.games++;
     if (g.mode === 'daily') { store.daily[g.seed] = { total: g.total, pts: g.results.map(r => r.points), km: g.results.map(r => Math.round(r.km)) }; store.progress = null; }
     if (g.results.length && score > (store.best[key] || 0)) { record = g.mode !== 'daily' && store.best[key] != null; store.best[key] = score; }
@@ -191,8 +209,10 @@ function end(fresh) {
   const shown = g.results.length > 8 ? g.results.slice().sort((a, b) => a.km - b.km).slice(0, 8) : g.results;
   if (shown !== g.results) rows.append(row('Your closest pins', '', '', ''));
   for (const r of shown) rows.append(row(G.grade(r.points) + ' ' + G.cityLabel(r.city), db.countries[r.city.cc].name, G.fmtDist(r.km, store.miles), g.mode === 'survival' ? (r.miss ? '✗' : '✓') : num(r.points)));
-  $('oChallenge').hidden = g.mode === 'daily';
-  $('oAgain').textContent = g.mode === 'daily' ? 'Play Free roam' : 'Play again';
+  $('oChallenge').hidden = g.mode === 'daily' || !!vs;
+  $('oAgain').hidden = !!vs && !vs.host;
+  $('oAgain').textContent = vs ? 'Play again' : g.mode === 'daily' ? 'Play Free roam' : 'New game';
+  if (vs) vsEnd(rows);
   show('over');
   map.locked = true; map.setPin(null); map.setHighlight(null);
   const marks = g.results.slice(-12);
@@ -245,7 +265,7 @@ function showDays() {
 function wire() {
   map.onTap = placePin;
   $('lock').onclick = lockIn;
-  $('nextBtn').onclick = advance;
+  $('nextBtn').onclick = () => vs ? vsSend({ t: 'next', round: game.round }) : advance();
   $('hint').onclick = () => {
     if (!game || game.guessed || !G.useHint(game)) return;
     const country = db.countries[game.current.cc];
@@ -255,11 +275,13 @@ function wire() {
     toast(country.name + ' is lit up. Half points this round.');
   };
   $('quit').onclick = () => {
-    if (game && !game.over && game.results.length && game.mode !== 'daily' && !confirm('Leave this game?')) return;
-    stopClock(); game = null; map.setMarks([]); map.setPin(null); map.setHighlight(null); map.fit(G.regionBox(db, 'world'), 500); show('menu');
+    if (game && !game.over && (vs || (game.results.length && game.mode !== 'daily')) && !confirm('Leave this game?')) return;
+    vsLeave(); stopClock(); game = null; map.setMarks([]); map.setPin(null); map.setHighlight(null); map.fit(G.regionBox(db, 'world'), 500); show('menu');
   };
   $('zIn').onclick = () => map.zoomBy(2); $('zOut').onclick = () => map.zoomBy(0.5);
   $('mDaily').onclick = () => startDaily(today());
+  $('mSolo').onclick = () => start({ ...soloOpts(), seed: G.randomSeed() });
+  wireVs();
   $('mClassic').onclick = () => setupFor('classic'); $('mCapitals').onclick = () => setupFor('capitals');
   $('mSurvival').onclick = () => setupFor('survival'); $('mRush').onclick = () => setupFor('rush');
   $('mDays').onclick = showDays; $('dClose').onclick = () => show('menu');
@@ -267,14 +289,14 @@ function wire() {
   $('sBack').onclick = () => show('menu');
   $('mUnits').onclick = () => { store.miles = !store.miles; save(); refreshMenu(); };
   $('mBorders').onclick = () => { store.borders = !store.borders; save(); map.borders = store.borders; map.dirty = true; refreshMenu(); };
-  $('oShare').onclick = () => share(G.shareText(db, game, store.miles), game.mode === 'daily' ? pageUrl() : pageUrl() + '#' + G.challengeCode(game));
+  $('oShare').onclick = () => vs ? share(vsShare(), pageUrl()) : share(G.shareText(db, game, store.miles), game.mode === 'daily' ? pageUrl() : pageUrl() + '#' + G.challengeCode(game));
   $('oChallenge').onclick = () => share('Can you beat ' + (game.mode === 'survival' ? G.finalScore(game) + ' cities' : num(game.total) + ' points') + ' at Whereabouts? Same cities:', pageUrl() + '#' + G.challengeCode(game));
-  $('oAgain').onclick = () => game.mode === 'daily' ? setupFor('classic') : start({ mode: game.mode, region: game.region, tier: game.tier, seed: G.randomSeed() });
-  $('oMenu').onclick = () => { game = null; map.setMarks([]); map.fit(G.regionBox(db, 'world'), 500); show('menu'); };
+  $('oAgain').onclick = () => vs ? vsLobby() : game.mode === 'daily' ? setupFor('classic') : start({ mode: game.mode, region: game.region, tier: game.tier, seed: G.randomSeed() });
+  $('oMenu').onclick = () => { vsLeave(); game = null; map.setMarks([]); map.fit(G.regionBox(db, 'world'), 500); show('menu'); };
   addEventListener('resize', () => { map.resize(); measure(); });
   addEventListener('keydown', e => {
     if ($('hud').hidden || e.target.tagName === 'SELECT') return;
-    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (game.guessed) advance(); else lockIn(); }
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (game.guessed) $('nextBtn').click(); else lockIn(); }
     else if ((e.key === 'h' || e.key === 'H') && !$('hint').hidden) $('hint').click();
     else if (e.key === '+' || e.key === '=') map.zoomBy(2);
     else if (e.key === '-') map.zoomBy(0.5);
@@ -285,10 +307,219 @@ function wire() {
 }
 function challenge() {
   const c = G.parseChallenge(db, location.hash);
-  if (!c) return false;
+  if (!c || vs) return false;
   history.replaceState(null, '', location.pathname + location.search);
   start(c); toast('A challenge: the same cities your friend had.', 3200);
   return true;
+}
+
+// ---- against a friend ----
+// One player hosts the room; the others join with its code. Every phone deals the same cities from the same
+// seed and scores them itself, so all that travels is who is in the room and where each pin went. The host
+// collects the pins and tells everybody to show the answer once every pin is in.
+//   vs = { host, code, me, players: [{ name, gone }], opts, totals, pins (this round's, once shown), locked: Set, mine }
+//   and on the host: room, conns (player number -> connection), guesses (this round's), playing, revealed
+const COLORS = ['#ff5e3a', '#7a5cff', '#e09a00', '#e0409a'];
+const myName = () => (store.name || '').trim().slice(0, 12) || 'Player';
+const cleanName = n => String(n == null ? '' : n).replace(/[\u0000-\u001f]/g, '').trim().slice(0, 12) || 'Player';
+const active = () => vs.players.map((p, i) => i).filter(i => !vs.players[i].gone);
+const vsOptsOk = o => o && (o.mode === 'classic' || o.mode === 'capitals') && typeof o.region === 'string' && G.validRegion(db, o.region) && !!G.TIERS[o.tier]
+  && (o.mode === 'capitals') === (o.tier === 'capitals') && !(o.mode === 'capitals' && G.isCountry(o.region)) && /^[a-z0-9]{1,12}$/.test(String(o.seed == null ? 'x' : o.seed));
+
+function wireVs() {
+  const msg = t => { $('mMsg').textContent = t; };
+  $('name').onchange = () => { store.name = $('name').value.trim().slice(0, 12); save(); };
+  $('code').oninput = () => { $('code').value = $('code').value.toUpperCase().replace(/[^A-Z]/g, ''); };
+  $('code').onkeydown = e => { if (e.key === 'Enter') $('mJoin').click(); };
+  $('mHost').onclick = async () => {
+    $('name').onchange(); msg('Opening a room…');
+    for (let tries = 0; tries < 4; tries++) {
+      const code = makeCode();
+      try {
+        const room = await hostRoom(code);
+        const p = store.setup.vs || {};
+        vs = { host: true, code, room, conns: new Map(), me: 0, players: [{ name: myName() }], guesses: [], playing: false, revealed: false,
+          opts: { mode: p.tier === 'capitals' ? 'capitals' : 'classic', region: p.region && G.validRegion(db, p.region) && !(p.tier === 'capitals' && G.isCountry(p.region)) ? p.region : 'world', tier: G.TIERS[p.tier] ? p.tier : 'known' } };
+        room.onconn = hostConn; msg(''); return vsLobby();
+      } catch (e) { if (!e || e.type !== 'unavailable-id') return msg('Could not open a room. Are you online?'); }
+    }
+    msg('Could not open a room. Try again.');
+  };
+  $('mJoin').onclick = async () => {
+    const code = $('code').value;
+    if (code.length !== 4) return msg('Type the 4-letter code your friend sees.');
+    $('name').onchange(); msg('Looking for room ' + code + '…');
+    try {
+      const conn = await joinRoom(code);
+      vs = { host: false, code, conn, me: -1, players: [], opts: null };
+      conn.ondata = m => { if (vs && vs.conn === conn && m && typeof m === 'object') vsHandle(m); };
+      conn.onclose = () => { if (vs && vs.conn === conn) { vs = null; backToMenu(); toast('The host closed the room.', 3200); } };
+      conn.send({ t: 'hello', name: myName() }); msg('');
+    } catch (e) { msg(e && e.message && /Room|answer/.test(e.message) ? e.message + '.' : 'Could not join. Are you online?'); }
+  };
+  $('lBack').onclick = () => { vsLeave(); show('menu'); };
+  $('lStart').onclick = () => {
+    if (!vs || !vs.host || active().length < 2) return;
+    store.setup.vs = { region: vs.opts.region, tier: vs.opts.tier }; save();
+    vs.opts.seed = G.randomSeed(); vs.playing = true; vs.revealed = false; vs.guesses = [];
+    vsDeliver({ t: 'start', opts: vs.opts, players: vs.players.map(p => ({ name: p.name, gone: !!p.gone })) });
+  };
+  // The host's choice of where and which cities.
+  const reg = $('lRegion'), tier = $('lTier');
+  reg.append(new Option('The whole world', 'world'));
+  const conts = el('optgroup'); conts.label = 'Continents'; db.continents.forEach((n, i) => conts.append(new Option(n, 'c' + i))); reg.append(conts);
+  const cs = el('optgroup'); cs.label = 'Countries';
+  Object.values(db.countries).filter(c => G.validRegion(db, c.cc)).sort((a, b) => a.name.localeCompare(b.name)).forEach(c => cs.append(new Option(c.flag + ' ' + c.name, c.cc)));
+  reg.append(cs);
+  for (const id of ['famous', 'known', 'deep', 'any', 'capitals']) tier.append(new Option(G.TIERS[id].name, id));
+  const changed = () => {
+    if (!vs || !vs.host) return;
+    if (tier.value === 'capitals' && G.isCountry(reg.value)) reg.value = 'world';
+    vs.opts = { mode: tier.value === 'capitals' ? 'capitals' : 'classic', region: reg.value, tier: tier.value };
+    vsLobby();
+  };
+  reg.onchange = changed; tier.onchange = changed;
+  addEventListener('pagehide', () => { if (vs) vsLeave(); });
+}
+function backToMenu() { stopClock(); game = null; map.setMarks([]); map.setPin(null); map.setHighlight(null); map.fit(G.regionBox(db, 'world'), 500); show('menu'); }
+function vsLeave() {
+  if (!vs) return;
+  const v = vs; vs = null;
+  try { if (v.host) { for (const c of v.conns.values()) c.close(); v.room.close(); } else v.conn.close(); } catch { /* already gone */ }
+}
+
+// The host's side: who is in the room, and each round's pins.
+function hostConn(conn) {
+  let me = -1;
+  const room = vs;
+  conn.ondata = m => {
+    if (vs !== room || !m || typeof m !== 'object') return;
+    if (me < 0) {
+      if (m.t !== 'hello') return;
+      if (vs.playing) { conn.send({ t: 'no', why: 'They are in the middle of a game. Join when it ends.' }); return; }
+      if (active().length >= 4) { conn.send({ t: 'no', why: 'That room is full.' }); return; }
+      me = vs.players.length; vs.players.push({ name: cleanName(m.name) }); vs.conns.set(me, conn);
+      return vsLobby();
+    }
+    hostMsg(me, m);
+  };
+  conn.onclose = () => {
+    if (vs !== room || me < 0 || vs.players[me].gone) return;
+    vs.players[me].gone = true; vs.conns.delete(me);
+    if (vs.playing) { vsDeliver({ t: 'left', who: me }); hostCheck(); } else vsLobby();
+  };
+}
+function hostMsg(i, m) {
+  if (!vs.playing || !game || m.round !== game.round) return;
+  if (m.t === 'guess' && !vs.revealed && !vs.guesses[i] && Number.isFinite(m.lat) && Number.isFinite(m.lon) && Math.abs(m.lat) <= 90 && Math.abs(m.lon) <= 180) {
+    vs.guesses[i] = { lat: m.lat, lon: m.lon };
+    vsDeliver({ t: 'locked', who: i }); hostCheck();
+  } else if (m.t === 'next' && vs.revealed) {
+    vs.revealed = false; vs.guesses = [];
+    vsDeliver({ t: 'next', round: m.round });
+  }
+}
+function hostCheck() {
+  if (vs.revealed || !active().every(i => vs.guesses[i])) return;
+  vs.revealed = true;
+  vsDeliver({ t: 'reveal', round: game.round, guesses: vs.players.map((p, i) => vs.guesses[i] || null) });
+}
+function vsDeliver(m) { for (const [i, c] of vs.conns) c.send(m.t === 'lobby' ? { ...m, you: i } : m); vsHandle(m.t === 'lobby' ? { ...m, you: 0 } : m); }
+const vsSend = m => { if (!vs) return; if (vs.host) hostMsg(0, m); else vs.conn.send(m); };
+// Back to the room: the host calls this, and it tells everybody who is there and what will be played.
+function vsLobby() {
+  if (!vs.host) return;
+  vs.playing = false; vs.revealed = false; vs.guesses = [];
+  vsDeliver({ t: 'lobby', code: vs.code, opts: vs.opts, players: vs.players.map(p => ({ name: p.name, gone: !!p.gone })) });
+}
+
+// Everybody's side.
+function vsHandle(m) {
+  if (m.t === 'no') { const why = String(m.why || 'Could not join.').slice(0, 80); vsLeave(); show('menu'); $('mMsg').textContent = why; return; }
+  if (m.t === 'lobby' || m.t === 'start') {
+    if (!Array.isArray(m.players) || m.players.length > 40) return;
+    vs.players = m.players.map(p => ({ name: cleanName(p && p.name), gone: !!(p && p.gone) }));
+  }
+  if (m.t === 'lobby') {
+    if (!Number.isInteger(m.you) || !vs.players[m.you]) return;
+    vs.me = m.you; if (!vs.host) vs.opts = m.opts;
+    stopClock(); game = null; map.setMarks([]); map.setPin(null);
+    paintLobby(); if ($('lobby').hidden) { map.fit(G.regionBox(db, 'world'), 500); show('lobby'); }
+  } else if (m.t === 'start') {
+    if (!vsOptsOk(m.opts) || vs.me < 0) return;
+    vs.opts = m.opts; vs.totals = vs.players.map(() => 0); vs.locked = new Set(); vs.mine = null; vs.history = [];
+    start({ mode: m.opts.mode, region: m.opts.region, tier: m.opts.tier, seed: String(m.opts.seed) });
+  } else if (!game || !vs.totals) return;
+  else if (m.t === 'locked' && vs.players[m.who]) {
+    vs.locked.add(m.who);
+    if (m.who !== vs.me) toast(vs.players[m.who].name + ' has pinned');
+    paintWaiting();
+  } else if (m.t === 'left' && vs.players[m.who]) {
+    vs.players[m.who].gone = true; toast(vs.players[m.who].name + ' left the game'); paintWaiting();
+  } else if (m.t === 'reveal' && m.round === game.round && !game.guessed && Array.isArray(m.guesses)) vsReveal(m.guesses);
+  else if (m.t === 'next' && m.round === game.round && game.guessed) { vs.locked = new Set(); vs.mine = null; advance(); }
+}
+function paintLobby() {
+  $('lCode').textContent = vs.code;
+  const n = active().length;
+  $('lHint').textContent = vs.host ? (n < 2 ? 'Tell your friend this code. They type it on their own phone and tap Join.' : 'Everyone here? Up to four can play.') : 'Waiting for ' + vs.players[0].name + ' to start the game.';
+  const list = $('lPlayers'); list.textContent = '';
+  for (const i of active()) { const r = row(vs.players[i].name + (i === vs.me ? ' (you)' : ''), i === 0 ? 'Host' : '', '', ''); const d = el('span', 'dot'); d.style.background = COLORS[i % 4]; r.prepend(d); list.append(r); }
+  $('lWhere').hidden = $('lHow').hidden = !vs.host;
+  const o = vs.opts, ok = o && G.validRegion(db, String(o.region)) && G.TIERS[o.tier];
+  if (vs.host) { $('lRegion').value = o.region; $('lTier').value = o.tier; }
+  $('lPick').textContent = ok ? 'Five cities · ' + G.regionName(db, o.region) + ' · ' + G.TIERS[o.tier].name + (vs.host ? ' · ' + num(G.pool(db, o.region, o.tier).length) + ' to draw from' : '') : '';
+  $('lStart').hidden = !vs.host; $('lStart').disabled = n < 2;
+  $('lStart').textContent = n < 2 ? 'Waiting for a friend…' : 'Start';
+}
+function vsLock() {
+  if (vs.mine || !map.pin) return;
+  vs.mine = { lat: map.pin.lat, lon: map.pin.lon }; map.locked = true;
+  paintWaiting();
+  vsSend({ t: 'guess', round: game.round, lat: vs.mine.lat, lon: vs.mine.lon });
+}
+function paintWaiting() {
+  if (!vs || !vs.mine || game.guessed) return;
+  const wait = active().filter(i => !vs.locked.has(i) && i !== vs.me).map(i => vs.players[i].name);
+  $('lock').disabled = true; $('lock').textContent = wait.length ? 'Waiting for ' + wait.join(', ') + '…' : 'All pins are in…';
+}
+// Every pin is in: score them all, show them all.
+function vsReveal(guesses) {
+  const mine = guesses[vs.me] || vs.mine, c = game.current;
+  if (!mine || !Number.isFinite(mine.lat) || !Number.isFinite(mine.lon)) return;
+  const res = G.guess(game, mine.lat, mine.lon), marks = [], round = [];
+  vs.players.forEach((p, i) => {
+    const g = guesses[i];
+    if (!g || !Number.isFinite(g.lat) || !Number.isFinite(g.lon)) return;
+    const km = i === vs.me ? res.km : kmBetween(g.lat, g.lon, c.lat, c.lon), pts = i === vs.me ? res.points : G.points(km, game.scaleKm);
+    vs.totals[i] += pts; round.push({ i, km, pts });
+    marks.push({ lat: g.lat, lon: g.lon, tlat: c.lat, tlon: c.lon, col: COLORS[i % 4], who: i === vs.me ? 'You' : p.name, label: c.name, plain: i !== vs.me });
+  });
+  vs.history.push(round);
+  // Mine is drawn last, so it is on top and carries the answer's dot and name.
+  marks.sort((a, b) => (a.plain ? 0 : 1) - (b.plain ? 0 : 1));
+  showResult(res, marks);
+  const rows = $('rRows'); rows.textContent = '';
+  for (const r of round.sort((a, b) => b.pts - a.pts || a.km - b.km)) {
+    const d = row((r.i === vs.me ? 'You' : vs.players[r.i].name), '', G.fmtDist(r.km, store.miles), '+' + num(r.pts) + '  ·  ' + num(vs.totals[r.i]));
+    const dot = el('span', 'dot'); dot.style.background = COLORS[r.i % 4]; d.prepend(dot); rows.append(d);
+  }
+  $('score').textContent = num(vs.totals[vs.me]);
+  measure(); map.fitPoints([[c.lat, c.lon], ...marks.map(k => [k.lat, k.lon])], 800);
+}
+function vsRanking() { return vs.players.map((p, i) => ({ i, name: i === vs.me ? 'You' : p.name, total: vs.totals[i], gone: p.gone })).filter(r => !r.gone || r.total > 0).sort((a, b) => b.total - a.total); }
+function vsEnd(rows) {
+  const rank = vsRanking(), top = rank[0], tie = rank.length > 1 && rank[1].total === top.total;
+  $('oKind').textContent = 'Against ' + rank.filter(r => r.i !== vs.me).map(r => r.name).join(', ') + ' · ' + G.gameTitle(db, game).replace(/^Free roam · /, '');
+  $('oTitle').textContent = tie ? 'A tie!' : top.i === vs.me ? 'You win!' : top.name + ' wins';
+  $('oSub').textContent = vs.host ? 'Play again takes everyone back to the room.' : 'Waiting for ' + vs.players[0].name + ' to start another.';
+  const mine = [...rows.children]; rows.textContent = '';
+  for (const r of rank) { const d = row(r.name, '', '', num(r.total)); const dot = el('span', 'dot'); dot.style.background = COLORS[r.i % 4]; d.prepend(dot); rows.append(d); }
+  rows.append(...mine);
+}
+function vsShare() {
+  const rank = vsRanking();
+  return 'Whereabouts · ' + G.gameTitle(db, game).replace(/^Free roam · /, '') + '\n' + rank.map((r, n) => (n === 0 && (rank.length < 2 || rank[1].total < r.total) ? '🏆 ' : '') + (r.i === vs.me ? myName() : r.name) + ' ' + num(r.total)).join('\n');
 }
 
 // ---- start up ----

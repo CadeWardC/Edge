@@ -183,8 +183,8 @@ export class MapView {
       ctx.stroke();
     }
     ctx.setLineDash([]);
-    this.drawPin(...this.toScreen(m.lat, m.lon), COL.pin);
-    if (t < 1) return;
+    this.drawPin(...this.toScreen(m.lat, m.lon), m.col || COL.pin, m.who);
+    if (t < 1 || m.plain) return;
     const pop = Math.min(1, (now - m.t0 - 650) / 220), [x, y] = this.toScreen(m.tlat, m.tlon);
     ctx.beginPath(); ctx.arc(x, y, 6 + 10 * pop, 0, 7); ctx.fillStyle = 'rgba(18, 163, 143, ' + 0.28 * pop + ')'; ctx.fill();
     ctx.beginPath(); ctx.arc(x, y, 7, 0, 7); ctx.fillStyle = COL.target; ctx.fill(); ctx.lineWidth = 3; ctx.strokeStyle = '#fff'; ctx.stroke();
@@ -194,12 +194,17 @@ export class MapView {
       ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(255, 255, 255, .92)'; ctx.strokeText(m.label, lx, y); ctx.fillStyle = COL.ink; ctx.fillText(m.label, lx, y);
     }
   }
-  drawPin(x, y, col) {
+  drawPin(x, y, col, who) {
     const { ctx } = this;
     ctx.beginPath(); ctx.ellipse(x, y + 1, 7, 3, 0, 0, 7); ctx.fillStyle = 'rgba(0, 0, 0, .3)'; ctx.fill();
     ctx.beginPath(); ctx.moveTo(x, y); ctx.bezierCurveTo(x - 4, y - 12, x - 13, y - 16, x - 13, y - 27);
     ctx.arc(x, y - 27, 13, Math.PI, 0); ctx.bezierCurveTo(x + 13, y - 16, x + 4, y - 12, x, y); ctx.closePath();
     ctx.fillStyle = col; ctx.fill(); ctx.lineWidth = 2.5; ctx.strokeStyle = '#fff'; ctx.stroke();
     ctx.beginPath(); ctx.arc(x, y - 27, 4.5, 0, 7); ctx.fillStyle = '#fff'; ctx.fill();
+    if (who) {
+      ctx.font = '800 12px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+      ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(255, 255, 255, .92)'; ctx.strokeText(who, x, y - 50); ctx.fillStyle = COL.ink; ctx.fillText(who, x, y - 50);
+      ctx.textAlign = 'left';
+    }
   }
 }

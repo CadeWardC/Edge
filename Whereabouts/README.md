@@ -1,7 +1,7 @@
 # Whereabouts: stick a pin in the world
 
-A map game for one player. The game names a city; you find it on the map, drop a pin and lock it in. The closer
-the pin, the more points. It runs in the browser, installs as an app and works offline.
+A map game to play alone or against friends. The game names a city; you find it on the map, drop a pin and lock
+it in. The closer the pin, the more points. Every game deals new cities. It runs in the browser, installs as an app and works offline.
 
 ![Asking for a city, the answer, and the end of a daily game and a Survival game](docs/screenshot.png)
 
@@ -9,6 +9,8 @@ the pin, the more points. It runs in the browser, installs as an app and works o
 
 | | |
 | --- | --- |
+| **Play solo** | Five new cities straight away, from wherever and however hard Free roam was last set to. |
+| **Against a friend** | One player hosts and shares a 4-letter code; up to three more join. Everyone gets the same city on their own phone and pins it in secret; when all the pins are in, the map shows them all. Five cities, highest total wins, and the host can start another from the room. |
 | **Today's five** | The same five cities for everybody, new each day, from famous to obscure. Days in a row make a streak, and the last week's games can still be played under Scores. A game left half way carries on where it stopped. |
 | **Free roam** | Five cities from the whole world, a continent or one of about 190 countries, at one of four difficulties. |
 | **Capitals** | Five national capitals, from the world or a continent. |
@@ -44,11 +46,18 @@ game changes with it.
 - `js/game.js`: the rules, with no browser in it: the database, the pools of cities, scoring, the four kinds of game, days and links.
 - `js/geo.js`: distances, the Mercator projection and decoding the country shapes.
 - `js/map.js`: the canvas map: drag, pinch, wheel, the pin and the answer.
-- `js/main.js`: screens, buttons and what is saved (in `localStorage`, on the device only).
+- `js/main.js`: screens, buttons, the room for a game against friends, and what is saved (in `localStorage`, on the device only).
+- `js/net.js`: the connection between players.
 
 ```sh
 node Whereabouts/test/sim.test.mjs      # plays every kind of game headless against the real database
 node Whereabouts/test/assets.test.mjs   # every file the page asks for exists
 ```
+
+![The menu, the room, every pin shown, and the result](docs/versus.png)
+
+Players connect to the host directly (WebRTC through PeerJS, as in the other games); every phone deals the same
+cities from the room's seed and scores them itself, so only the pins travel. With `?net=local` in the address,
+tabs of one browser play each other without the internet.
 
 To play locally, see [Arcade](../Arcade/README.md).

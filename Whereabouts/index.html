@@ -41,6 +41,7 @@
     </div>
     <div id="result" hidden>
       <div class="rHead"><b id="rDist"></b><span id="rPts"></span></div>
+      <div id="rRows" class="rows" hidden></div>
       <p id="rFact"></p>
       <button id="nextBtn" class="big">Next city</button>
     </div>
@@ -53,13 +54,24 @@
   <div class="card">
     <h1>Whereabouts</h1>
     <p class="tag">Stick a pin in the world.</p>
-    <button id="mDaily" class="big mode"><b>Today's five</b><span id="mDailySub"></span></button>
+    <button id="mSolo" class="big mode"><b>Play solo</b><span id="mSoloSub"></span></button>
+    <div class="friend">
+      <h3>Against a friend</h3>
+      <div class="row">
+        <button id="mHost">Host a game</button>
+        <input id="code" maxlength="4" placeholder="CODE" aria-label="Room code" autocomplete="off" autocapitalize="characters" spellcheck="false">
+        <button id="mJoin">Join</button>
+      </div>
+      <label class="as">Playing as <input id="name" maxlength="12" autocomplete="off" spellcheck="false" placeholder="Your name"></label>
+      <p id="mMsg" class="msg"></p>
+    </div>
     <div class="grid">
-      <button id="mClassic" class="mode"><b>Free roam</b><span>Any region, any difficulty</span></button>
+      <button id="mClassic" class="mode"><b>Free roam</b><span>Choose where and how hard</span></button>
       <button id="mCapitals" class="mode"><b>Capitals</b><span>Five national capitals</span></button>
       <button id="mSurvival" class="mode"><b>Survival</b><span>Three lives, shrinking margin</span></button>
       <button id="mRush" class="mode"><b>Rush</b><span>90 seconds, one tap each</span></button>
     </div>
+    <button id="mDaily" class="mode"><b>Today's five</b><span id="mDailySub"></span></button>
     <p id="mStreak" class="hint"></p>
     <div class="links">
       <button id="mDays">Scores and past days</button>
@@ -86,6 +98,22 @@
   </div>
 </div>
 
+<div id="lobby" class="screen" hidden>
+  <div class="card">
+    <h2>The room</h2>
+    <p id="lCode" class="code"></p>
+    <p class="hint" id="lHint"></p>
+    <div id="lPlayers" class="rows"></div>
+    <label class="field" id="lWhere">Where<select id="lRegion"></select></label>
+    <label class="field" id="lHow">Which cities<select id="lTier"></select></label>
+    <p class="hint" id="lPick"></p>
+    <div class="row">
+      <button id="lBack">Leave</button>
+      <button id="lStart" class="big">Start</button>
+    </div>
+  </div>
+</div>
+
 <div id="days" class="screen" hidden>
   <div class="card wide">
     <h2>Scores</h2>
@@ -106,6 +134,8 @@
       <li><b>Get around:</b> drag to move the map, pinch or use the wheel (or the + and &minus; buttons) to zoom. Zooming in lets you place the pin precisely.</li>
       <li><b>Points:</b> up to 1,000 a city. Within 50 km is a bullseye; from there the points fade with distance, to about half at 1,000 km. Playing inside one continent or country, the scale shrinks to fit: a bullseye in Japan is about 5 km.</li>
       <li><b>Hint:</b> lights up the country, and halves that round's points.</li>
+      <li><b>Every game is new:</b> Play solo deals five cities you have not just had, from wherever and however hard you last chose under Free roam.</li>
+      <li><b>Against a friend:</b> one of you hosts and shares the 4-letter code; up to three more type it and tap Join. Everyone gets the same city on their own phone and pins it in secret. When all the pins are in, the map shows them all, and the closest takes the most points. Five cities, highest total wins.</li>
       <li><b>Today's five</b> is the same five cities for everybody, new each day, from famous to obscure. Play it every day to build a streak; days you missed are waiting under Scores.</li>
       <li><b>Free roam:</b> five cities from the whole world, a continent or a single country, at the difficulty you choose.</li>
       <li><b>Capitals:</b> five national capitals.</li>
@@ -138,6 +168,7 @@
 
 <div id="toast" hidden></div>
 
+<script src="lib/peerjs.min.js"></script>
 <script type="module" src="js/main.js"></script>
 <script>
 (function () {

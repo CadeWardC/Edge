@@ -104,3 +104,21 @@ select { width: 100%; min-height: 48px; padding: 0 12px; border-radius: 14px; bo
 ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 7px; font-size: 15px; -webkit-user-select: text; user-select: text; }
 #toast { position: fixed; left: 50%; top: calc(96px + var(--st)); transform: translateX(-50%); z-index: 9; background: rgba(10, 28, 48, .94); color: #fff; font-weight: 700; font-size: 14.5px; padding: 10px 18px; border-radius: 99px; max-width: calc(100vw - 32px); text-align: center; box-shadow: 0 8px 26px rgba(0, 0, 0, .4); pointer-events: none; }
 @media (max-height: 520px) { .screen.sheet .card { max-height: 86vh; } }
+
+/* ---- against a friend ---- */
+.friend { display: flex; flex-direction: column; gap: 8px; background: #fff; border: 1.5px solid var(--line); border-radius: 16px; padding: 10px 12px 12px; }
+.friend h3 { margin: 0; }
+.friend .row > button { min-height: 46px; padding: 8px 10px; background: #e3f4ef; border-color: var(--teal); }
+.friend .row > #mJoin { flex: 0 0 auto; padding: 8px 16px; }
+input { font: inherit; color: var(--ink); min-width: 0; border: 1.5px solid var(--line); border-radius: 14px; background: #fff; padding: 0 12px; min-height: 46px; font-weight: 700; -webkit-user-select: text; user-select: text; }
+#code { flex: 0 1 92px; text-align: center; letter-spacing: .14em; text-transform: uppercase; }
+.as { display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 700; color: var(--dim); white-space: nowrap; }
+.as input { flex: 1; min-height: 38px; background: #fbf7ec; }
+.msg { margin: 0; font-size: 13.5px; font-weight: 700; color: #c0391b; min-height: 0; }
+.msg:empty { display: none; }
+.code { margin: 0; text-align: center; font: 700 44px/1 Georgia, "Times New Roman", serif; letter-spacing: .16em; }
+.dot { flex: none; width: 14px; height: 14px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px var(--line); }
+#rRows { margin: 6px 0 2px; }
+#rRows > div { padding: 4px 0; }
+#rRows .who b { font-size: 15px; }
+#mDaily { align-items: center; text-align: center; }
