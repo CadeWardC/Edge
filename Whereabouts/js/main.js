@@ -157,10 +157,7 @@ const byId = {};
 function countryOf(lat, lon) { const id = countryAt(shapes, lat, lon); return id == null ? null : byId[id] || { id, name: '' }; }
 function placePin(lat, lon) {
   if (!game || game.over || game.guessed || $('hud').hidden) return;
-  // The pin says which country it stands in, and that country is drawn round.
-  const into = countryOf(lat, lon);
-  map.setPin({ lat, lon, label: into ? into.name : 'The sea' });
-  map.setOutlines(into ? [{ id: into.id, col: COL.pin }] : []);
+  map.setPin({ lat, lon });
   if (game.mode === 'rush') return lockIn();
   $('lock').disabled = false; $('lock').textContent = 'Lock it in';
 }
