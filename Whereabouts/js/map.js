@@ -6,7 +6,7 @@
 import { toVec, turn, turned, seenAt, greatCircle, EARTH_KM } from './geo.js';
 
 const RAD = Math.PI / 180;
-const COL = { land: '#c9c08a', hint: '#ffcf5c', pin: '#ff5e3a', target: '#12a38f', ink: '#0d2136' };
+export const COL = { land: '#c9c08a', hint: '#ffcf5c', pin: '#ff5e3a', target: '#12a38f', ink: '#0d2136' };
 const ease = t => t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
 
 export class MapView {
@@ -28,6 +28,7 @@ export class MapView {
     this.pin = null;        // { lat, lon } the guess being placed
     this.marks = [];        // answers shown: { lat, lon, tlat, tlon, label, t0 }
     this.highlight = null;  // a country's id, for the hint
+    this.outlines = [];     // countries drawn round: { id, col }
     this.pad = { top: 0, bottom: 0 };
     this.onTap = null; this.onMove = null;
     this.anim = null; this.dirty = true;
@@ -155,6 +156,7 @@ export class MapView {
   // ---- drawing ----
   setPin(p) { this.pin = p; this.dirty = true; }
   setMarks(marks) { this.marks = marks.map(m => ({ t0: performance.now(), ...m })); this.dirty = true; }
+  setOutlines(list) { this.outlines = list; this.dirty = true; }
   setHighlight(id) { this.highlight = id; this.hintAt = performance.now(); this.dirty = true; }
   frame(now) {
     if (this.anim) {
@@ -221,6 +223,19 @@ export class MapView {
         ctx.strokeStyle = '#7a5200'; ctx.lineWidth = 1.5; ctx.lineJoin = 'round'; ctx.stroke(path); ctx.restore();
       }
     }
+    // A line round the country the pin is in, and round the right one once it is shown.
+    if (this.outlines.length) {
+      ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.clip(); ctx.lineJoin = 'round';
+      for (const o of this.outlines) {
+        const s = this.shapes.find(s => s.id === o.id);
+        if (!s) continue;
+        const path = this.outline([s]);
+        ctx.globalAlpha = 0.16; ctx.fillStyle = o.col; ctx.fill(path, 'nonzero'); ctx.globalAlpha = 1;
+        ctx.strokeStyle = 'rgba(255, 255, 255, .9)'; ctx.lineWidth = 4.5; ctx.stroke(path);
+        ctx.strokeStyle = o.col; ctx.lineWidth = 2.5; ctx.stroke(path);
+      }
+      ctx.restore();
+    }
     // Behind the land: lines of latitude and longitude, the sea, and a glow round the globe.
     ctx.globalCompositeOperation = 'destination-over';
     ctx.strokeStyle = 'rgba(255, 255, 255, .13)'; ctx.lineWidth = 1; ctx.beginPath();
@@ -252,7 +267,7 @@ export class MapView {
       ctx.globalAlpha = 1;
     }
     for (const m of this.marks) this.drawMark(m, now);
-    if (this.pin) { const s = this.toScreen(this.pin.lat, this.pin.lon); if (s[2]) this.drawPin(s[0], s[1], COL.pin); }
+    if (this.pin) { const s = this.toScreen(this.pin.lat, this.pin.lon); if (s[2]) this.drawPin(s[0], s[1], COL.pin, this.pin.label); }
   }
   drawMark(m, now) {
     const t = m.only ? 1 : Math.min(1, (now - m.t0) / 650);

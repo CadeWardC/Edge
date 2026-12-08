@@ -24,9 +24,10 @@ After any game but the daily one, **Challenge a friend** makes a link that deals
 ## Scoring
 
 Every pin scores a percentage. Inside the bullseye it is 100%; beyond it the score falls away evenly with
-distance: `100 × e^(−(distance − bullseye) / scale)`. On the world map the scale is 1,500 km and the bullseye
-50 km, so 500 km off scores 74% and 2,000 km off scores 27%. Inside a continent or country the scale is 8% of
-the distance across it (never under 40 km), and the bullseye a thirtieth of that. A hint lights up the country
+distance: `100 × e^(−(distance − bullseye) / (scale × 5/3))`. On the world map the scale is 1,500 km and the
+bullseye 100 km, so 500 km off scores 85% and 2,000 km off scores 47%. Inside a continent or country the scale
+is 8% of the distance across it (never under 40 km), and the bullseye a fifteenth of that. The pin names the
+country it stands in and draws a line round it; the right country is drawn round with the answer. A hint lights up the country
 and halves the round.
 
 A game of five is out of 1,000 points, and the later cities count for more: the first two are worth their

@@ -88,11 +88,12 @@ export function regionBox(db, region) {
 }
 
 // ---- scoring ----
-// 100% inside the bullseye (a thirtieth of the scale: 50 km on the world map), then an even fade:
-// every further `scaleKm` away cuts the score to about 37% of what it was.
+// 100% inside the bullseye (a fifteenth of the scale: 100 km on the world map), then a gentle, even fade:
+// every further `FADE` scales away (2,500 km on the world map) cuts the score to about 37% of what it was.
+const FADE = 5 / 3;
 export function points(km, scaleKm = 1500) {
-  const bull = scaleKm / 30;
-  return km <= bull ? MAX_POINTS : Math.round(MAX_POINTS * Math.exp(-(km - bull) / scaleKm));
+  const bull = scaleKm / 15;
+  return km <= bull ? MAX_POINTS : Math.round(MAX_POINTS * Math.exp(-(km - bull) / (scaleKm * FADE)));
 }
 export const grade = pct => pct >= 95 ? '🎯' : pct >= 75 ? '🟢' : pct >= 45 ? '🟡' : pct >= 15 ? '🟠' : '🔴';
 export const weightOf = g => g.rounds === ROUNDS ? WEIGHTS[g.round] : 1;

@@ -48,6 +48,29 @@ export function seenAt(m, x, y) {
 // longitude and latitude: [{ id, rings: [Float32Array of lon,lat pairs, ...] }, ...]
 // With a step above 1 only every step-th point of each arc is kept (and its two ends), for a coarser outline.
 // Neighbouring countries share the arc along their border, so thinned this way they still meet exactly.
+// Which country a place is in: the id of the shape that holds it, or null out at sea. A place just off the
+// shore (a harbour city, a tap a hair wide of the coast) counts as the country beside it.
+export function countryAt(shapes, lat, lon) {
+  const inside = (r, x, y) => {
+    if (!r.box) { let w = 999, e = -999, s = 999, n = -999; for (let i = 0; i < r.length; i += 2) { w = Math.min(w, r[i]); e = Math.max(e, r[i]); s = Math.min(s, r[i + 1]); n = Math.max(n, r[i + 1]); } r.box = [w, e, s, n]; }
+    const b = r.box;
+    if (x < b[0] || x > b[1] || y < b[2] || y > b[3]) return false;
+    let odd = false;
+    for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) {
+      if ((r[i + 1] > y) !== (r[j + 1] > y) && x < (r[j] - r[i]) * (y - r[i + 1]) / (r[j + 1] - r[i + 1]) + r[i]) odd = !odd;
+    }
+    return odd;
+  };
+  const at = (x, y) => { for (const s of shapes) { let odd = false; for (const r of s.rings) if (inside(r, x, y)) odd = !odd; if (odd) return s.id; } return null; };
+  const here = at(lon, lat);
+  if (here != null) return here;
+  const wide = 1 / Math.max(0.2, Math.cos(lat * Math.PI / 180));
+  for (const d of [0.12, 0.3]) for (let a = 0; a < 8; a++) {
+    const id = at(lon + d * wide * Math.cos(a * Math.PI / 4), lat + d * Math.sin(a * Math.PI / 4));
+    if (id != null) return id;
+  }
+  return null;
+}
 export function decodeWorld(world, step = 1) {
   const [sx, sy] = world.transform.scale, [tx, ty] = world.transform.translate;
   const arcs = world.arcs.map(arc => {

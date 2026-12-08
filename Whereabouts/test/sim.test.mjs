@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import * as G from '../js/game.js';
-import { distanceKm, greatCircle, toVec, turn, turned, seenAt, decodeWorld } from '../js/geo.js';
+import { distanceKm, greatCircle, toVec, turn, turned, seenAt, decodeWorld, countryAt } from '../js/geo.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const db = G.parseData(readFileSync(join(root, 'data/cities.txt'), 'utf8'), JSON.parse(readFileSync(join(root, 'data/countries.json'), 'utf8')));
@@ -45,6 +45,9 @@ test('distance and projection', () => {
 test('the map shapes', () => {
   const shapes = decodeWorld(JSON.parse(readFileSync(join(root, 'data/world.json'), 'utf8')));
   assert.ok(shapes.length > 200);
+  const info = JSON.parse(readFileSync(join(root, 'data/countries.json'), 'utf8')).countries, named = (lat, lon) => { const id = countryAt(shapes, lat, lon); return id == null ? null : Object.values(info).find(c => c[3] === id)?.[0]; };
+  assert.equal(named(48.86, 2.35), 'France'); assert.equal(named(-33.87, 151.21), 'Australia'); assert.equal(named(-29.6, 28.2), 'Lesotho');
+  assert.equal(named(64.7, 177.5), 'Russia'); assert.equal(named(40.71, -74.01), 'USA'); assert.equal(named(0, -30), null, 'mid ocean is no country');
   for (const s of shapes) for (const r of s.rings) { assert.ok(r.length >= 8); for (let i = 0; i < r.length; i += 2) assert.ok(Math.abs(r[i]) <= 180 && Math.abs(r[i + 1]) <= 90); }
   const coarse = decodeWorld(JSON.parse(readFileSync(join(root, 'data/world.json'), 'utf8')), 8);
   const count = ss => ss.reduce((a, s) => a + s.rings.reduce((b, r) => b + r.length / 2, 0), 0);
@@ -60,12 +63,12 @@ test('the map shapes', () => {
 
 test('scoring', () => {
   assert.equal(G.points(0), 100);
-  assert.equal(G.points(50), 100);
-  assert.equal(G.points(60), 99);
-  assert.equal(G.points(500), 74); assert.equal(G.points(2000), 27);
+  assert.equal(G.points(100), 100);
+  assert.equal(G.points(250), 94);
+  assert.equal(G.points(500), 85); assert.equal(G.points(2000), 47);
   let last = 101;
   for (let km = 0; km < 20000; km += 137) { const p = G.points(km); assert.ok(p <= last && p >= 0 && Number.isInteger(p)); last = p; }
-  assert.equal(G.points(10000), 0);
+  assert.equal(G.points(20000), 0);
   assert.ok(G.points(100, 100) < G.points(100, 1500), 'a small region is stricter');
   assert.deepEqual([100, 80, 50, 20, 0].map(G.grade), ['🎯', '🟢', '🟡', '🟠', '🔴']);
   assert.equal(G.WEIGHTS.reduce((a, w) => a + w * G.MAX_POINTS, 0), G.MAX_TOTAL, 'a perfect five is 1,000');

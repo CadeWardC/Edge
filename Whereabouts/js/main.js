@@ -1,7 +1,7 @@
 // Whereabouts: the screens, the buttons and what is remembered between visits. The rules are in game.js.
 import * as G from './game.js';
-import { decodeWorld, distanceKm as kmBetween } from './geo.js';
-import { MapView } from './map.js';
+import { decodeWorld, countryAt, distanceKm as kmBetween } from './geo.js';
+import { MapView, COL } from './map.js';
 import { hostRoom, joinRoom, makeCode } from './net.js';
 
 const V = new URL(import.meta.url).search; // ?v=release, so the data comes from the same release as this script
@@ -124,7 +124,7 @@ function showRound() {
   $('askCity').textContent = G.cityLabel(c);
   $('askWhere').textContent = (country.flag ? country.flag + ' ' : '') + country.name;
   $('score').textContent = num(G.finalScore(game));
-  $('guessBar').hidden = false; $('result').hidden = true;
+  $('guessBar').hidden = false; $('result').hidden = true; map.setOutlines([]);
   $('hint').hidden = !game.canHint; $('hint').disabled = false; $('hint').textContent = 'Hint';
   $('lock').hidden = game.mode === 'rush';
   $('lock').disabled = true; $('lock').textContent = 'Tap the map to drop your pin';
@@ -136,9 +136,16 @@ function showRound() {
   measure();
 }
 
+// The country a place is in (or null at sea), from the shapes on the map.
+let shapes = [];
+const byId = {};
+function countryOf(lat, lon) { const id = countryAt(shapes, lat, lon); return id == null ? null : byId[id] || { id, name: '' }; }
 function placePin(lat, lon) {
   if (!game || game.over || game.guessed || $('hud').hidden) return;
-  map.setPin({ lat, lon });
+  // The pin says which country it stands in, and that country is drawn round.
+  const into = countryOf(lat, lon);
+  map.setPin({ lat, lon, label: into ? into.name : 'The sea' });
+  map.setOutlines(into ? [{ id: into.id, col: COL.pin }] : []);
   if (game.mode === 'rush') return lockIn();
   $('lock').disabled = false; $('lock').textContent = 'Lock it in';
 }
@@ -155,6 +162,9 @@ function showResult(res, marks) {
   clearInterval(vsTimer); vsTimer = null; if (vs) $('meter').hidden = true; $('toast').hidden = true;
   const c = res.city, rush = game.mode === 'rush';
   map.locked = true; map.setPin(null); map.setHighlight(null);
+  // The right country drawn round, and the one my pin went into if that was another.
+  const right = db.countries[c.cc], into = res.skipped ? null : countryOf(lat, lon), wrong = into && into.id !== right.id;
+  map.setOutlines([...(wrong ? [{ id: into.id, col: COL.pin }] : []), { id: right.id, col: COL.target }]);
   map.setMarks(marks || [{ lat, lon, tlat: c.lat, tlon: c.lon, label: c.name }]);
   if (game.mode === 'daily') { store.progress = { date: game.seed, guesses: game.results.map(r => [r.lat, r.lon, r.hint ? 1 : 0]) }; save(); }
   $('score').textContent = num(G.finalScore(game));
@@ -163,7 +173,8 @@ function showResult(res, marks) {
   $('rPts').className = res.miss ? 'miss' : '';
   $('rPts').textContent = game.mode === 'survival' ? (res.miss ? 'Too far: a life lost' : 'Safe') : res.points + '%' + (res.weight > 1 ? ' ×' + res.weight : '') + (res.hint ? ' (hint)' : '');
   const country = db.countries[c.cc];
-  $('rFact').textContent = G.cityLabel(c) + (c.cap ? ' is the capital of ' + country.name : ' is in ' + country.name) + (c.pop ? ', with about ' + G.fmtPop(c.pop) + ' people.' : '.');
+  $('rFact').textContent = G.cityLabel(c) + (c.cap ? ' is the capital of ' + country.name : ' is in ' + country.name) + (c.pop ? ', with about ' + G.fmtPop(c.pop) + ' people.' : '.')
+    + (res.skipped ? '' : wrong && into.name ? ' Your pin was in ' + into.name + '.' : !into ? ' Your pin was in the sea.' : '');
   $('nextBtn').textContent = game.over ? (vs ? 'See who won' : 'See how you did') : 'Next city';
   if (game.mode === 'survival') $('meterText').textContent = '♥'.repeat(game.lives) + '♡'.repeat(G.LIVES - game.lives) + '  ·  the margin was ' + G.fmtDist(res.limitKm, store.miles);
   measure();
@@ -574,7 +585,9 @@ async function boot() {
     const get = async (f, json) => { const r = await fetch('data/' + f + V); if (!r.ok) throw new Error(f + ' ' + r.status); return json ? r.json() : r.text(); };
     const [cities, info, world] = await Promise.all([get('cities.txt'), get('countries.json', true), get('world.json', true)]);
     db = G.parseData(cities, info);
-    map = new MapView($('map'), [1, 2, 4, 8].map(step => decodeWorld(world, step)), { small: 'data/land-s.jpg' + V, west: 'data/land-w.jpg' + V, east: 'data/land-e.jpg' + V, sea: 'data/sea.jpg' + V });
+    const levels = [1, 2, 4, 8].map(step => decodeWorld(world, step));
+    shapes = levels[0]; for (const c of Object.values(db.countries)) byId[c.id] = c;
+    map = new MapView($('map'), levels, { small: 'data/land-s.jpg' + V, west: 'data/land-w.jpg' + V, east: 'data/land-e.jpg' + V, sea: 'data/sea.jpg' + V });
     map.resize(); map.fit(G.regionBox(db, 'world'), 0);
     wire();
     if (!challenge()) show('menu');
