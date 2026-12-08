@@ -574,7 +574,7 @@ async function boot() {
     const get = async (f, json) => { const r = await fetch('data/' + f + V); if (!r.ok) throw new Error(f + ' ' + r.status); return json ? r.json() : r.text(); };
     const [cities, info, world] = await Promise.all([get('cities.txt'), get('countries.json', true), get('world.json', true)]);
     db = G.parseData(cities, info);
-    map = new MapView($('map'), [1, 2, 4, 8].map(step => decodeWorld(world, step)), { small: 'data/land-s.jpg' + V, west: 'data/land-w.jpg' + V, east: 'data/land-e.jpg' + V });
+    map = new MapView($('map'), [1, 2, 4, 8].map(step => decodeWorld(world, step)), { small: 'data/land-s.jpg' + V, west: 'data/land-w.jpg' + V, east: 'data/land-e.jpg' + V, sea: 'data/sea.jpg' + V });
     map.resize(); map.fit(G.regionBox(db, 'world'), 0);
     wire();
     if (!challenge()) show('menu');

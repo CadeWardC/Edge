@@ -228,9 +228,15 @@ export class MapView {
     for (let lon = -180; lon < 180; lon += 30) line(i => [-84 + i * 2.8, lon]);
     for (let lat = -60; lat <= 60; lat += 30) line(i => [lat, -180 + i * 6]);
     ctx.stroke();
-    const sea = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.05, cx, cy, R);
-    sea.addColorStop(0, '#3d8fc4'); sea.addColorStop(0.6, '#236fa6'); sea.addColorStop(1, '#134a78');
-    ctx.fillStyle = sea; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.fill();
+    if (this.skin && this.skin.sea) {
+      // The sea in the picture's own colours: dark over the deeps, pale over the shelves.
+      this.skin.render(this.canvas.width, this.canvas.height, cx * dpr, (h - cy) * dpr, this.R * dpr, this.m, this.flat, true);
+      ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.clip(); ctx.drawImage(this.skin.canvas, 0, 0, w, h); ctx.restore();
+    } else {
+      const sea = ctx.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.05, cx, cy, R);
+      sea.addColorStop(0, '#3d8fc4'); sea.addColorStop(0.6, '#236fa6'); sea.addColorStop(1, '#134a78');
+      ctx.fillStyle = sea; ctx.beginPath(); ctx.arc(cx, cy, R, 0, 7); ctx.fill();
+    }
     if (ball > 0) {
       const glow = ctx.createRadialGradient(cx, cy, R, cx, cy, R * 1.09);
       glow.addColorStop(0, 'rgba(120, 190, 255, ' + 0.45 * ball + ')'); glow.addColorStop(1, 'rgba(120, 190, 255, 0)');
@@ -320,8 +326,8 @@ function makeSkin(urls, onready) {
     #else
     precision mediump float;
     #endif
-    uniform vec2 uC; uniform float uR; uniform float uF; uniform float uBig; uniform float uGrain; uniform mat3 uM;
-    uniform sampler2D uS; uniform sampler2D uW; uniform sampler2D uE;
+    uniform vec2 uC; uniform float uR; uniform float uF; uniform float uBig; uniform float uGrain; uniform float uSea; uniform mat3 uM;
+    uniform sampler2D uS; uniform sampler2D uW; uniform sampler2D uE; uniform sampler2D uO;
     float hash(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
     float noise(vec3 p) {
       vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -342,7 +348,8 @@ function makeSkin(urls, onready) {
       vec3 w = uM * v;
       vec2 uv = vec2(atan(w.x, w.z) / 6.2831853 + 0.5, 0.5 - asin(clamp(w.y, -1.0, 1.0)) / 3.14159265);
       vec3 col;
-      if (uBig < 0.5) col = texture2D(uS, uv).rgb;
+      if (uSea > 0.5) col = texture2D(uO, uv).rgb;
+      else if (uBig < 0.5) col = texture2D(uS, uv).rgb;
       else {
         float x = uv.x * 2.0, e = 0.5 / ${HALF}.0;
         col = x < 1.0 ? texture2D(uW, vec2(clamp(x, e, 1.0 - e), uv.y)).rgb : texture2D(uE, vec2(clamp(x - 1.0, e, 1.0 - e), uv.y)).rgb;
@@ -363,20 +370,21 @@ function makeSkin(urls, onready) {
   const at = gl.getAttribLocation(prog, 'p');
   gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
   const u = {};
-  for (const n of ['uC', 'uR', 'uF', 'uBig', 'uGrain', 'uM', 'uS', 'uW', 'uE']) u[n] = gl.getUniformLocation(prog, n);
-  gl.uniform1i(u.uS, 0); gl.uniform1i(u.uW, 1); gl.uniform1i(u.uE, 2);
+  for (const n of ['uC', 'uR', 'uF', 'uBig', 'uGrain', 'uM', 'uS', 'uW', 'uE', 'uO', 'uSea']) u[n] = gl.getUniformLocation(prog, n);
+  gl.uniform1i(u.uS, 0); gl.uniform1i(u.uW, 1); gl.uniform1i(u.uE, 2); gl.uniform1i(u.uO, 3);
   let big = 0, lost = false;
-  const skin = { canvas, ready: false, render(w, h, cx, cy, r, m, flat) {
+  const skin = { canvas, ready: false, sea: false, render(w, h, cx, cy, r, m, flat, sea) {
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     gl.viewport(0, 0, w, h);
     // The nine numbers go in row by row and WebGL reads them column by column, which turns the matrix
     // over: just what is wanted, since the program goes from the screen back to the place.
     gl.uniform2f(u.uC, cx, cy); gl.uniform1f(u.uR, r); gl.uniform1f(u.uF, flat); gl.uniformMatrix3fv(u.uM, false, new Float32Array(m));
     // The large halves once they have arrived and the globe is big enough to show more than the small one holds.
+    gl.uniform1f(u.uSea, sea ? 1 : 0);
     gl.uniform1f(u.uBig, big === 2 && r > 250 ? 1 : 0);
     // Grain comes in once a pixel of the picture covers more than two on the screen.
     const stretch = 2 * Math.PI * r / (2 * HALF);
-    gl.uniform1f(u.uGrain, big === 2 ? 0.2 * Math.max(0, Math.min(1, (stretch - 2) / 6)) : 0);
+    gl.uniform1f(u.uGrain, big === 2 && !sea ? 0.2 * Math.max(0, Math.min(1, (stretch - 2) / 6)) : 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   } };
   const load = (url, unit, repeat, done) => {
@@ -392,8 +400,9 @@ function makeSkin(urls, onready) {
     img.src = url;
   };
   load(urls.small, 0, true, () => { skin.ready = true; });
+  if (urls.sea) load(urls.sea, 3, true, () => { skin.sea = true; });
   // The halves are only worth their memory where the chip can hold them.
   if (gl.getParameter(gl.MAX_TEXTURE_SIZE) >= HALF) { load(urls.west, 1, false, () => { big++; }); load(urls.east, 2, false, () => { big++; }); }
-  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); lost = true; skin.ready = false; onready(); });
+  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); lost = true; skin.ready = false; skin.sea = false; onready(); });
   return skin;
 }

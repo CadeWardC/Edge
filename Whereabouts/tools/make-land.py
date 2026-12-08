@@ -4,7 +4,7 @@
 # Land is brightened into clear greens, tans and whites; lakes become one flat blue; the sea is painted over
 # with the colour of the nearest land, so the coastline (drawn from the country shapes) never shows a dark fringe.
 # Writes land-w.jpg and land-e.jpg (the western and eastern halves at full size, each small enough for any
-# phone's graphics chip) and land-s.jpg (the whole world, small, for when the whole globe is in view).
+# phone's graphics chip), land-s.jpg (the whole world, small, for when the whole globe is in view) and sea.jpg.
 import sys, numpy as np
 from PIL import Image, ImageFilter
 from scipy import ndimage as nd
@@ -37,3 +37,13 @@ w, h = res.size
 res.crop((0, 0, w // 2, h)).save(out + '/land-w.jpg', quality=82, optimize=True)
 res.crop((w // 2, 0, w, h)).save(out + '/land-e.jpg', quality=82, optimize=True)
 res.resize((1024, 512), Image.LANCZOS).save(out + '/land-s.jpg', quality=84, optimize=True)
+# The sea, in the picture's own blues (dark in the deeps, pale on the shelves), lifted so the deeps are not
+# black. Here it is the land that is painted over, with the colour of the nearest sea. The sea floor has no
+# fine detail, so this one is small.
+deep = a ** 0.5
+grey = deep.mean(axis=2, keepdims=True)
+deep = np.clip(grey + (deep - grey) * 1.15, 0, 1)
+shore = nd.binary_dilation(~sea, iterations=2)
+idx = nd.distance_transform_edt(shore, return_distances=False, return_indices=True)
+deep = deep[idx[0], idx[1]]
+Image.fromarray((deep * 255).astype(np.uint8)).resize((2048, 1024), Image.LANCZOS).save(out + '/sea.jpg', quality=86, optimize=True)

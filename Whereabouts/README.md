@@ -45,6 +45,8 @@ percentage. Rush adds the percentages up as points; Survival counts cities.
   [Blue Marble: Next Generation](https://visibleearth.nasa.gov/collection/1484/blue-marble) (public domain; July 2004,
   5400×2700), brightened, with the sea painted over in the colour of the nearest land. The west and east halves
   are full size; the small one is the whole world, shown first and while the globe is small.
+- `sea.jpg`: the colours of the sea, from the same picture (dark over the deeps, pale over the shelves),
+  lightened, with the land painted over in the colour of the nearest sea.
 - `countries.json`: names, continents and flags from [mledoze/countries](https://github.com/mledoze/countries) (ODbL).
 
 To rebuild: `npm i all-the-cities world-atlas world-countries` in an empty folder, then
