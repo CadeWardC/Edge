@@ -63,9 +63,9 @@ test('the map shapes', () => {
 
 test('scoring', () => {
   assert.equal(G.points(0), 100);
-  assert.equal(G.points(100), 100);
-  assert.equal(G.points(250), 94);
-  assert.equal(G.points(500), 85); assert.equal(G.points(2000), 47);
+  assert.equal(G.points(50), 100);
+  assert.equal(G.points(208), 96); assert.equal(G.points(1189), 77);
+  assert.equal(G.points(3129), 51); assert.equal(G.points(5000), 20);
   let last = 101;
   for (let km = 0; km < 20000; km += 137) { const p = G.points(km); assert.ok(p <= last && p >= 0 && Number.isInteger(p)); last = p; }
   assert.equal(G.points(20000), 0);

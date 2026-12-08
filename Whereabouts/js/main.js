@@ -86,7 +86,7 @@ function setupFor(mode) {
     tiers.append(b);
   }
   sel.onchange = count; count();
-  $('sStart').onclick = () => { store.setup[mode] = { region: sel.value, tier }; save(); start({ mode, region: sel.value, tier, seed: G.randomSeed() }); };
+  $('sStart').onclick = () => { store.setup[mode] = { region: sel.value, tier }; save(); start(fresh({ mode, region: sel.value, tier })); };
   show('setup');
 }
 
@@ -118,8 +118,23 @@ function measure() {
   map.pad = { top: $('top').getBoundingClientRect().bottom + ($('meter').hidden ? 0 : 38), bottom: innerHeight - $('bottom').getBoundingClientRect().top };
 }
 
+// A new game opens on countries that have not come up lately: of a dozen random deals, the one whose first
+// cities share the fewest countries with the last thirty played. The deal still follows from the seed alone,
+// so a friend or a challenge link gets the very same cities.
+function fresh(opts) {
+  const seen = new Set(store.recent || []);
+  let best = null, least = Infinity;
+  for (let i = 0; i < 12 && least > 0; i++) {
+    const o = { ...opts, seed: G.randomSeed() }, g = G.createGame(db, o);
+    let hits = 0;
+    for (let r = 0; r < 6 && !g.over; r++) { const c = g.current; if (seen.has(c.cc)) hits++; G.guess(g, c.lat, c.lon); if (!g.over) G.next(g); }
+    if (hits < least) { least = hits; best = o; }
+  }
+  return best;
+}
 function showRound() {
   const c = game.current, country = db.countries[c.cc];
+  if (game.mode !== 'daily') { store.recent = [...(store.recent || []).filter(cc => cc !== c.cc), c.cc].slice(-30); save(); }
   $('askRound').textContent = game.rounds === Infinity ? (game.mode === 'rush' ? 'Rush · city ' : 'City ') + (game.round + 1) : 'City ' + (game.round + 1) + ' of ' + game.rounds + (G.weightOf(game) > 1 ? ' · counts ×' + G.weightOf(game) : '');
   $('askCity').textContent = G.cityLabel(c);
   $('askWhere').textContent = (country.flag ? country.flag + ' ' : '') + country.name;
@@ -299,7 +314,7 @@ function wire() {
   };
   $('zIn').onclick = () => map.zoomBy(2); $('zOut').onclick = () => map.zoomBy(0.5);
   $('mDaily').onclick = () => startDaily(today());
-  $('mSolo').onclick = () => start({ ...soloOpts(), seed: G.randomSeed() });
+  $('mSolo').onclick = () => start(fresh(soloOpts()));
   wireVs();
   $('mClassic').onclick = () => setupFor('classic'); $('mCapitals').onclick = () => setupFor('capitals');
   $('mSurvival').onclick = () => setupFor('survival'); $('mRush').onclick = () => setupFor('rush');
@@ -309,7 +324,7 @@ function wire() {
   $('mUnits').onclick = () => { store.miles = !store.miles; save(); refreshMenu(); };
   $('oShare').onclick = () => vs ? share(vsShare(), pageUrl()) : share(G.shareText(db, game, store.miles), game.mode === 'daily' ? pageUrl() : pageUrl() + '#' + G.challengeCode(game));
   $('oChallenge').onclick = () => share('Can you beat ' + (game.mode === 'survival' ? G.finalScore(game) + ' cities' : game.rounds === Infinity ? num(game.total) + ' points' : G.percent(game) + '%') + ' at Whereabouts? Same cities:', pageUrl() + '#' + G.challengeCode(game));
-  $('oAgain').onclick = () => vs ? vsLobby() : game.mode === 'daily' ? setupFor('classic') : start({ mode: game.mode, region: game.region, tier: game.tier, seed: G.randomSeed() });
+  $('oAgain').onclick = () => vs ? vsLobby() : game.mode === 'daily' ? setupFor('classic') : start(fresh({ mode: game.mode, region: game.region, tier: game.tier }));
   $('oMenu').onclick = () => { vsLeave(); game = null; map.setMarks([]); map.fit(G.regionBox(db, 'world'), 500); show('menu'); };
   addEventListener('resize', () => { map.resize(); measure(); });
   addEventListener('keydown', e => {
@@ -380,7 +395,7 @@ function wireVs() {
   $('lStart').onclick = () => {
     if (!vs || !vs.host || active().length < 2) return;
     store.setup.vs = { region: vs.opts.region, tier: vs.opts.tier, secs: vs.opts.secs }; save();
-    vs.opts.seed = G.randomSeed(); vs.playing = true; vs.revealed = false; vs.guesses = [];
+    vs.opts.seed = fresh(vs.opts).seed; vs.playing = true; vs.revealed = false; vs.guesses = [];
     vsDeliver({ t: 'start', opts: vs.opts, players: vs.players.map(p => ({ name: p.name, gone: !!p.gone })) });
     hostDeadline();
   };
