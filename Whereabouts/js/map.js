@@ -11,7 +11,7 @@ const ease = t => t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2;
 
 export class MapView {
   // levels: the country shapes from finest to coarsest, each drawn with about half the points of the one before.
-  constructor(canvas, levels, landUrl) {
+  constructor(canvas, levels, land) {
     this.canvas = canvas; this.ctx = canvas.getContext('2d');
     // Each ring as points on the ball, with the middle of it and how far it reaches, to skip those out of sight.
     this.levels = levels.map(shapes => shapes.map(s => ({ id: s.id, rings: s.rings.map(r => {
@@ -31,7 +31,7 @@ export class MapView {
     this.pad = { top: 0, bottom: 0 };
     this.onTap = null; this.onMove = null;
     this.anim = null; this.dirty = true;
-    this.skin = landUrl ? makeSkin(landUrl, () => { this.dirty = true; }) : null;
+    this.skin = land ? makeSkin(land, () => { this.dirty = true; }) : null;
     this.listen();
     const loop = now => { this.frame(now); requestAnimationFrame(loop); };
     requestAnimationFrame(loop);
@@ -301,8 +301,12 @@ export class MapView {
 }
 
 // The picture of the Earth wrapped round the ball. For each pixel of the globe's face the program works out
-// which place is seen there and looks up its colour. Without WebGL the land is one plain colour.
-function makeSkin(url, onready) {
+// which place is seen there and looks up its colour. The picture comes as a small one of the whole world,
+// shown first and while the globe is small, and two large halves (west and east) for everything closer.
+// Closer still than the picture has detail for, fine grain is added so the land does not go to a smooth blur.
+// Without WebGL the land is one plain colour.
+const HALF = 2700; // the width of each large half, in its own pixels
+function makeSkin(urls, onready) {
   const canvas = document.createElement('canvas');
   const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false });
   if (!gl) return null;
@@ -312,10 +316,18 @@ function makeSkin(url, onready) {
   gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, `
     #ifdef GL_FRAGMENT_PRECISION_HIGH
     precision highp float;
+    #define FINE 1
     #else
     precision mediump float;
     #endif
-    uniform vec2 uC; uniform float uR; uniform float uF; uniform mat3 uM; uniform sampler2D uT;
+    uniform vec2 uC; uniform float uR; uniform float uF; uniform float uBig; uniform float uGrain; uniform mat3 uM;
+    uniform sampler2D uS; uniform sampler2D uW; uniform sampler2D uE;
+    float hash(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+    float noise(vec3 p) {
+      vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(mix(hash(i), hash(i + vec3(1, 0, 0)), f.x), mix(hash(i + vec3(0, 1, 0)), hash(i + vec3(1, 1, 0)), f.x), f.y),
+                 mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+    }
     void main() {
       vec2 p = (gl_FragCoord.xy - uC) / uR;
       float r = length(p);
@@ -328,7 +340,20 @@ function makeSkin(url, onready) {
         v = vec3(p * (sin(c) / max(r, 1e-6)), cos(c));
       }
       vec3 w = uM * v;
-      gl_FragColor = vec4(texture2D(uT, vec2(atan(w.x, w.z) / 6.2831853 + 0.5, 0.5 - asin(clamp(w.y, -1.0, 1.0)) / 3.14159265)).rgb, 1.0);
+      vec2 uv = vec2(atan(w.x, w.z) / 6.2831853 + 0.5, 0.5 - asin(clamp(w.y, -1.0, 1.0)) / 3.14159265);
+      vec3 col;
+      if (uBig < 0.5) col = texture2D(uS, uv).rgb;
+      else {
+        float x = uv.x * 2.0, e = 0.5 / ${HALF}.0;
+        col = x < 1.0 ? texture2D(uW, vec2(clamp(x, e, 1.0 - e), uv.y)).rgb : texture2D(uE, vec2(clamp(x - 1.0, e, 1.0 - e), uv.y)).rgb;
+      }
+      #ifdef FINE
+      if (uGrain > 0.0) {
+        float n = 0.5 * noise(w * 2600.0) + 0.3 * noise(w * 6100.0) + 0.2 * noise(w * 14000.0);
+        col *= 1.0 + uGrain * (n - 0.5);
+      }
+      #endif
+      gl_FragColor = vec4(col, 1.0);
     }`));
   gl.linkProgram(prog);
   if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
@@ -337,25 +362,38 @@ function makeSkin(url, onready) {
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
   const at = gl.getAttribLocation(prog, 'p');
   gl.enableVertexAttribArray(at); gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
-  const uC = gl.getUniformLocation(prog, 'uC'), uR = gl.getUniformLocation(prog, 'uR'), uM = gl.getUniformLocation(prog, 'uM'), uF = gl.getUniformLocation(prog, 'uF');
+  const u = {};
+  for (const n of ['uC', 'uR', 'uF', 'uBig', 'uGrain', 'uM', 'uS', 'uW', 'uE']) u[n] = gl.getUniformLocation(prog, n);
+  gl.uniform1i(u.uS, 0); gl.uniform1i(u.uW, 1); gl.uniform1i(u.uE, 2);
+  let big = 0, lost = false;
   const skin = { canvas, ready: false, render(w, h, cx, cy, r, m, flat) {
     if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
     gl.viewport(0, 0, w, h);
     // The nine numbers go in row by row and WebGL reads them column by column, which turns the matrix
     // over: just what is wanted, since the program goes from the screen back to the place.
-    gl.uniform2f(uC, cx, cy); gl.uniform1f(uR, r); gl.uniform1f(uF, flat); gl.uniformMatrix3fv(uM, false, new Float32Array(m));
+    gl.uniform2f(u.uC, cx, cy); gl.uniform1f(u.uR, r); gl.uniform1f(u.uF, flat); gl.uniformMatrix3fv(u.uM, false, new Float32Array(m));
+    // The large halves once they have arrived and the globe is big enough to show more than the small one holds.
+    gl.uniform1f(u.uBig, big === 2 && r > 250 ? 1 : 0);
+    // Grain comes in once a pixel of the picture covers more than two on the screen.
+    const stretch = 2 * Math.PI * r / (2 * HALF);
+    gl.uniform1f(u.uGrain, big === 2 ? 0.2 * Math.max(0, Math.min(1, (stretch - 2) / 6)) : 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   } };
-  const img = new Image();
-  img.onload = () => {
-    if (gl.isContextLost()) return;
-    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    skin.ready = true; onready();
+  const load = (url, unit, repeat, done) => {
+    const img = new Image();
+    img.onload = () => {
+      if (lost || gl.isContextLost()) return;
+      gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, img);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, repeat ? gl.REPEAT : gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      done(); onready();
+    };
+    img.src = url;
   };
-  img.src = url;
-  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); skin.ready = false; onready(); });
+  load(urls.small, 0, true, () => { skin.ready = true; });
+  // The halves are only worth their memory where the chip can hold them.
+  if (gl.getParameter(gl.MAX_TEXTURE_SIZE) >= HALF) { load(urls.west, 1, false, () => { big++; }); load(urls.east, 2, false, () => { big++; }); }
+  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); lost = true; skin.ready = false; onready(); });
   return skin;
 }

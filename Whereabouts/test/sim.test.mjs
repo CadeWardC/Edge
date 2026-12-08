@@ -59,14 +59,16 @@ test('the map shapes', () => {
 });
 
 test('scoring', () => {
-  assert.equal(G.points(0), 1000);
-  assert.equal(G.points(50), 1000);
-  assert.ok(G.points(51) < 1000 && G.points(51) > 990);
-  let last = 1001;
-  for (let km = 0; km < 20000; km += 137) { const p = G.points(km); assert.ok(p <= last && p >= 0); last = p; }
-  assert.ok(G.points(10000) < 5);
+  assert.equal(G.points(0), 100);
+  assert.equal(G.points(50), 100);
+  assert.equal(G.points(60), 99);
+  assert.equal(G.points(500), 74); assert.equal(G.points(2000), 27);
+  let last = 101;
+  for (let km = 0; km < 20000; km += 137) { const p = G.points(km); assert.ok(p <= last && p >= 0 && Number.isInteger(p)); last = p; }
+  assert.equal(G.points(10000), 0);
   assert.ok(G.points(100, 100) < G.points(100, 1500), 'a small region is stricter');
-  assert.deepEqual([1000, 800, 500, 200, 0].map(G.grade), ['🎯', '🟢', '🟡', '🟠', '🔴']);
+  assert.deepEqual([100, 80, 50, 20, 0].map(G.grade), ['🎯', '🟢', '🟡', '🟠', '🔴']);
+  assert.equal(G.WEIGHTS.reduce((a, w) => a + w * G.MAX_POINTS, 0), G.MAX_TOTAL, 'a perfect five is 1,000');
 });
 
 test('pools', () => {
@@ -87,11 +89,16 @@ test('a game of five', () => {
   const seen = [];
   while (!g.over) {
     seen.push(g.current);
-    assert.equal(G.guess(g, g.current.lat, g.current.lon).points, 1000);
+    const r = G.guess(g, g.current.lat, g.current.lon);
+    assert.equal(r.points, 100); assert.equal(r.weight, G.WEIGHTS[g.round]);
     assert.equal(G.guess(g, 0, 0), null, 'one guess a round');
     G.next(g);
   }
-  assert.equal(g.results.length, 5); assert.equal(g.total, 5000);
+  assert.equal(g.results.length, 5); assert.equal(g.total, 1000); assert.equal(G.percent(g), 100);
+  // Later cities count for more: a miss on the last costs three times a miss on the first.
+  const late = G.createGame(db, { mode: 'classic', region: 'world', tier: 'known', seed: 'abc' }), early = G.createGame(db, { mode: 'classic', region: 'world', tier: 'known', seed: 'abc' });
+  for (let i = 0; i < 5; i++) { const c = late.current; G.guess(late, i === 4 ? -c.lat : c.lat, i === 4 ? c.lon + 180 : c.lon); G.guess(early, i === 0 ? -c.lat : c.lat, i === 0 ? c.lon + 180 : c.lon); G.next(late); G.next(early); }
+  assert.equal(late.total, 700); assert.equal(early.total, 900); assert.equal(G.percent(late), 70);
   assert.equal(new Set(seen.map(c => c.cc)).size, 5, 'five different countries');
   const again = G.createGame(db, { mode: 'classic', region: 'world', tier: 'known', seed: 'abc' });
   assert.equal(again.current.i, seen[0].i, 'the same seed asks for the same cities');
@@ -103,7 +110,7 @@ test('a game of five', () => {
 test('hints', () => {
   const g = G.createGame(db, { mode: 'classic', region: 'world', tier: 'famous', seed: 'h' });
   assert.ok(G.useHint(g));
-  assert.equal(G.guess(g, g.current.lat, g.current.lon).points, 500);
+  assert.equal(G.guess(g, g.current.lat, g.current.lon).points, 50);
   G.next(g);
   assert.equal(g.hint, false, 'a hint lasts one round');
   assert.equal(G.createGame(db, { mode: 'classic', region: 'FR', tier: 'known', seed: 'h' }).canHint, false, 'no hint inside one country');
@@ -152,6 +159,7 @@ test('rush', () => {
   const seen = new Set();
   for (let i = 0; i < 300; i++) { seen.add(g.current.i); G.guess(g, 48, 10); G.next(g); }
   assert.ok(!g.over && seen.size >= Math.min(300, G.pool(db, 'c2', 'known').length), 'no repeats until the pool runs out: ' + seen.size);
+  assert.ok(g.results.every(r => r.weight === 1), 'no weights outside a game of five');
   G.finish(g); assert.ok(g.over); assert.equal(G.guess(g, 0, 0), null);
 });
 
@@ -174,7 +182,7 @@ test('words and links', () => {
   for (const bad of ['', '#c=daily.world.known.x', '#c=classic.ZZ.known.x', '#c=classic.world.nope.x', '#c=capitals.FR.capitals.x', '#c=classic.world.capitals.x', '#c=classic.world.known.<script>'])
     assert.equal(G.parseChallenge(db, bad), null, bad);
   while (!g.over) { G.guess(g, g.current.lat, g.current.lon); G.next(g); }
-  assert.match(G.shareText(db, g), /Free roam · Deep cuts · Japan\n5,000 \/ 5,000\n🎯🎯🎯🎯🎯/);
+  assert.match(G.shareText(db, g), /Free roam · Deep cuts · Japan\n100% · 1000 \/ 1,000\n🎯🎯🎯🎯🎯/);
   assert.equal(G.bestKey(g), 'classic.JP.deep');
 });
 

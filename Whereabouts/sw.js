@@ -7,7 +7,7 @@ const V = VERSION === 'dev' ? '' : '?v=' + VERSION;
 const ASSETS = [
   './', 'index.html', 'manifest.webmanifest',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/apple-touch-icon.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
-  ...['css/style.css', 'js/main.js', 'js/game.js', 'js/geo.js', 'js/map.js', 'js/net.js', 'lib/peerjs.min.js', 'data/cities.txt', 'data/countries.json', 'data/world.json', 'data/land.jpg'].map(u => u + V),
+  ...['css/style.css', 'js/main.js', 'js/game.js', 'js/geo.js', 'js/map.js', 'js/net.js', 'lib/peerjs.min.js', 'data/cities.txt', 'data/countries.json', 'data/world.json', 'data/land-s.jpg', 'data/land-w.jpg', 'data/land-e.jpg'].map(u => u + V),
 ];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));

@@ -8,10 +8,17 @@ const V = new URL(import.meta.url).search; // ?v=release, so the data comes from
 const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const num = n => n.toLocaleString('en');
+const pctOf = total => Math.round(total / G.MAX_TOTAL * 100) + '%';
 
 // ---- what is remembered ----
 const KEY = 'whereabouts.v1';
 const store = Object.assign({ miles: false, daily: {}, progress: null, best: {}, games: 0, setup: {}, name: '' }, (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })());
+// Scores used to be points out of 1,000 a city. Daily games already played are turned into percentages, and
+// the old bests, which the new scores could never reach, are let go.
+if (store.scale !== 2) {
+  for (const d of Object.values(store.daily)) { d.pts = d.pts.map(p => Math.round(p / 10)); d.total = d.pts.reduce((a, p, i) => a + p * G.WEIGHTS[i], 0); }
+  store.best = {}; store.scale = 2;
+}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(store)); } catch { /* private browsing: play on without saving */ } };
 
 let db, map, game = null, timer = null, clock = 0, autoNext = 0, setupMode = 'classic';
@@ -33,7 +40,7 @@ function toast(text, ms = 2200) { const t = $('toast'); t.textContent = text; t.
 
 function refreshMenu() {
   const t = today(), done = store.daily[t], going = store.progress && store.progress.date === t && store.progress.guesses.length;
-  $('mDailySub').textContent = done ? 'Played: ' + num(done.total) + ' points. Back tomorrow!' : going ? 'Carry on: city ' + (going + 1) + ' of ' + G.ROUNDS : 'Daily #' + G.dayNumber(t) + ' · the same five cities for everyone';
+  $('mDailySub').textContent = done ? 'Played: ' + pctOf(done.total) + '. Back tomorrow!' : going ? 'Carry on: city ' + (going + 1) + ' of ' + G.ROUNDS : 'Daily #' + G.dayNumber(t) + ' · the same five cities for everyone';
   const last = soloOpts();
   $('mSoloSub').textContent = 'Five new cities · ' + G.regionName(db, last.region) + ' · ' + G.TIERS[last.tier].name;
   $('name').value = store.name;
@@ -113,7 +120,7 @@ function measure() {
 
 function showRound() {
   const c = game.current, country = db.countries[c.cc];
-  $('askRound').textContent = game.rounds === Infinity ? (game.mode === 'rush' ? 'Rush · city ' : 'City ') + (game.round + 1) : 'City ' + (game.round + 1) + ' of ' + game.rounds;
+  $('askRound').textContent = game.rounds === Infinity ? (game.mode === 'rush' ? 'Rush · city ' : 'City ') + (game.round + 1) : 'City ' + (game.round + 1) + ' of ' + game.rounds + (G.weightOf(game) > 1 ? ' · counts ×' + G.weightOf(game) : '');
   $('askCity').textContent = G.cityLabel(c);
   $('askWhere').textContent = (country.flag ? country.flag + ' ' : '') + country.name;
   $('score').textContent = num(G.finalScore(game));
@@ -154,7 +161,7 @@ function showResult(res, marks) {
   $('guessBar').hidden = true; $('result').hidden = false; $('result').classList.toggle('quick', rush);
   $('rDist').textContent = res.skipped ? 'Out of time' : res.points === G.MAX_POINTS || (res.hint && res.points === G.MAX_POINTS / 2) ? 'Bullseye! ' + G.fmtDist(res.km, store.miles) : G.fmtDist(res.km, store.miles) + ' away';
   $('rPts').className = res.miss ? 'miss' : '';
-  $('rPts').textContent = game.mode === 'survival' ? (res.miss ? 'Too far: a life lost' : 'Safe') : '+' + num(res.points) + (res.hint ? ' (hint)' : '');
+  $('rPts').textContent = game.mode === 'survival' ? (res.miss ? 'Too far: a life lost' : 'Safe') : res.points + '%' + (res.weight > 1 ? ' ×' + res.weight : '') + (res.hint ? ' (hint)' : '');
   const country = db.countries[c.cc];
   $('rFact').textContent = G.cityLabel(c) + (c.cap ? ' is the capital of ' + country.name : ' is in ' + country.name) + (c.pop ? ', with about ' + G.fmtPop(c.pop) + ' people.' : '.');
   $('nextBtn').textContent = game.over ? (vs ? 'See who won' : 'See how you did') : 'Next city';
@@ -203,13 +210,13 @@ function end(fresh) {
     save();
   }
   $('oKind').textContent = G.gameTitle(db, g);
-  $('oTitle').textContent = g.mode === 'survival' ? score + (score === 1 ? ' city found' : ' cities found') : num(g.total) + (g.rounds === Infinity ? ' points' : ' / ' + num(G.ROUNDS * G.MAX_POINTS));
+  $('oTitle').textContent = g.mode === 'survival' ? score + (score === 1 ? ' city found' : ' cities found') : g.rounds === Infinity ? num(g.total) + ' points' : G.percent(g) + '%';
   const s = G.streak(store.daily, today());
-  $('oSub').textContent = record ? 'A new best for this game!' : g.mode === 'daily' ? (s > 1 ? s + ' days in a row. ' : '') + 'A new five arrives at midnight.' : g.mode === 'rush' ? g.results.length + ' cities in ' + G.RUSH_SECONDS + ' seconds' : g.mode === 'survival' ? 'Out of lives after ' + g.results.length + ' cities' : verdict(g.total);
+  $('oSub').textContent = record ? 'A new best for this game!' : g.mode === 'daily' ? (s > 1 ? s + ' days in a row. ' : '') + g.total + ' of ' + num(G.MAX_TOTAL) + ' points. A new five arrives at midnight.' : g.mode === 'rush' ? g.results.length + ' cities in ' + G.RUSH_SECONDS + ' seconds' : g.mode === 'survival' ? 'Out of lives after ' + g.results.length + ' cities' : g.total + ' of ' + num(G.MAX_TOTAL) + ' points. ' + verdict(G.percent(g));
   const rows = $('oRows'); rows.textContent = '';
   const shown = g.results.length > 8 ? g.results.slice().sort((a, b) => a.km - b.km).slice(0, 8) : g.results;
   if (shown !== g.results) rows.append(row('Your closest pins', '', '', ''));
-  for (const r of shown) rows.append(row(G.grade(r.points) + ' ' + G.cityLabel(r.city), db.countries[r.city.cc].name, r.skipped ? 'no pin' : G.fmtDist(r.km, store.miles), g.mode === 'survival' ? (r.miss ? '✗' : '✓') : num(r.points)));
+  for (const r of shown) rows.append(row(G.grade(r.points) + ' ' + G.cityLabel(r.city), db.countries[r.city.cc].name, r.skipped ? 'no pin' : G.fmtDist(r.km, store.miles), g.mode === 'survival' ? (r.miss ? '✗' : '✓') : r.points + '%' + (r.weight > 1 ? ' ×' + r.weight : '')));
   $('oChallenge').hidden = g.mode === 'daily' || !!vs;
   $('oAgain').hidden = !!vs && !vs.host;
   $('oAgain').textContent = vs ? 'Play again' : g.mode === 'daily' ? 'Play Free roam' : 'New game';
@@ -221,7 +228,7 @@ function end(fresh) {
   measure();
   if (marks.length) map.fitPoints(marks.flatMap(r => r.skipped ? [[r.city.lat, r.city.lon]] : [[r.lat, r.lon], [r.city.lat, r.city.lon]]), 900);
 }
-const verdict = t => t >= 4800 ? 'You could draw the map yourself.' : t >= 4000 ? 'A seasoned navigator.' : t >= 3000 ? 'You know your way around.' : t >= 1800 ? 'A few wrong turns.' : 'Lost, but in interesting places.';
+const verdict = t => t >= 96 ? 'You could draw the map yourself.' : t >= 80 ? 'A seasoned navigator.' : t >= 60 ? 'You know your way around.' : t >= 36 ? 'A few wrong turns.' : 'Lost, but in interesting places.';
 function row(name, sub, far, pts, button) {
   const d = el('div'), who = el('div', 'who');
   who.append(el('b', '', name)); if (sub) who.append(el('span', '', sub));
@@ -242,14 +249,14 @@ function showDays() {
   const stats = $('dStats'); stats.textContent = '';
   const stat = (n, label) => { const d = el('div'); d.append(el('b', '', n), el('span', '', label)); stats.append(d); };
   stat(G.streak(store.daily, t), 'day streak'); stat(days.length, 'dailies played');
-  stat(days.length ? num(Math.round(days.reduce((a, d) => a + d.total, 0) / days.length)) : '–', 'daily average'); stat(store.games, 'games in all');
+  stat(days.length ? pctOf(days.reduce((a, d) => a + d.total, 0) / days.length) : '–', 'daily average'); stat(store.games, 'games in all');
   for (let i = 0; i < 8; i++) {
     const date = G.addDays(t, -i), done = store.daily[date], n = G.dayNumber(date);
     const label = (i === 0 ? 'Today' : i === 1 ? 'Yesterday' : new Date(date + 'T12:00').toLocaleDateString('en', { weekday: 'long', day: 'numeric', month: 'short' }));
     let b = null;
     if (!done) { b = el('button', '', store.progress && store.progress.date === date ? 'Carry on' : 'Play'); b.onclick = () => startDaily(date); }
-    else if (i === 0) { b = el('button', '', 'Share'); b.onclick = () => share('Whereabouts · Daily #' + n + '\n' + num(done.total) + ' / ' + num(G.ROUNDS * G.MAX_POINTS) + '\n' + done.pts.map(G.grade).join(''), pageUrl()); }
-    list.append(row(label, n > 0 ? 'Daily #' + n : '', done ? done.pts.map(G.grade).join('') : '', done ? num(done.total) : '', b));
+    else if (i === 0) { b = el('button', '', 'Share'); b.onclick = () => share('Whereabouts · Daily #' + n + '\n' + pctOf(done.total) + ' · ' + done.total + ' / ' + num(G.MAX_TOTAL) + '\n' + done.pts.map(G.grade).join(''), pageUrl()); }
+    list.append(row(label, n > 0 ? 'Daily #' + n : '', done ? done.pts.map(G.grade).join('') : '', done ? pctOf(done.total) : '', b));
   }
   const best = $('dBest'); best.textContent = '';
   const keys = Object.keys(store.best).filter(k => k !== 'daily').sort((a, b) => store.best[b] - store.best[a]);
@@ -257,7 +264,7 @@ function showDays() {
   for (const k of keys.slice(0, 12)) {
     const [mode, region, tier] = k.split('.');
     if (!G.MODES[mode] || !G.validRegion(db, region) || !G.TIERS[tier]) continue;
-    best.append(row(G.MODES[mode].name + (mode === 'classic' || mode === 'rush' ? ' · ' + G.TIERS[tier].name : ''), G.regionName(db, region), '', num(store.best[k]) + (mode === 'survival' ? ' found' : '')));
+    best.append(row(G.MODES[mode].name + (mode === 'classic' || mode === 'rush' ? ' · ' + G.TIERS[tier].name : ''), G.regionName(db, region), '', (mode === 'survival' ? store.best[k] + ' found' : mode === 'rush' ? num(store.best[k]) : pctOf(store.best[k]))));
   }
   show('days');
 }
@@ -270,10 +277,10 @@ function wire() {
   $('hint').onclick = () => {
     if (!game || game.guessed || !G.useHint(game)) return;
     const country = db.countries[game.current.cc];
-    map.setHighlight(country.id); $('hint').disabled = true; $('hint').textContent = 'Half points';
+    map.setHighlight(country.id); $('hint').disabled = true; $('hint').textContent = 'Half score';
     // The globe turns to face the country, from far enough off not to give the city away.
     if (country.count >= 5 && game.region === 'world') { const box = G.regionBox(db, game.current.cc); map.fitPoints([[box.s, box.w], [box.n, box.e], [box.s, box.e], [box.n, box.w]], 700, 2.2); }
-    toast(country.name + ' is lit up. Half points this round.');
+    toast(country.name + ' is lit up. Half the score this round.');
   };
   $('quit').onclick = () => {
     if (game && !game.over && (vs || (game.results.length && game.mode !== 'daily')) && !confirm('Leave this game?')) return;
@@ -290,7 +297,7 @@ function wire() {
   $('sBack').onclick = () => show('menu');
   $('mUnits').onclick = () => { store.miles = !store.miles; save(); refreshMenu(); };
   $('oShare').onclick = () => vs ? share(vsShare(), pageUrl()) : share(G.shareText(db, game, store.miles), game.mode === 'daily' ? pageUrl() : pageUrl() + '#' + G.challengeCode(game));
-  $('oChallenge').onclick = () => share('Can you beat ' + (game.mode === 'survival' ? G.finalScore(game) + ' cities' : num(game.total) + ' points') + ' at Whereabouts? Same cities:', pageUrl() + '#' + G.challengeCode(game));
+  $('oChallenge').onclick = () => share('Can you beat ' + (game.mode === 'survival' ? G.finalScore(game) + ' cities' : game.rounds === Infinity ? num(game.total) + ' points' : G.percent(game) + '%') + ' at Whereabouts? Same cities:', pageUrl() + '#' + G.challengeCode(game));
   $('oAgain').onclick = () => vs ? vsLobby() : game.mode === 'daily' ? setupFor('classic') : start({ mode: game.mode, region: game.region, tier: game.tier, seed: G.randomSeed() });
   $('oMenu').onclick = () => { vsLeave(); game = null; map.setMarks([]); map.fit(G.regionBox(db, 'world'), 500); show('menu'); };
   addEventListener('resize', () => { map.resize(); measure(); });
@@ -530,7 +537,7 @@ function vsReveal(guesses) {
     if (p.gone && !g) return;
     if (!g || !Number.isFinite(g.lat) || !Number.isFinite(g.lon)) { round.push({ i, km: null, pts: 0 }); return; }
     const km = i === vs.me ? res.km : kmBetween(g.lat, g.lon, c.lat, c.lon), pts = i === vs.me ? res.points : G.points(km, game.scaleKm);
-    vs.totals[i] += pts; round.push({ i, km, pts });
+    vs.totals[i] += pts * res.weight; round.push({ i, km, pts });
     marks.push({ lat: g.lat, lon: g.lon, tlat: c.lat, tlon: c.lon, col: COLORS[i % 4], who: i === vs.me ? 'You' : p.name, plain: true, mine: i === vs.me });
   });
   vs.history.push(round);
@@ -540,7 +547,7 @@ function vsReveal(guesses) {
   showResult(res, marks);
   const rows = $('rRows'); rows.textContent = '';
   for (const r of round.sort((a, b) => b.pts - a.pts || (a.km == null) - (b.km == null) || a.km - b.km)) {
-    const d = row((r.i === vs.me ? 'You' : vs.players[r.i].name), '', r.km == null ? 'no pin' : G.fmtDist(r.km, store.miles), '+' + num(r.pts) + '  ·  ' + num(vs.totals[r.i]));
+    const d = row((r.i === vs.me ? 'You' : vs.players[r.i].name), '', r.km == null ? 'no pin' : G.fmtDist(r.km, store.miles), r.pts + '%  ·  ' + num(vs.totals[r.i]));
     const dot = el('span', 'dot'); dot.style.background = COLORS[r.i % 4]; d.prepend(dot); rows.append(d);
   }
   $('score').textContent = num(vs.totals[vs.me]);
@@ -553,12 +560,12 @@ function vsEnd(rows) {
   $('oTitle').textContent = tie ? 'A tie!' : top.i === vs.me ? 'You win!' : top.name + ' wins';
   $('oSub').textContent = vs.host ? 'Play again takes everyone back to the room.' : 'Waiting for ' + vs.players[0].name + ' to start another.';
   const mine = [...rows.children]; rows.textContent = '';
-  for (const r of rank) { const d = row(r.name, '', '', num(r.total)); const dot = el('span', 'dot'); dot.style.background = COLORS[r.i % 4]; d.prepend(dot); rows.append(d); }
+  for (const r of rank) { const d = row(r.name, '', pctOf(r.total), num(r.total)); const dot = el('span', 'dot'); dot.style.background = COLORS[r.i % 4]; d.prepend(dot); rows.append(d); }
   rows.append(...mine);
 }
 function vsShare() {
   const rank = vsRanking();
-  return 'Whereabouts · ' + G.gameTitle(db, game).replace(/^Free roam · /, '') + '\n' + rank.map((r, n) => (n === 0 && (rank.length < 2 || rank[1].total < r.total) ? '🏆 ' : '') + (r.i === vs.me ? myName() : r.name) + ' ' + num(r.total)).join('\n');
+  return 'Whereabouts · ' + G.gameTitle(db, game).replace(/^Free roam · /, '') + '\n' + rank.map((r, n) => (n === 0 && (rank.length < 2 || rank[1].total < r.total) ? '🏆 ' : '') + (r.i === vs.me ? myName() : r.name) + ' ' + pctOf(r.total)).join('\n');
 }
 
 // ---- start up ----
@@ -567,7 +574,7 @@ async function boot() {
     const get = async (f, json) => { const r = await fetch('data/' + f + V); if (!r.ok) throw new Error(f + ' ' + r.status); return json ? r.json() : r.text(); };
     const [cities, info, world] = await Promise.all([get('cities.txt'), get('countries.json', true), get('world.json', true)]);
     db = G.parseData(cities, info);
-    map = new MapView($('map'), [1, 2, 4, 8].map(step => decodeWorld(world, step)), 'data/land.jpg' + V);
+    map = new MapView($('map'), [1, 2, 4, 8].map(step => decodeWorld(world, step)), { small: 'data/land-s.jpg' + V, west: 'data/land-w.jpg' + V, east: 'data/land-e.jpg' + V });
     map.resize(); map.fit(G.regionBox(db, 'world'), 0);
     wire();
     if (!challenge()) show('menu');

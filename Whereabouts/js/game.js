@@ -4,7 +4,10 @@
 import { distanceKm } from './geo.js';
 
 export const EPOCH = '2026-12-08'; // the date of daily game number 1
-export const ROUNDS = 5, MAX_POINTS = 1000, RUSH_SECONDS = 90, LIVES = 3;
+export const ROUNDS = 5, MAX_POINTS = 100, RUSH_SECONDS = 90, LIVES = 3;
+// A pin scores from 0 to 100 per cent. In a game of five the later cities count for more: the third twice,
+// the fourth and fifth three times, which makes a perfect game 1,000 points.
+export const WEIGHTS = [1, 1, 2, 3, 3], MAX_TOTAL = 1000;
 
 export const TIERS = {
   famous: { name: 'Headliners', blurb: 'The giants: cities of millions and the big capitals.', pop: 1500000, capPop: 500000, top: 10 },
@@ -85,13 +88,16 @@ export function regionBox(db, region) {
 }
 
 // ---- scoring ----
-// Full marks inside the bullseye (a thirtieth of the scale: 50 km on the world map), then an even fade:
-// every further `scaleKm` away cuts the points to about 37%.
+// 100% inside the bullseye (a thirtieth of the scale: 50 km on the world map), then an even fade:
+// every further `scaleKm` away cuts the score to about 37% of what it was.
 export function points(km, scaleKm = 1500) {
   const bull = scaleKm / 30;
   return km <= bull ? MAX_POINTS : Math.round(MAX_POINTS * Math.exp(-(km - bull) / scaleKm));
 }
-export const grade = pts => pts >= 950 ? '🎯' : pts >= 750 ? '🟢' : pts >= 450 ? '🟡' : pts >= 150 ? '🟠' : '🔴';
+export const grade = pct => pct >= 95 ? '🎯' : pct >= 75 ? '🟢' : pct >= 45 ? '🟡' : pct >= 15 ? '🟠' : '🔴';
+export const weightOf = g => g.rounds === ROUNDS ? WEIGHTS[g.round] : 1;
+// A game of five as one percentage: its points out of 1,000.
+export const percent = g => Math.round(g.total / MAX_TOTAL * 100);
 // How far off a Survival guess may be: generous at first, tighter every round.
 export const survivalLimit = (round, scaleKm = 1500) => Math.round(Math.max(scaleKm * 0.2, scaleKm * 1.6 * 0.93 ** round));
 const survivalTier = round => round < 4 ? 'famous' : round < 12 ? 'known' : 'deep';
@@ -140,26 +146,26 @@ function deal(g) {
   g.hint = false; g.guessed = false;
   g.limitKm = g.mode === 'survival' ? survivalLimit(g.round, g.scaleKm) : null;
 }
-// A hint shows the country and halves the round's points.
+// A hint shows the country and halves the round's score.
 export function useHint(g) { if (g.canHint && !g.guessed) g.hint = true; return g.hint; }
 export function guess(g, lat, lon) {
   if (g.over || g.guessed) return null;
   const c = g.current, km = distanceKm(lat, lon, c.lat, c.lon);
   let pts = points(km, g.scaleKm);
   if (g.hint) pts = Math.round(pts / 2);
-  const res = { city: c, lat, lon, km, points: pts, hint: g.hint, miss: false };
+  const res = { city: c, lat, lon, km, points: pts, weight: weightOf(g), hint: g.hint, miss: false };
   if (g.mode === 'survival') {
     res.miss = km > g.limitKm; res.limitKm = g.limitKm;
     if (res.miss) g.lives--;
   }
-  g.results.push(res); g.total += pts; g.guessed = true;
+  g.results.push(res); g.total += pts * res.weight; g.guessed = true;
   if (g.round + 1 >= g.rounds || g.lives === 0) g.over = true;
   return res;
 }
 // A round that ends with no pin on the map (the clock ran out in a game against friends) scores nothing.
 export function skip(g) {
   if (g.over || g.guessed) return null;
-  const res = { city: g.current, lat: null, lon: null, km: null, points: 0, hint: false, miss: false, skipped: true };
+  const res = { city: g.current, lat: null, lon: null, km: null, points: 0, weight: weightOf(g), hint: false, miss: false, skipped: true };
   g.results.push(res); g.guessed = true;
   if (g.round + 1 >= g.rounds) g.over = true;
   return res;
@@ -206,7 +212,7 @@ export function shareText(db, g, miles) {
   if (g.mode === 'survival') return head + '\n' + finalScore(g) + ' cities found before the map beat me';
   if (g.mode === 'rush') return head + '\n' + g.total.toLocaleString('en') + ' points from ' + g.results.length + ' cities in ' + RUSH_SECONDS + ' seconds';
   const best = Math.min(...g.results.map(r => r.km));
-  return head + '\n' + g.total.toLocaleString('en') + ' / ' + (ROUNDS * MAX_POINTS).toLocaleString('en') + '\n' + g.results.map(r => grade(r.points)).join('') + '\nClosest pin: ' + fmtDist(best, miles);
+  return head + '\n' + percent(g) + '% · ' + g.total + ' / ' + MAX_TOTAL.toLocaleString('en') + '\n' + g.results.map(r => grade(r.points)).join('') + '\nClosest pin: ' + fmtDist(best, miles);
 }
 
 // ---- challenge links: the part after # in the address ----
