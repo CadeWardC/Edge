@@ -40,6 +40,7 @@ final class Coach: ObservableObject {
     private var cacheOrder: [String] = []
     private var meter: Timer?
     private var target = ""
+    private var targetSyllables: [Pinyin.Syllable]?
     /// Bumped whenever something new starts, so an older request knows it was overtaken.
     private var token = 0
     private var work: Task<Void, Never>?
@@ -54,6 +55,9 @@ final class Coach: ObservableObject {
 
     /// Says Chinese aloud and returns once it has finished. False if something else interrupted it.
     /// `voice` picks one of the model's speakers instead of the one chosen in Settings.
+    /// Lessons speak a little slower at first and faster later on (see `Learner.stage`).
+    static var pace: Double { [0.9, 1.0, 1.1, 1.2][min(3, max(0, Learner.shared.stage))] }
+
     @discardableResult
     func speak(_ text: String, slow: Bool = false, voice: Int? = nil) async -> Bool {
         stop()
@@ -66,11 +70,11 @@ final class Coach: ObservableObject {
         let rate = speechRate
         await withCheckedContinuation { (cont: CheckedContinuation<Void, Never>) in
             if let samples, !samples.isEmpty {
-                audio.setPlaybackRate(slow ? 0.7 : 1)
+                audio.setPlaybackRate(slow ? 0.7 : Self.pace)
                 audio.play(samples, sampleRate: Double(SpeechEngines.ttsSampleRate))
                 audio.whenPlaybackDrained { cont.resume() }
             } else {
-                AppleSpeaker.shared.speak(text, rate: Float(slow ? rate * 0.6 : rate)) { cont.resume() }
+                AppleSpeaker.shared.speak(text, rate: Float(slow ? rate * 0.6 : rate * Self.pace)) { cont.resume() }
             }
         }
         guard mine == token else { return false }
@@ -108,11 +112,13 @@ final class Coach: ObservableObject {
     // MARK: Listening
 
     /// Opens the mic for the learner to say `target`. It closes by itself when they pause.
-    func listen(for target: String) {
+    /// `syllables` are the readings to check the tones against, when the caller knows them better than the dictionary.
+    func listen(for target: String, syllables: [Pinyin.Syllable]? = nil) {
         stop()
         attempt = nil
         problem = nil
         self.target = target
+        targetSyllables = syllables
         token += 1
         let mine = token
         Task {
@@ -165,20 +171,22 @@ final class Coach: ObservableObject {
         }
         phase = .checking
         let target = self.target
+        let known = targetSyllables
         let mine = token
         let rate = Self.inputRate
         work = Task {
             // a little silence around the speech helps the recognizer catch the first and last syllables
             let padded = [Float](repeating: 0, count: Int(rate * 0.15)) + samples + [Float](repeating: 0, count: Int(rate * 0.3))
             let heard = (try? await SpeechEngines.shared.transcribe(padded, sampleRate: rate)) ?? ""
-            let tones = await Task.detached(priority: .userInitiated) {
-                ToneChecker.check(samples: samples, sampleRate: rate, transcript: target)
+            let tones = await Task.detached(priority: .userInitiated) { () -> [ToneCheck] in
+                if let known { return ToneChecker.check(samples: samples, sampleRate: rate, syllables: known) }
+                return ToneChecker.check(samples: samples, sampleRate: rate, transcript: target)
             }.value
             guard mine == token else { return }
             attempt = Attempt(target: target, heard: heard, tones: tones, audio: samples,
                               match: Coach.match(heard: heard, target: target))
             phase = .idle
-            Study.shared.log(.spoken)
+            Learner.shared.log(.spoken)
         }
     }
 

@@ -9,6 +9,9 @@ struct SettingsView: View {
     @AppStorage("checkTones") private var checkTones = true
     @AppStorage("useNeuralEngine") private var useNeuralEngine = false
     @AppStorage("showTimings") private var showTimings = true
+    @AppStorage("pinyinMode") private var pinyinMode = "auto"
+    @AppStorage("retakePlacement") private var retakePlacement = false
+    @State private var confirmReset = false
 
     var body: some View {
         NavigationStack {
@@ -28,6 +31,23 @@ struct SettingsView: View {
 
                 BalanceSection(provider: talk.provider)
                     .id("balance-" + talk.providerRaw)
+
+                Section {
+                    Picker("Pinyin", selection: $pinyinMode) {
+                        Text("Fades as words stick").tag("auto")
+                        Text("Always").tag("always")
+                        Text("Only when I tap").tag("never")
+                    }
+                    Button("Take the placement check again") {
+                        dismiss()
+                        retakePlacement = true
+                    }
+                    Button("Start over", role: .destructive) { confirmReset = true }
+                } header: {
+                    Text("Lessons")
+                } footer: {
+                    Text("Lessons are put together on this iPhone from a list of everyday verbs and sentence patterns. No chat model or connection is needed for them. Starting over forgets what you have learned.")
+                }
 
                 Section {
                     Picker("Level", selection: $talk.levelRaw) {
@@ -100,6 +120,12 @@ struct SettingsView: View {
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("Done") { dismiss() } }
+            .confirmationDialog("Forget everything you have learned?", isPresented: $confirmReset, titleVisibility: .visible) {
+                Button("Start over", role: .destructive) {
+                    Learner.shared.startOver()
+                    dismiss()
+                }
+            }
         }
     }
 

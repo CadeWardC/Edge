@@ -247,10 +247,10 @@ final class AudioIO: @unchecked Sendable {
     /// Playback speed, 0.5...1 (1 = as generated). The pitch stays the same.
     func setPlaybackRate(_ rate: Double) {
         playQueue.async {
-            self.playbackRate = min(1, max(0.5, rate))
+            self.playbackRate = min(1.3, max(0.5, rate))
             self.timePitch.rate = Float(self.playbackRate)
             // at normal speed the voice goes straight through, untouched by the time-stretcher
-            self.timePitch.bypass = self.playbackRate >= 0.999
+            self.timePitch.bypass = abs(self.playbackRate - 1) < 0.001
         }
     }
 

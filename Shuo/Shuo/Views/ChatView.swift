@@ -34,7 +34,7 @@ struct ChatView: View {
                 }
                 controls
             }
-            .navigationTitle("Shuō 说")
+            .navigationTitle("Talk")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
@@ -202,9 +202,6 @@ private struct TurnView: View {
             }
             .overlay(alignment: turn.role == .learner ? .bottomLeading : .bottomTrailing) {
                 HStack(spacing: 6) {
-                    if turn.role == .partner && !turn.english.isEmpty {
-                        KeepButton(chinese: turn.text, english: turn.english)
-                    }
                     if !turn.audio.isEmpty || turn.role == .partner {
                         Button { talk.replay(turn) } label: {
                             Image(systemName: "speaker.wave.2.fill").font(.caption)
@@ -237,32 +234,12 @@ private struct TurnView: View {
     }
 }
 
-/// Adds a sentence to the review deck (a check mark once it is there).
-private struct KeepButton: View {
-    let chinese: String
-    let english: String
-    @EnvironmentObject private var study: Study
-
-    var body: some View {
-        Button {
-            study.add([Phrase(zh: chinese, en: english)])
-        } label: {
-            Image(systemName: study.has(chinese) ? "checkmark" : "plus").font(.caption)
-                .padding(6)
-                .background(.thinMaterial, in: Circle())
-        }
-        .disabled(study.has(chinese))
-        .accessibilityLabel(study.has(chinese) ? "In your review" : "Add to review")
-    }
-}
-
 /// "Better": how a native speaker would have said the learner's message, and why.
 private struct CorrectionCard: View {
     let correction: Correction
     let showPinyin: Bool
     let showEnglish: Bool
     @EnvironmentObject private var talk: Conversation
-    @EnvironmentObject private var study: Study
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -284,13 +261,6 @@ private struct CorrectionCard: View {
                     Image(systemName: "speaker.wave.2.fill")
                 }
                 .buttonStyle(.borderless)
-                Button {
-                    study.add([Phrase(zh: correction.better, en: correction.english.isEmpty ? correction.note : correction.english)])
-                } label: {
-                    Image(systemName: study.has(correction.better) ? "checkmark" : "plus.circle").font(.title3)
-                }
-                .buttonStyle(.borderless)
-                .disabled(study.has(correction.better))
             }
         }
         .padding(10)

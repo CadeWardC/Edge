@@ -281,7 +281,7 @@ final class Conversation: ObservableObject {
         stopFlag.set(false)
         let level = Level(rawValue: levelRaw) ?? .beginner
         let prompt = (customPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? Self.defaultPrompt : customPrompt)
-            + "\n\n" + level.guidance + "\n\n"
+            + "\n\n" + level.guidance + "\n\n" + (Learner.shared.talkHint.isEmpty ? "" : Learner.shared.talkHint + "\n\n")
             + "Format: write your reply in Chinese characters only, then a line containing only ---, then its English translation. Nothing else."
         var messages = [ChatClient.Message(role: "system", content: prompt)]
         for t in turns.suffix(16) {
@@ -391,7 +391,7 @@ final class Conversation: ObservableObject {
 
     /// The learner said something: it counts for the day's plan, and gets checked for mistakes.
     private func said(_ turnID: UUID) {
-        Study.shared.log(.talk)
+        Learner.shared.log(.talk)
         if correctMe { correct(turnID) }
     }
 

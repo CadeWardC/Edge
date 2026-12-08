@@ -1,60 +1,65 @@
-# Shuō 说: learn to speak and understand Mandarin
+# Shuō 说: learn Mandarin through its most useful verbs
 
-A separate iPhone app from Edge. Shuō gives you a plan for the day and everything to carry it out: lessons to hear
-and say back, a review that brings each phrase back before you forget it, tone drills, stories to listen to, and a
-conversation partner who answers out loud and corrects you.
+A separate iPhone app from Edge. Shuō teaches one verb at a time, every way that verb is used, and builds every
+lesson on the phone: sentences are put together fresh from a word list, so no two lessons or reviews are the same and
+none of it needs a chat model or a connection.
 
 ## What is in it
 
-- **Today:** the day's plan (review, one lesson, tones, one story, a few turns of conversation), about 20 minutes,
-  with your streak and the last seven days.
-- **Your path:** seven stages from first phrases to holding your own in conversation. Each lists what it takes
-  (lessons, phrases that have stuck, stories, tone words, things said) with your progress, and what to add outside
-  the app at that point. Today shows the stage you are on.
-- **How to learn:** nine findings from research on language learning (spaced review, recall, lots of input you mostly
-  understand, corrected speaking, tone training, shadowing, the four strands, sleep, how long it takes), how sure each
-  is, where it lives in the app, and learner videos, podcasts and tools to use alongside it.
-- **Lessons:** 25 lessons in five units, 200 things to say, each with a short note on the pattern it teaches. You
-  hear each phrase (also slowly), say it back, see whether you were understood and get a tone check of every syllable.
-  A listening quiz ends the lesson. **A lesson about anything:** type a topic, or tap one of the suggested ones, and the
-  chat model writes a lesson at your level.
-- **Review:** every phrase you have learned comes back on a spaced schedule (again, hard, good, easy). Cards alternate
-  between hearing the Chinese and saying what it means, and seeing the English and saying it in Chinese.
-- **Tones:** two-syllable words, because tones change next to each other. Hear a word and pick the tone of each
-  syllable, or say it and have it checked. With the Mandarin voice downloaded, each word can come in a different voice.
-- **Listen:** short stories read aloud with the text hidden until you want it, a tap on any sentence to hear it alone,
-  questions at the end, and an optional pause after each sentence to say it back. Five come with the app; the chat model writes more on any topic.
-- **Talk:** speak Mandarin; Shuō understands you on the phone, a DeepSeek or Kimi model replies in Mandarin (with
-  pinyin and English), the reply is spoken, and every syllable you said gets a tone check. When something you said was
-  off, a better way to say it appears under your message with the reason (**Correct my Chinese**, on by default; one
-  small extra request per message). **+** on a reply or a correction puts the sentence in your review.
+- **Learn:** the next lesson, what is due for review, and how far along you are.
+  - **A verb lesson** takes one high-use verb and up to four of its uses (打: 打电话 make a call, 打车 take a taxi,
+    打篮球 play, 打开 open), with a few nouns that go with them. You meet each use in a sentence, say it aloud and get a
+    tone check, then practise: hear a sentence and pick its meaning, build the Chinese from word tiles, say which
+    meaning the verb has here, pick the verb that belongs in a set phrase, and later say the Chinese from the English.
+  - **A pattern lesson** adds one piece of grammar (不, 吗, 了, 过, 把, 被, 得, 比, 因为…所以, 一边…一边 …) and drills
+    it with verbs you already know. Patterns start simple and get harder; sentences get longer as they come in.
+  - Uses that need a pattern (吃完 needs result complements) come back as a **More uses** lesson once it is learned.
+- **Placement check:** on first launch, sentences from each stretch of the course, harder and harder, until they are
+  too hard. You start there, and everything before it turns up in review.
+- **Review:** every use and pattern comes back on a spaced schedule, each time in a sentence made then. The exercise
+  gets harder as the item sticks: pick the meaning, then tiles, then tiles from listening alone, then speaking.
+- **Less help as you go:** pinyin sits over each word and fades once you have got that word right a few times (tap a
+  word to see its pinyin and meaning). Later on there are more wrong tiles, the voice speaks faster, and more answers
+  are spoken from memory.
+- **Listen:** short stories about someone's day, written from the verbs you know, read aloud with the text hidden
+  until you want it, with questions at the end.
+- **Tones:** two-syllable words from the lessons. Hear a word and pick the tone of each syllable, or say it and have
+  it checked.
+- **Talk:** speak Mandarin with a DeepSeek or Kimi model (your own API key). It replies out loud, checks your tones,
+  corrects you, and is told which verbs you have studied. This is the only part that needs a key.
 
-Lessons, review, tones and the stories that come with the app work without an API key. The course lives in
-`scripts/course.txt`; `scripts/build-course.py` turns it into `Shuo/Resources/course.json` and checks every line
-against the pinyin dictionary (`--show` prints the readings).
+## The word list
+
+`scripts/lexicon.txt` holds everything the app teaches, in teaching order: about 110 verbs with 260 uses, 200 nouns
+and 55 sentence patterns. `scripts/build-lexicon.py` checks it (every word has a meaning and a reading, every pattern
+fits some use, every use fits some pattern, a few thousand test sentences) and writes `Shuo/Resources/lexicon.json`.
+
+    python3 scripts/build-lexicon.py            # build and check
+    python3 scripts/build-lexicon.py --sample   # print sentences for every pattern, made the way the app makes them
+    python3 scripts/build-lexicon.py --show     # print the pinyin of every word and use
+
+The script makes sentences with the same steps as `Shuo/Study/Generator.swift`; change the two together. After editing
+the word list, read through `--sample` for sentences that are grammatical but silly, and tighten the flags.
 
 ## How it works
 
-- **Recognition:** [SenseVoice-Small](https://github.com/FunAudioLLM/SenseVoice) (int8, 2025-09-09) on device via
-  sherpa-onnx; the iPhone's Mandarin recognizer until it is downloaded.
-- **Replies:** DeepSeek (`api.deepseek.com`) or Kimi (`api.moonshot.ai`, or `.cn`) with your own API key, any model on
-  your account. The prompt and level are adjustable.
-- **Voice:** [Kokoro v1.1-zh](https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh) on device (20 voices to pick from);
-  the iPhone's Chinese voice until it is downloaded.
+- **Sentences:** a use of a verb (its objects, places, how-words and English forms) is dropped into a pattern (a
+  Chinese template and an English one). Flags on the use say which patterns make sense for it.
+- **Order:** the V and L lines of the word list are the course. A lesson teaches the next verb or pattern; sentences
+  only use verbs and patterns already learned, and prefer nouns already met.
+- **Review schedule:** a new item first comes back ten minutes after its lesson, then after 1 day, 3 days, and from
+  there each interval is the last one times the item's ease. A wrong answer brings it back in five minutes.
+  Progress is kept in `Application Support/progress.json` on the phone.
+- **Recognition:** [SenseVoice-Small](https://github.com/FunAudioLLM/SenseVoice) on device via sherpa-onnx; the
+  iPhone's Mandarin recognizer until it is downloaded.
+- **Voice:** [Kokoro v1.1-zh](https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh) on device; the iPhone's Chinese voice
+  until it is downloaded.
 - **Tone check:** pitch tracking (YIN) of your recording, split into syllables and matched against the four tone
-  shapes, compared with the dictionary tones (`Resources/pinyin.tsv`, from mozillazg's pinyin data) after tone sandhi.
-  `Resources/pinyin-extra.tsv` corrects everyday words (neutral tones, 儿 as -r) and wins over the main table. In
-  lessons and review the check is against the phrase you were asked to say, not against what was recognized.
-- **Review schedule:** a phrase first comes back ten minutes after its lesson, then after 1 day, 3 days, and from
-  there each interval is the last one times the card's ease (2.5 to start; lower after "again" or "hard", higher after
-  "easy"). Progress is kept in `Application Support/study.json` on the phone.
-- **Hands-free:** the mic reopens after every reply; it pauses itself after 20 seconds of silence.
-- **Suggest what to say** (off by default): three short answers under each reply, with pinyin and English, to hear and repeat or send.
-- **Balance & usage:** Settings shows what is left on the DeepSeek (`/user/balance`) or Kimi (`/users/me/balance`)
-  account and the tokens Shuō has used this month and in total.
-- **Speed:** the reply streams from the chat model and each sentence is spoken as soon as it arrives; both models are
-  loaded and warmed up at launch, run on the two performance cores, and the voice can optionally use the Neural Engine
-  (Core ML). Each message shows its timing (recognition time; first spoken word after you stopped).
+  shapes, compared with the tones the sentence calls for after tone sandhi. Readings come from `Resources/pinyin.tsv`
+  with `Resources/pinyin-extra.tsv` on top; generated sentences are read word by word, and each use carries the
+  reading of its own words (假 is jià in 放假).
+- **Talk:** DeepSeek (`api.deepseek.com`) or Kimi (`api.moonshot.ai`, or `.cn`) with your own key; replies stream and
+  are spoken sentence by sentence.
 
 Every push to `Shuo/` builds `Shuo-unsigned.ipa` into a `shuo-build-N` release. The speech models come from the
 `models-shuo-v1` release (`.github/workflows/mirror-shuo-models.yml`).

@@ -1,0 +1,1098 @@
+# Everything Shuō teaches. scripts/build-lexicon.py checks this file and turns it into Shuo/Resources/lexicon.json;
+# the app builds every lesson, review, story and placement question from it on the phone.
+#
+#   S  subject          zh words | subject form | object form | 1 (I), 3 (he/she), 2 (you/we/they), 0 (never the subject) | pronoun | my/his/… | pl
+#   T  time             kind (fut, hab, past) zh words | English
+#   P  place            zh | "at ..." | "to ..." (empty when 去 can't take it)
+#   W  companion        zh words | English
+#   D  how long         kind (h hours, y years) zh words | English
+#   A  how (after 得)   zh | "very ..." form | comparative
+#   X  reason           zh words | English clause
+#   Y  condition        zh words | English clause
+#   K  how many times   zh | English
+#   Q  number           zh | English
+#   F  small word       zh | what it does
+#   C  complement       zh | what it adds
+#   N  noun             zh | meaning | as an object ("a book"; empty = same as the meaning) | measure word | plural
+#   G  pattern          id | title | Chinese template | English template | conditions | note
+#   L  id               the place of a pattern in the teaching order
+#   V  verb             zh | meaning          (the order of V and L lines is the teaching order)
+#   U  one use of it    zh words | English | flags | O: objects | P: places | A: how-words | g: short meaning | py: reading of the verb, if unusual
+#
+# In a use, {O} is an object, {R} a person, {VP} another verb with its object; +完 marks a complement.
+# An object can carry its own English: 车=the car. {my} in it becomes my, your, his… to match the subject.
+#
+# Flags on a use:  st state (no 了, 在, 请)   np no 在 (movement, instant)   guo 过 makes sense   cnt can be counted
+#   dur=h|y lasts hours or years   with can be done with someone   ben=for|to 给 someone   skill something you can 会
+#   sim can go on beside something else   day part of an ordinary day   how 怎么 makes sense   res has a result
+#   ba, pot, bei the result works with 把, 得/不, 被   vp takes another verb   noneg no 不   mei negated with 没
+#   sg singular subjects only   need=skill the other verb must be a skill   nonp the other verb can't be a movement
+#   inv not done on purpose (no 请, no plans)   loc the object is a place   adj the object describes   day=N when in the day
+#
+# Template words: S subject, S2 another person, V verb, Vh/Vc verb and complement apart, O the rest of the use,
+#   VV "V O V" (the verb again after its object), NEG 不 or 没, T time, P place, W companion, D how long, A how,
+#   X reason, Y condition, K times, Q number + measure word + noun, OALT a second object, V2 O2 a second use.
+
+S 我 | I | me | 1 | I | my
+S 你 | you | you | 2 | you | your
+S 他 | he | him | 3 | he | his
+S 她 | she | her | 3 | she | her
+S 我们 | we | us | 2 | we | our | pl
+S 他们 | they | them | 2 | they | their | pl
+S 我 妈妈 | my mom | my mom | 3 | she | her
+S 我 哥哥 | my older brother | my older brother | 3 | he | his
+S 我 姐姐 | my older sister | my older sister | 3 | she | her
+S 小王 | Xiao Wang | Xiao Wang | 3 | he | his
+S 我 朋友 | my friend | my friend | 0 | -
+S 老师 | the teacher | the teacher | 0 | -
+
+T fut 明天 | tomorrow
+T fut 今天 晚上 | tonight
+T fut 下个 星期 | next week
+T fut 周末 | this weekend
+T fut 明年 | next year
+T hab 每天 | every day
+T hab 常常 | often
+T hab 有时候 | sometimes
+T hab 周末 | on weekends
+T hab 早上 | in the morning
+T hab 晚上 | in the evening
+T past 昨天 | yesterday
+T past 上个 星期 | last week
+T past 今天 早上 | this morning
+T past 昨天 晚上 | last night
+T past 去年 | last year
+
+P 家 | at home |
+P 学校 | at school | to school
+P 公司 | at the office | to the office
+P 饭店 | at a restaurant | to a restaurant
+P 商店 | at the store | to the store
+P 超市 | at the supermarket | to the supermarket
+P 公园 | in the park | to the park
+P 图书馆 | at the library | to the library
+P 咖啡店 | at a café | to a café
+P 医院 | at the hospital | to the hospital
+P 朋友 家 | at a friend's place | to a friend's place
+P 网上 | online |
+P 外面 | outside | outside
+P 中国 | in China | to China
+P 北京 | in Beijing | to Beijing
+P 机场 | at the airport | to the airport
+P 银行 | at the bank | to the bank
+
+W 朋友 | a friend
+W 同事 | a coworker
+W 家人 | {my} family
+W 他 | him
+W 她 | her
+W 我 妈妈 | my mom
+
+D h 一个 小时 | an hour
+D h 两个 小时 | two hours
+D h 半个 小时 | half an hour
+D h 很 长时间 | a long time
+D h 一会儿 | a little while
+D y 一年 | a year
+D y 两年 | two years
+D y 半年 | half a year
+D y 三个 月 | three months
+D y 很 长时间 | a long time
+
+A 好 | very well | better
+A 快 | very fast | faster
+A 慢 | very slowly | more slowly
+A 多 | a lot | more
+A 少 | very little | less
+A 早 | very early | earlier
+A 晚 | very late | later
+A 清楚 | very clearly | more clearly
+A 认真 | very carefully | more carefully
+
+X 今天 下雨 | it is raining today
+X 我 很 忙 | I am busy
+X 我 很 累 | I am tired
+X 我 没有 钱 | I have no money
+X 时间 太 晚 了 | it is too late
+X 我 不 舒服 | I don't feel well
+X 我 没有 时间 | I have no time
+X 天气 不 好 | the weather is bad
+
+Y 明天 不 下雨 | it doesn't rain tomorrow
+Y 你 有 时间 | you have time
+Y 天气 好 | the weather is good
+Y 我 有 钱 | I have money
+Y 你 想 去 | you want to go
+Y 工作 不 忙 | work isn't busy
+Y 你 同意 | you agree
+
+K 一次 | once
+K 两次 | twice
+K 三次 | three times
+K 很多 次 | many times
+
+Q 两 | two
+Q 三 | three
+Q 几 | a few
+Q 五 | five
+
+F 不 | not
+F 没 | not (for 有 and for the past)
+F 吗 | turns a statement into a yes/no question
+F 也 | also
+F 都 | all, both
+F 什么 | what
+F 谁 | who
+F 哪儿 | where
+F 什么时候 | when
+F 为什么 | why
+F 怎么 | how
+F 在 | at; in the middle of doing
+F 了 | done; a change has happened
+F 过 | have done before
+F 得 | links a verb to how it is done or whether it can be done
+F 把 | puts the object before the verb to say what was done to it
+F 被 | by (passive)
+F 比 | than
+F 跟 | with
+F 一起 | together
+F 给 | for, to (someone)
+F 请 | please
+F 别 | don't
+F 吧 | let's; softens a suggestion
+F 和 | and
+F 还是 | or (in a question)
+F 只 | only
+F 很 | very (often just links to a describing word)
+F 先 | first
+F 然后 | then
+F 以后 | after
+F 以前 | before
+F 一 | as soon as (一…就)
+F 就 | then, right away
+F 一边 | while, at the same time (一边…一边)
+F 的时候 | when, while
+F 总是 | always
+F 因为 | because
+F 所以 | so
+F 如果 | if
+F 虽然 | although
+F 但是 | but
+F 还是 | still
+F 还 | still, yet
+F 已经 | already
+F 刚 | just (a moment ago)
+F 要 | going to; need to
+F 想 | want to
+F 能 | can
+F 会 | can (know how)
+F 去 | go
+F 不但 | not only
+F 而且 | but also
+F 我们 | we
+F 太 | too
+F 没有 | not have
+F 很多 | many
+F 次 | time (occasion)
+F 个 | general measure word
+F 下个 | next
+F 上个 | last (previous)
+F 这件 | this (matter, piece of clothing)
+F 一个 | one; a
+F 两个 | two
+F 半个 | half a
+F 三个 | three
+F 一会儿 | a little while
+F 一年 | one year
+F 两年 | two years
+F 半年 | half a year
+F 一次 | once
+F 两次 | twice
+F 三次 | three times
+F 长时间 | a long time
+F 月 | month
+F 小时 | hour
+F 星期 | week
+F 今天 | today
+F 明天 | tomorrow
+F 昨天 | yesterday
+F 晚上 | evening
+F 早上 | morning
+F 上午 | late morning
+F 中午 | noon
+F 下午 | afternoon
+F 周末 | weekend
+F 明年 | next year
+F 去年 | last year
+F 每天 | every day
+F 常常 | often
+F 有时候 | sometimes
+F 下雨 | to rain
+F 忙 | busy
+F 累 | tired
+F 舒服 | comfortable, well
+F 天气 | weather
+F 同意 | agree
+F 有 | have
+F 好 | good; well
+F 快 | fast
+F 慢 | slow
+F 多 | many; much
+F 少 | few; little
+F 早 | early
+F 晚 | late
+F 清楚 | clear
+F 认真 | careful, serious
+F 我 | I, me
+F 你 | you
+F 他 | he, him
+F 她 | she, her
+F 他们 | they, them
+F 小王 | Xiao Wang (a name)
+F 小李 | Xiao Li (a name)
+
+C 完 | finish
+C 到 | reach, manage to get
+C 懂 | understand
+C 见 | perceive
+C 开 | open, apart
+C 上 | closed, on
+C 好 | ready, done properly
+C 住 | firmly, to stay
+C 走 | away
+C 错 | wrong
+C 干净 | clean
+C 会 | master
+C 来 | toward the speaker
+C 去 | away from the speaker
+C 下 | down
+C 出来 | out (toward the speaker)
+C 起来 | up
+C 着 | reach (fall asleep, find)
+C 过来 | over here
+C 出去 | out (away from the speaker)
+C 下来 | down, to a stop
+
+N 妈妈 | mom
+N 哥哥 | older brother
+N 姐姐 | older sister
+N 朋友 | friend | a friend | 个 | friends
+N 老师 | teacher | a teacher | 个 | teachers
+N 同事 | coworker | a coworker | 个 | coworkers
+N 家人 | family | {my} family
+N 学生 | student | a student | 个 | students
+N 医生 | doctor | a doctor | 个 | doctors
+N 孩子 | child | a child | 个 | children
+N 中国人 | Chinese person
+N 美国人 | American person
+N 英国人 | British person
+N 时间 | time
+N 钱 | money
+N 手机 | phone | a phone | 个 | phones
+N 车 | car | a car | 辆 | cars
+N 问题 | question, problem | a question | 个 | questions
+N 工作 | job, work | a job | 个 | jobs
+N 狗 | dog | a dog | 只 | dogs
+N 猫 | cat | a cat | 只 | cats
+N 水 | water | water | 杯 | glasses of water
+N 咖啡 | coffee | coffee | 杯 | cups of coffee
+N 茶 | tea | tea | 杯 | cups of tea
+N 牛奶 | milk | milk | 杯 | glasses of milk
+N 啤酒 | beer | beer | 瓶 | bottles of beer
+N 果汁 | juice | juice | 杯 | glasses of juice
+N 汤 | soup | soup | 碗 | bowls of soup
+N 酒 | alcohol
+N 这个 | this, this one | this one
+N 米饭 | rice | rice | 碗 | bowls of rice
+N 面条 | noodles | noodles | 碗 | bowls of noodles
+N 饺子 | dumplings
+N 水果 | fruit
+N 早饭 | breakfast
+N 午饭 | lunch
+N 晚饭 | dinner
+N 肉 | meat
+N 苹果 | apple | an apple | 个 | apples
+N 蛋糕 | cake | a cake | 个 | cakes
+N 菜 | dish, vegetables, groceries | a dish | 个 | dishes
+N 中国菜 | Chinese food
+N 饭 | meal, cooked rice
+N 药 | medicine
+N 学校 | school
+N 公司 | company, office
+N 北京 | Beijing
+N 上海 | Shanghai
+N 中国 | China
+N 美国 | America
+N 商店 | store
+N 超市 | supermarket
+N 医院 | hospital
+N 饭店 | restaurant
+N 机场 | airport
+N 公园 | park
+N 图书馆 | library
+N 咖啡店 | café
+N 银行 | bank
+N 网上 | online
+N 外面 | outside
+N 家 | home
+N 这儿 | here
+N 酒店 | hotel | a hotel | 个 | hotels
+N 房间 | room | a room | 个 | rooms
+N 教室 | classroom
+N 厕所 | bathroom, toilet
+N 音乐 | music
+N 电影 | movie | a movie | 个 | movies
+N 电视 | TV
+N 比赛 | game, match | the game | 场 | games
+N 书 | book | a book | 本 | books
+N 报纸 | newspaper | the newspaper | 份 | newspapers
+N 小说 | novel | a novel | 本 | novels
+N 中文 | Chinese (language) | Chinese
+N 英文 | English (language) | English
+N 日语 | Japanese (language) | Japanese
+N 话 | words, speech
+N 作业 | homework
+N 运动 | exercise, sports
+N 家务 | housework
+N 东西 | thing, stuff | things | 个 | things
+N 衣服 | clothes | clothes | 件 | pieces of clothing
+N 票 | ticket | a ticket | 张 | tickets
+N 礼物 | gift | a gift | 个 | gifts
+N 电话 | phone call, telephone
+N 篮球 | basketball
+N 网球 | tennis
+N 乒乓球 | table tennis
+N 游戏 | game | games | 个 | games
+N 门 | door | the door
+N 窗户 | window | the window
+N 盒子 | box | the box | 个 | boxes
+N 灯 | light | the light
+N 空调 | air conditioner | the air conditioner
+N 电脑 | computer | a computer | 个 | computers
+N 字 | character, word | a character | 个 | characters
+N 汉字 | Chinese characters
+N 班 | work shift
+N 上课 | class (having class)
+N 课 | class, lesson | a class | 节 | classes
+N 网 | the internet
+N 楼 | building, floor
+N 大学 | college
+N 会 | meeting
+N 玩笑 | joke
+N 歌 | song | a song | 首 | songs
+N 声音 | sound, voice | a sound
+N 钥匙 | key | the key
+N 钱包 | wallet | a wallet | 个 | wallets
+N 公共汽车 | bus | the bus
+N 地铁 | subway | the subway
+N 飞机 | plane | a plane
+N 火车 | train | the train
+N 出租车 | taxi | a taxi
+N 筷子 | chopsticks
+N 信用卡 | credit card | a credit card | 张 | credit cards
+N 路 | road, way
+N 消息 | message | a message | 条 | messages
+N 邮件 | email | an email | 封 | emails
+N 信 | letter | a letter | 封 | letters
+N 日记 | diary | a diary
+N 名字 | name | a name | 个 | names
+N 地址 | address | the address
+N 答案 | answer | the answer
+N 外卖 | takeout
+N 忙 | (in 帮忙) a favor
+N 觉 | sleep
+N 午觉 | afternoon nap
+N 床 | bed
+N 累 | tired
+N 面 | (in 见面) face
+N 伞 | umbrella | an umbrella | 把 | umbrellas
+N 护照 | passport | a passport
+N 包 | bag | a bag | 个 | bags
+N 杯子 | cup | a cup | 个 | cups
+N 假 | vacation, time off
+N 心 | heart, mind
+N 学 | school (in 放学)
+N 生日 | birthday
+N 马路 | street
+N 年 | year, New Year
+N 步 | step
+N 花 | flower | flowers | 朵 | flowers
+N 照片 | photo | a photo | 张 | photos
+N 烧 | fever
+N 差 | (in 出差) errand
+N 国 | country
+N 头 | head
+N 手 | hand | {my} hands
+N 碗 | bowl | the dishes | 个 | bowls
+N 脸 | face | {my} face
+N 澡 | bath
+N 鞋 | shoes | shoes | 双 | pairs of shoes
+N 外套 | coat | a coat | 件 | coats
+N 裙子 | skirt | a skirt | 条 | skirts
+N 房子 | house | a house | 个 | houses
+N 数学 | math
+N 意思 | meaning
+N 密码 | password | the password
+N 帮助 | help
+N 考试 | exam | the exam
+N 泳 | swim (in 游泳)
+N 舞 | dance
+N 天 | (in 聊天) chat; sky, day
+N 画 | picture | a picture | 张 | pictures
+N 桌子 | table | the table | 张 | tables
+N 椅子 | chair | the chair | 把 | chairs
+N 箱子 | suitcase, box | the suitcase | 个 | suitcases
+N 会议 | meeting | the meeting
+N 婚礼 | wedding | the wedding
+N 活动 | event, activity | the event
+N 发音 | pronunciation
+N 钢琴 | piano | the piano
+N 快递 | delivery, package | a package | 个 | packages
+N 行李 | luggage
+N 位子 | seat, table | a table | 个 | seats
+N 房租 | rent | the rent
+N 账单 | bill | the bill
+N 签证 | visa | a visa
+N 银行卡 | bank card | a bank card | 张 | bank cards
+N 资料 | information, materials
+N 故事 | story | a story | 个 | stories
+N 身体 | body, health
+N 任务 | task | the task | 个 | tasks
+N 机会 | chance | a chance | 个 | chances
+N 短信 | text message | a text | 条 | texts
+N 工 | (in 打工) labor
+N 店 | shop | a shop
+N 客 | guest
+N 院 | (in 住院) hospital
+N 手续 | paperwork
+N 事 | matter, thing to do
+N 书包 | schoolbag
+N 饱 | full
+N 饿 | hungry
+N 冷 | cold
+N 热 | hot
+N 高兴 | happy
+N 舒服 | well, comfortable
+N 有意思 | interesting
+N 难 | hard, difficult
+N 贵 | expensive
+
+G svo | Who does what | S V O 。 | {s} {pres}. | | Chinese word order is like English: who, does, what. The verb never changes: 我吃, 他吃, 他们吃. No "am/is/are", no "-s", no past tense endings.
+G neg | 不: saying no | S NEG V O 。 | {s} {neg}. | -res -noneg | 不 (bù) goes straight before the verb: 我不喝咖啡. One exception: 有 takes 没, so "don't have" is 没有, never 不有.
+G qma | 吗: yes/no questions | S V O 吗 ？ | {q}? | -res S=q | Add 吗 (ma) to the end of a statement and it becomes a yes/no question. The word order does not change: 你喝茶。→ 你喝茶吗？
+G also | 也: too | S 也 V O 。 | {s} {pres}, too. | -res | 也 (yě) "also" goes after the subject and before the verb, never at the end: 我也喜欢。
+G what | 什么: what | S V 什么 ？ | what {do} {s} {bare}? | +obj -be -aux -loc -adj S=q | A question word sits where the answer would go, so 什么 (shénme) "what" comes after the verb: 你吃什么？ "You eat what?" No 吗.
+G who | 谁: who | 谁 V O ？ | who {pres3}? | -res | 谁 (shéi) "who" takes the place of the person: 谁喝咖啡？ As with every question word, the order stays the same as in the answer.
+G tfut | Saying when: the future | S T V O 。 | {s} will {base} {T}. | +act -res T=fut | Chinese has no future tense. A time word does the job, and it goes before the verb (after or before the subject): 我明天去。
+G thab | Saying when: habits | S T V O 。 | {s} {pres} {T}. | +act -res T=hab | Time words like 每天 "every day" and 常常 "often" also go before the verb: 我每天喝咖啡。
+G place | 在: where it happens | S 在 P V O 。 | {s} {pres} {P}. | +place | The place comes before the verb, with 在 (zài): 我在家吃饭 "I at home eat." Time, then place, then action.
+G where | 哪儿: where | S 在 哪儿 V O ？ | where {do} {s} {base}? | +place S=q | 哪儿 (nǎr) "where" replaces the place: 你在哪儿吃饭？
+G prog | 在: in the middle of doing | S 在 V O 。 | {s} {be} {ing}. | +act -res -np | 在 straight before a verb means the action is going on right now: 我在吃饭 "I am eating."
+G le_time | 了: it happened | S T V O 了 。 | {s} {past} {T}. | +act -res T=past inv=ok | 了 (le) marks an action as done. It is not a past tense: it says the thing got completed. 我昨天看电影了。
+G le_done | 了: it has happened | S V O 了 。 | {s} {have} {pp}. | +act -res inv=ok | With no time word, 了 at the end says something has now happened or changed: 他回家了 "He has gone home."
+G mei | 没: it didn't happen | S 没 V O 。 | {s} didn't {base}. | +act -res inv=ok | To say something did not happen, use 没 (méi) before the verb and drop 了: 我没吃早饭。 不 would mean "don't" or "won't".
+G and | 和: and | S V O 和 OALT 。 | {s} {pres} and {Oalt}. | +obj -res -adj | 和 (hé) joins two things: 我喝茶和咖啡。 It joins nouns, not sentences.
+G or | 还是: or? | S V O 还是 OALT ？ | {q} or {Oalt}? | +obj -res -adj S=q | To ask someone to choose, put 还是 (háishi) between the choices: 你喝茶还是咖啡？ No 吗.
+G when | 什么时候: when | S 什么时候 V O ？ | when {do} {s} {base}? | +act -res S=q | 什么时候 (shénme shíhou) "when" goes where a time word would go, before the verb: 你什么时候去？
+G guo | 过: have done before | S V 过 O 。 | {s} {have} {pp} before. | +guo | 过 (guo) right after the verb says you have had the experience at some point: 我去过中国 "I have been to China."
+G guo_neg | 没…过: have never | S 没 V 过 O 。 | {s} {have} never {pp}. | +guo | "Have never" is 没 + verb + 过: 我没吃过饺子。
+G please | 请: please | 请 V O 。 | please {base}. | +act -res S=none | 请 (qǐng) before a verb makes a polite request: 请坐 "Please sit."
+G dont | 别: don't | 别 V O 。 | don't {base}. | +act -res S=none inv=ok | 别 (bié) before a verb tells someone not to do it: 别走 "Don't go."
+G lets | 吧: let's | 我们 V O 吧 。 | let's {base}. | +act -res S=none my=our | 吧 (ba) at the end turns a statement into a suggestion: 我们走吧 "Let's go."
+G with | 跟…一起: together with | S 跟 W 一起 V O 。 | {s} {pres} with {W}. | +with | "With someone" comes before the verb: 跟 (gēn) + person + 一起 (yìqǐ) "together": 我跟朋友一起吃饭。
+G ben | 给: for or to someone | S 给 S2 V O 。 | {s} {pres} {prep} {o2}. | +ben | 给 (gěi) + person before the verb says who it is for or to: 我给妈妈打电话 "I call my mom."
+G qty | Counting things | S V 了 Q 。 | {s} {past}. | +cnt | A number needs a measure word before the noun: 两本书, 三杯咖啡. With a counted object 了 goes right after the verb: 我买了两本书。
+G dur | How long | S V 了 D O 。 | {s} {past} for {D}. | +dur | How long something lasted comes after the verb (and 了): 我等了一个小时 "I waited an hour."
+G res_le | Result complements | S V O 了 。 | {s} {past}. | +res | A second word glued to the verb says how it turned out: 吃完 eat + finish, 找到 look for + reach = find, 听懂 listen + understand.
+G res_mei | 没 + result: didn't manage | S 没 V O 。 | {s} didn't {base}. | +res | 没 before a verb with a result says the result was not reached: 我没找到 "I looked but didn't find it."
+G ba | 把: what you did to it | S 把 O V 了 。 | {s} {past}. | +ba obj=def | 把 (bǎ) moves a specific object before the verb to stress what happened to it: 我把饭吃完了 "I finished the food."
+G already | 已经: already | S 已经 V O 了 。 | {s} {have} already {pp}. | +act res=ok inv=ok | 已经 (yǐjīng) "already" goes before the verb, and the sentence ends in 了: 我已经吃饭了。
+G just | 刚: just now | S 刚 V O 。 | {s} just {past}. | +act -res inv=ok | 刚 (gāng) before the verb means it happened a moment ago. No 了 needed: 他刚走 "He just left."
+G pot_yes | 得: can manage it | S Vh 得 Vc O 。 | {s} can {base}. | +pot | Put 得 (de) between a verb and its result to say the result is possible: 听得懂 "can understand (by listening)".
+G pot_no | 不: can't manage it | S Vh 不 Vc O 。 | {s} can't {base}. | +pot | Put 不 between a verb and its result to say the result can't be reached: 听不懂 "can't understand", 找不到 "can't find".
+G aboutto | 要…了: about to | S 要 V O 了 。 | {s} {be} about to {base}. | +act -res | 要 before the verb with 了 at the end means it is about to happen: 我要走了 "I'm about to leave."
+G deg | 得: how well, how fast | S VV 得 很 A 。 | {s} {pres} {A}. | +deg | To say how an action is done, use verb + 得 + description: 他跑得很快。 If there is an object, say the verb twice: 他说中文说得很好。
+G cmp | 比: comparing | S VV 得 比 S2 A 。 | {s} {pres} {Aer} than {o2}. | +deg | 比 (bǐ) + the person you compare with comes before the describing word: 他跑得比我快 "He runs faster than me." No 很 here.
+G anota | Verb-不-verb questions | S V NEG V O ？ | {q}? | -res -noneg +short S=q | Another way to ask yes or no: say the verb, then its negative. 你去不去？ "Are you going or not?" With 有 it is 有没有. No 吗.
+G whynot | 为什么: why | S 为什么 NEG V O ？ | why {do}n't {s} {base}? | -res -noneg -be -aux S=q | 为什么 (wèi shénme) "why" goes before the verb, after the subject: 你为什么不去？
+G how | 怎么: how | S 怎么 V O ？ | how {do} {s} {base}? | +how S=q | 怎么 (zěnme) before a verb asks how to do it: 你怎么去公司？ "How do you get to the office?"
+G first_then | 先…然后: first, then | S 先 V O ， 然后 V2 O2 。 | {s} first {pres}, then {pres2}. | +day 2=day< | 先 (xiān) before the first action, 然后 (ránhòu) before the second: 我先吃饭，然后看电视。
+G after | 以后: after | S V O 以后 要 V2 O2 。 | after {ing}, {s} {be} going to {base2}. | +day 2=day< | 以后 (yǐhòu) "after" comes at the end of its clause, not the beginning: 我下班以后 "after I get off work".
+G before | 以前: before | S V O 以前 要 V2 O2 。 | before {ing}, {s} {have} to {base2}. | +day 2=day> | 以前 (yǐqián) "before" also comes at the end of its clause: 睡觉以前 "before sleeping".
+G because | 因为…所以: because | 因为 X ， 所以 S 不 能 V O 。 | because {X}, {s} can't {base}. | +plan -res S=i | Chinese likes both halves marked: 因为 (yīnwèi) "because" …, 所以 (suǒyǐ) "so" …
+G if | 如果…就: if | 如果 Y ， S 就 V O 。 | if {Y}, {s} will {base}. | +plan -res S=i | 如果 (rúguǒ) "if" opens the condition, and 就 (jiù) "then" goes before the verb of the result: 如果你去，我就去。
+G while | 一边…一边: two things at once | S 一边 V O 一边 V2 O2 。 | {s} {pres} while {ing2}. | +sim 2=sim | 一边 (yìbiān) before each of two actions that go on at the same time: 我一边吃饭一边看电视。
+G whenalways | 的时候: when | S V O 的时候 总是 V2 O2 。 | when {s} {pres}, {he} always {pres2}. | +sim 2=sim | Action + 的时候 (de shíhou) means "when doing…": 我吃饭的时候 "when I eat". 总是 (zǒngshì) is "always".
+G assoon | 一…就: as soon as | S 一 V O 就 V2 O2 。 | as soon as {s} {pres}, {he} {pres2}. | +day 2=day< | 一 before the first verb and 就 before the second: one thing follows the other at once. 我一下班就回家。
+G although | 虽然…但是: although | 虽然 X ， 但是 S 还是 要 V O 。 | although {X}, {s} {be} still going to {base}. | +plan -res S=i | 虽然 (suīrán) "although" …, 但是 (dànshì) "but" … Both are said. 还是 here means "still, anyway".
+G purpose | 去 a place to do something | S 要 去 P V O 。 | {s} {be} going to go {Pto} to {base}. | +place P=to | Actions go in the order they happen: go, place, then what you do there. 我要去商店买东西。 No word for "to" is needed.
+G bei | 被: it was done by | O 被 S V 了 。 | {Odef} was {passive} by {so}. | +bei obj=def | 被 (bèi) turns the sentence around: the thing affected comes first, then 被 + who did it. Often for things you didn't want: 手机被他拿走了。
+G guo_times | 过 + how many times | S V 过 K O 。 | {s} {have} {pp} {K}. | +guo -r | How many times comes after 过: 我去过两次中国 "I have been to China twice."
+G notonly | 不但…而且: not only | S 不但 会 V O ， 而且 会 V2 O2 。 | {s} can not only {base}, but also {base2}. | +skill 2=skill | 不但 (búdàn) "not only" …, 而且 (érqiě) "but also" …
+G only | 只: only | S 只 V O 。 | {s} only {pres}. | +obj -res -be | 只 (zhǐ) "only" goes before the verb, not before the noun: 我只喝茶 "I only drink tea."
+G still | 还在: still doing | S 还 在 V O 。 | {s} {be} still {ing}. | +act -res -np | 还 (hái) "still" before 在 + verb: 他还在睡觉 "He is still sleeping."
+G notyet | 还没: not yet | S 还 没 V O 。 | {s} {have}n't {pp} yet. | +act res=ok | 还没 (hái méi) + verb means "haven't … yet": 我还没吃饭。
+
+V 是 | be
+U 是 {O} | be {O} | st | O: 中国人=Chinese 美国人=American 英国人=British
+U 是 {O} | be {O} | st sg | O: 学生 老师 医生 | g: be (a …)
+
+V 有 | have
+U 有 {O} | have {O} | st mei | O: 时间 钱 手机 车 问题 工作 狗 猫 朋友=friends 孩子=children
+
+L neg
+L qma
+
+V 要 | want; be going to
+U 要 {O} | want {O} | st | O: 水 咖啡 茶 这个 米饭 牛奶
+U 要 {VP} | be going to {VP} | st vp noneg
+
+V 去 | go
+U 去 {O} | go to {O} | np guo how loc | O: 学校=school 公司=the office 北京 中国 商店=the store 医院=the hospital 饭店=a restaurant 机场=the airport 公园=the park 超市=the supermarket
+U 去 {VP} | go {VP} | st vp nonp | g: go and (do something)
+
+V 想 | want to; miss; think
+U 想 {VP} | want to {VP} | st vp
+U 想 {R} | miss {R} | st
+U 想 家 | miss home | st | g: miss (home)
+
+L also
+
+V 吃 | eat
+U 吃 {O} | eat {O} | guo sim cnt | O: 米饭 面条 饺子 水果 肉 苹果 蛋糕=cake 中国菜 | P: 家 饭店 朋友家 | A: 多 少 快 慢
+U 吃 饭 | have a meal | day=6 sim with | P: 家 饭店 公司 学校 朋友家 | A: 快 慢 早 晚 | g: have a meal
+U 吃 {O} | have {O} | | O: 早饭 午饭 晚饭 | P: 家 公司 饭店 | g: have (a meal of the day)
+U 吃 药 | take medicine | | g: take (medicine)
+U 吃 +完 {O} | finish eating {O} | res ba pot | O: 米饭=the rice 面条=the noodles 饺子=the dumplings 早饭 晚饭 蛋糕=the cake | g: finish eating
+
+V 喝 | drink
+U 喝 {O} | drink {O} | guo sim cnt | O: 水 茶 咖啡 牛奶 啤酒 果汁 | P: 家 咖啡店 公司 饭店 | A: 多 少 快
+U 喝 汤 | have soup | | g: have (soup)
+U 喝 酒 | drink alcohol | guo with | P: 家 饭店 朋友家 | A: 多 少
+U 喝 +完 {O} | finish drinking {O} | res ba pot | O: 水=the water 茶=the tea 咖啡=the coffee 牛奶=the milk 啤酒=the beer | g: finish drinking
+
+L what
+
+V 喜欢 | like
+U 喜欢 {O} | like {O} | st | O: 猫=cats 狗=dogs 中国菜 音乐 电影=movies 咖啡 茶 这个 运动=sports 水果
+U 喜欢 {VP} | like to {VP} | st vp
+U 喜欢 {R} | like {R} | st
+
+V 看 | look; watch; read; visit
+U 看 {O} | watch {O} | guo sim day=10 | O: 电影 电视 比赛 | P: 家 朋友家 | g: watch
+U 看 {O} | read {O} | guo sim day=10 cnt | O: 书 报纸 小说 | P: 家 图书馆 咖啡店 | A: 快 慢 多 | g: read
+U 看 {R} | visit {R} | np | g: visit, go and see (someone)
+U 看 医生 | see a doctor | np | g: see (a doctor)
+U 看 +见 {O} | see {O} | res pot | O: 猫=a cat 狗=a dog 车=the car 飞机 钥匙 公共汽车 | g: see, catch sight of
+U 看 +懂 {O} | understand {O} | res pot | O: 报纸 小说=the novel 中文 汉字 邮件=the email 信=the letter | g: understand (by reading)
+U 看 +完 {O} | finish {O} | res ba pot | O: 书=the book 电影=the movie 小说=the novel 报纸 邮件=the email | g: finish (reading or watching)
+
+L who
+
+V 说 | speak; say
+U 说 {O} | speak {O} | skill how | O: 中文 英文 日语 | A: 好 快 慢 清楚 | g: speak (a language)
+U 说 话 | talk | sim | A: 快 慢 多 少 清楚 | g: talk
+U 说 +完 | finish speaking | res | g: finish speaking
+U 说 +错 | say it wrong | res | g: say (it) wrong
+
+V 做 | do; make
+U 做 {O} | do {O} | day=10 | O: 作业 运动=exercise 家务 | P: 家 学校 | A: 快 慢 认真 | g: do
+U 做 饭 | cook | skill day=9 sim how | P: 家 朋友家 | A: 好 快 | ben=for | g: cook
+U 做 {O} | make {O} | skill how ben=for cnt | O: 蛋糕 饺子 菜 汤 咖啡 | P: 家 | A: 好 | g: make
+U 做 +完 {O} | finish {O} | res ba pot | O: 作业=the homework 家务=the housework 工作=the work 晚饭 | g: finish doing
+U 做 +好 {O} | get {O} done | res ba | O: 晚饭 作业=the homework 蛋糕=the cake 饭=the meal | g: get (it) done
+
+L tfut
+
+V 买 | buy
+U 买 {O} | buy {O} | cnt ben=for with how | O: 东西 衣服 书 水果 手机 票 菜=groceries 礼物 咖啡 苹果 鞋 | P: 商店 超市 网上 | A: 多 少
+U 买 +到 {O} | manage to buy {O} | res pot | O: 票=a ticket 手机=the phone 书=the book 礼物 药 | g: manage to buy
+
+V 在 | be at, be in
+U 在 {O} | be {O} | st | O: 家=at home 学校=at school 公司=at the office 北京=in Beijing 这儿=here 外面=outside 医院=at the hospital 中国=in China | g: be at (a place)
+
+L thab
+
+V 来 | come
+U 来 {O} | come {O} | np guo how loc | O: 中国=to China 北京=to Beijing 我家=to my place 这儿=here 公司=to the office 学校=to school | g: come (to a place)
+U 来 {VP} | come {VP} | st vp nonp | g: come and (do something)
+
+V 给 | give
+U 给 {R} {O} | give {R} {O} | | O: 钱 礼物 水 书 票 手机 钥匙 | g: give (someone something)
+U 给 {R} 打 电话 | call {R} | day=10 | g: 给…打电话: call (someone)
+
+L place
+L where
+
+V 打 | hit; make (a call); play; open
+U 打 电话 | make a phone call | ben=to sim | g: make (a phone call)
+U 打 车 | take a taxi | np | g: take (a taxi)
+U 打 {O} | play {O} | skill guo with | O: 篮球 网球 乒乓球 游戏=video games | P: 学校 公园 朋友家 | A: 好 | g: play (a sport or game)
+U 打 +开 {O} | open {O} | res ba pot bei | O: 门 窗户 书=the book 盒子 电脑=the computer 包=the bag | g: open
+U 打 工 | work a part-time job | dur=y | P: 饭店 咖啡店 商店 超市 | g: work (a part-time job)
+U 打 字 | type | skill | A: 快 慢 | g: type
+
+V 会 | can (know how); know
+U 会 {VP} | can {VP} | st vp need=skill | g: can, know how to
+U 会 {O} | know {O} | st | O: 中文 英文 日语 | g: know (a language)
+
+V 能 | can (be able)
+U 能 {VP} | can {VP} | st vp | g: can, be able to
+
+V 可以 | may, can (be allowed)
+U 可以 {VP} | can {VP} | st vp | g: can, be allowed to
+
+L prog
+
+V 知道 | know
+U 知道 {O} | know {O} | st | O: 这个=this 答案 地址 密码 名字=the name 路=the way
+
+V 学 | study, learn
+U 学 {O} | study {O} | guo dur=y how | O: 中文 英文 日语 音乐 数学 | P: 学校 网上 | A: 好 快 认真 | g: study, learn
+U 学 +会 {O} | master {O} | res pot | O: 中文 英文 日语 | g: learn, master
+
+V 学习 | study
+U 学习 | study | day=5 sim dur=h | P: 家 学校 图书馆 咖啡店 | A: 认真
+
+V 工作 | work
+U 工作 | work | day=5 dur=h | P: 公司 家 医院 银行 学校 饭店 | A: 认真 多
+
+L le_time
+
+V 上 | go up; get on; attend
+U 上 班 | go to work | day=4 np | P: 公司 医院 银行 | A: 早 晚 | g: go to (work)
+U 上 课 | go to class | day=4 | P: 学校 网上 | g: attend (class)
+U 上 车 | get in the car | np | g: get on or in (a vehicle)
+U 上 网 | go online | sim | P: 家 咖啡店 | g: go on (the internet)
+U 上 楼 | go upstairs | np | g: go up
+U 上 厕所 | go to the bathroom | np | g: go to (the bathroom)
+U 上 大学 | go to college | np guo | g: attend (college)
+
+V 下 | go down; get off; finish
+U 下 班 | get off work | day=7 np | A: 早 晚 | g: get off (work)
+U 下 课 | finish class | np | g: finish (class)
+U 下 车 | get out of the car | np | g: get off or out of (a vehicle)
+U 下 楼 | go downstairs | np | g: go down
+
+L le_done
+L mei
+
+V 开 | open; turn on; drive; hold
+U 开 车 | drive | skill sim how | A: 快 慢 好 | g: drive (a car)
+U 开 {O} | open {O} | | O: 门 窗户 | g: open
+U 开 {O} | turn on {O} | | O: 灯 电视=the TV 空调 电脑=the computer | g: turn on
+U 开 会 | have a meeting | day=5 with | P: 公司 网上 | g: hold (a meeting)
+U 开 玩笑 | joke around | sim | g: make (a joke)
+U 开 店 | run a shop | dur=y | g: run (a shop)
+
+V 关 | close; turn off
+U 关 {O} | close {O} | | O: 门 窗户 | g: close
+U 关 {O} | turn off {O} | | O: 灯 电视=the TV 空调 电脑=the computer 手机=the phone | g: turn off
+U 关 +上 {O} | shut {O} | res ba bei | O: 门 窗户 | g: shut
+
+L and
+L or
+
+V 听 | listen
+U 听 {O} | listen to {O} | guo sim cnt | O: 音乐 歌=songs 课=the lesson | P: 家 网上 | g: listen to
+U 听 +懂 {O} | understand {O} | res pot | O: 中文 英文 日语 这个 | g: understand (by listening)
+U 听 +见 {O} | hear {O} | res pot | O: 声音 音乐=the music 歌=the song | g: hear
+
+V 找 | look for
+U 找 {O} | look for {O} | how | O: 手机={my} phone 钥匙 工作 钱包={my} wallet 厕所=the bathroom 护照={my} passport | g: look for (a thing)
+U 找 {R} | look for {R} | | g: look for, go and see (someone)
+U 找 +到 {O} | find {O} | res ba pot bei | O: 手机=the phone 钥匙 工作 钱包=the wallet 护照=the passport 厕所=the bathroom | g: find
+
+L when
+
+V 等 | wait
+U 等 {R} | wait for {R} | | P: 家 学校 机场 公司 | g: wait for (someone)
+U 等 {O} | wait for {O} | dur=h | O: 公共汽车 地铁 电话=a call 消息=news 外卖=the takeout | g: wait for (something)
+
+V 用 | use
+U 用 {O} | use {O} | guo skill how | O: 手机=a phone 电脑 筷子 这个 信用卡 | A: 好 多
+U 用 +完 {O} | use up {O} | res ba bei | O: 钱=the money 水=the water 牛奶=the milk 时间=the time | g: use up
+
+L guo
+L guo_neg
+
+V 坐 | sit; take (transport)
+U 坐 | sit | np | P: 家 外面 | g: sit
+U 坐 {O} | take {O} | guo how np | O: 地铁 公共汽车 飞机 火车 出租车 | g: take, ride (transport)
+U 坐 +下 | sit down | res | g: sit down
+
+V 走 | walk; leave
+U 走 | leave | np | A: 早 晚 | g: leave, go
+U 走 路 | walk | sim day=3 | A: 快 慢 | g: walk
+U 走 +过来 | walk over | res | g: walk over (here)
+
+V 回 | return; reply
+U 回 家 | go home | day=8 np how | A: 早 晚 | g: go back (home)
+U 回 {O} | go back to {O} | np guo loc | O: 中国 北京 公司=the office 学校=school 美国 | g: go back to (a place)
+U 回 +来 | come back | res | g: come back
+U 回 +去 | go back | res | g: go back
+U 回 {O} | reply to {O} | | O: 消息=the message 邮件=the email 信=the letter | g: reply to
+
+L please
+L dont
+L lets
+
+V 问 | ask
+U 问 {R} | ask {R} | | g: ask (someone)
+U 问 问题 | ask a question | | A: 多 | g: ask (a question)
+U 问 路 | ask for directions | | g: ask (the way)
+
+V 告诉 | tell
+U 告诉 {R} | tell {R} | | g: tell (someone)
+U 告诉 {R} {O} | tell {R} {O} | | O: 地址 答案 密码 名字=the name 时间=the time | g: tell (someone something)
+
+V 叫 | call; tell to
+U 叫 {R} | call {R} over | | g: call out to (someone)
+U 叫 {R} {VP} | tell {R} to {VP} | st vp | g: tell (someone) to
+U 叫 车 | call a cab | | g: call (a cab)
+U 叫 外卖 | order takeout | | g: order (takeout)
+
+V 让 | let; have (someone do)
+U 让 {R} {VP} | let {R} {VP} | st vp | g: let, have (someone do something)
+
+V 帮 | help
+U 帮 {R} | help {R} | | g: help (someone)
+U 帮 {R} {VP} | help {R} {VP} | st vp | g: help (someone do something)
+U 帮 忙 | help out | | g: help out
+
+L with
+L ben
+
+V 写 | write
+U 写 {O} | write {O} | skill sim cnt how | O: 信 邮件 汉字 日记=in {my} diary 名字={my} name 作业={my} homework | A: 好 快 慢 认真 清楚 | ben=to
+U 写 字 | write | skill | A: 好 快 慢 清楚 | g: write (characters)
+U 写 +完 {O} | finish writing {O} | res ba pot | O: 信=the letter 邮件=the email 作业=the homework | g: finish writing
+U 写 +错 {O} | write {O} wrong | res ba | O: 名字=the name 地址 汉字=the characters 密码 | g: write (it) wrong
+
+V 读 | read (aloud); attend school
+U 读 {O} | read {O} aloud | sim | O: 信=the letter 故事=the story 汉字=the characters 邮件=the email | A: 好 快 慢 清楚 | g: read (aloud)
+U 读 书 | study | dur=y | P: 北京 中国 学校 | g: 读书: study, be in school
+U 读 大学 | be in college | st | g: attend (college)
+
+V 住 | live; stay
+U 住 在 {O} | live in {O} | st | O: 北京 上海 中国 美国 | g: live (somewhere)
+U 住 酒店 | stay at a hotel | guo | g: stay (at a hotel)
+U 住 院 | stay in the hospital | guo | g: 住院: stay (in the hospital)
+
+V 睡 | sleep
+U 睡 觉 | sleep | day=12 dur=h | A: 早 晚 好 多 少 | P: 家 | g: sleep
+U 睡 午觉 | take a nap | day=6 | g: take (a nap)
+U 睡 +着 | fall asleep | res pot | g: fall asleep
+
+V 起 | get up
+U 起 床 | get up | day=1 np | A: 早 晚 | g: get out of (bed)
+U 起 +来 | stand up | res | g: get up, stand up
+
+L qty
+L dur
+
+V 觉得 | feel; think
+U 觉得 {O} | feel {O} | st adj | O: 很累=tired 很饿=hungry 很冷=cold 很热=hot 很高兴=happy 不舒服=unwell | g: feel
+U 觉得 这个 {O} | think this is {O} | st | O: 很好=good 很有意思=interesting 很难=hard 很贵=expensive | g: think, find (something to be)
+
+V 见 | meet; see
+U 见 {R} | meet {R} | guo np | g: meet, see (someone)
+U 见 面 | meet up | with np | P: 咖啡店 公园 学校 公司 | g: 见面: meet up
+
+V 带 | bring; take along
+U 带 {O} | bring {O} | cnt | O: 伞 手机={my} phone 钱 护照={my} passport 礼物 钥匙 书 | g: bring, carry
+U 带 {R} {VP} | take {R} to {VP} | st vp nonp | g: take (someone) to (do something)
+U 带 +来 {O} | bring {O} over | res ba | O: 礼物=the gift 书=the book 蛋糕=the cake 伞=the umbrella | g: bring over
+U 带 +走 {O} | take {O} away | res ba bei | O: 伞=the umbrella 钥匙 书=the book 包=the bag | g: take away
+
+V 拿 | take; hold
+U 拿 {O} | take {O} | cnt | O: 书 包 钥匙 杯子 东西 伞 | g: take, pick up, hold
+U 拿 +走 {O} | take {O} away | res ba bei | O: 书=the book 包=the bag 钥匙 杯子=the cup 手机=the phone | g: take away
+U 拿 +出来 {O} | take {O} out | res ba | O: 书=the book 手机=the phone 护照=the passport 钱包=the wallet 钥匙 | g: take out
+U 拿 +到 {O} | get {O} | res pot | O: 票=the ticket 签证=the visa 护照=the passport 快递=the package 钱=the money | g: get, receive
+
+L res_le
+L res_mei
+
+V 放 | put; let go; play
+U 放 +下 {O} | put down {O} | res ba | O: 书=the book 包=the bag 杯子=the cup 手机=the phone 筷子=the chopsticks | g: put down
+U 放 假 | have time off | inv | g: 放假: have (time off)
+U 放 心 | stop worrying | st | g: 放心: set (the mind) at ease
+U 放 学 | get out of school | day=7 np | g: 放学: get out of (school)
+U 放 音乐 | play music | sim | P: 家 | g: play (music)
+
+V 开始 | start
+U 开始 {VP} | start to {VP} | st vp nonp
+U 开始 {O} | start {O} | np | O: 工作=work 上课=class 比赛 会议 | g: start (something)
+
+V 爱 | love
+U 爱 {R} | love {R} | st
+U 爱 {VP} | love to {VP} | st vp
+
+V 玩 | play; have fun
+U 玩 | have fun | with sim | P: 公园 外面 朋友家 | g: play, have fun
+U 玩 游戏 | play games | sim with dur=h | P: 家 网上 | g: play (games)
+U 玩 手机 | play on the phone | sim dur=h | g: play on (the phone)
+
+L ba
+
+V 跑 | run
+U 跑 步 | go running | day=9 skill with dur=h | P: 公园 外面 学校 | A: 快 慢 | g: 跑步: run, jog
+U 跑 | run | np | A: 快 慢 | g: run
+U 跑 +出去 | run out | res | g: run out
+
+V 送 | give (a gift); see off; deliver
+U 送 {R} {O} | give {R} {O} | | O: 礼物 花 书 蛋糕 手机 | g: give (as a gift)
+U 送 {R} 去 机场 | take {R} to the airport | np | g: take, see off (someone)
+U 送 外卖 | deliver takeout | dur=y | g: deliver
+
+V 发 | send
+U 发 {O} | send {O} | ben=to cnt | O: 消息 邮件 照片 短信 | g: send
+U 发 烧 | have a fever | np inv | g: 发烧: run (a fever)
+
+L already
+L just
+
+V 换 | change; exchange
+U 换 {O} | change {O} | guo | O: 衣服 工作=jobs 手机=phones 房间=rooms 钱=money | g: change, swap
+U 换 车 | change trains | np | g: change (trains or buses)
+
+V 借 | borrow; lend
+U 借 {O} | borrow {O} | cnt guo | O: 书 钱 伞 车 电脑 | g: borrow
+U 借 给 {R} {O} | lend {R} {O} | | O: 书 钱 伞 车 电脑 | g: 借给: lend
+
+V 花 | spend
+U 花 钱 | spend money | | A: 多 少 快 | g: spend (money)
+U 花 时间 | spend time | | A: 多 少 | g: spend (time)
+
+V 过 | pass; cross; celebrate
+U 过 生日 | celebrate a birthday | with | g: celebrate (a birthday)
+U 过 马路 | cross the street | np | g: cross
+U 过 年 | celebrate the New Year | with | P: 家 中国 北京 | g: celebrate (the New Year)
+U 过 +来 | come over | res | g: come over
+U 过 +去 | go over | res | g: go over
+
+L pot_yes
+L pot_no
+
+V 出 | go out
+U 出 门 | leave the house | day=3 np | A: 早 晚 | g: go out (the door)
+U 出 +去 | go out | res | g: go out
+U 出 +来 | come out | res | g: come out
+U 出 差 | go on a business trip | np guo | g: 出差: go on (a business trip)
+U 出 国 | go abroad | np guo | g: go out of (the country)
+
+V 进 | enter
+U 进 +来 | come in | res | g: come in
+U 进 +去 | go in | res pot | g: go in
+U 进 {O} | go into {O} | np loc | O: 房间=the room 教室=the classroom 公司=the office 商店=the store | g: enter
+
+V 到 | arrive
+U 到 {O} | get to {O} | np how loc | O: 公司=the office 家=home 学校=school 机场=the airport 北京=Beijing 酒店=the hotel | g: arrive at
+
+L aboutto
+
+V 点 | order
+U 点 菜 | order food | | P: 饭店 网上 | g: order (dishes)
+U 点 {O} | order {O} | cnt guo | O: 咖啡 饺子 外卖 啤酒 面条 茶 汤 | P: 饭店 咖啡店 网上 | g: order (food or drink)
+U 点 头 | nod | np | g: nod (the head)
+
+V 洗 | wash
+U 洗 {O} | wash {O} | sim | O: 手 衣服=the clothes 碗 脸 车=the car 水果=the fruit | A: 快 认真 | g: wash
+U 洗 澡 | take a shower | day=11 | A: 快 | g: 洗澡: shower, bathe
+U 洗 +干净 {O} | wash {O} clean | res ba pot | O: 手={my} hands 衣服=the clothes 碗 水果=the fruit 车=the car | g: wash clean
+
+V 穿 | wear, put on
+U 穿 {O} | wear {O} | guo | O: 衣服 鞋 外套 裙子 | A: 多 少 | g: wear, put on
+
+V 卖 | sell
+U 卖 {O} | sell {O} | cnt guo how | O: 水果 衣服 车=cars 房子=houses 书=books 手机=phones 票=tickets | P: 商店 网上 超市 | A: 好 多
+U 卖 +完 {O} | sell out of {O} | res | O: 票=tickets 水果 蛋糕=cake 饺子 | g: sell out
+
+L deg
+L cmp
+
+V 教 | teach
+U 教 {O} | teach {O} | guo dur=y | O: 中文 英文 音乐 数学 日语 | P: 学校 网上 | A: 好 认真
+U 教 {R} {O} | teach {R} {O} | | O: 中文 英文 音乐 数学 汉字 | g: teach (someone something)
+U 教 {R} {VP} | teach {R} to {VP} | st vp need=skill | g: teach (someone) to
+U 教 书 | teach for a living | dur=y | P: 学校 | g: 教书: teach (as a job)
+
+V 懂 | understand
+U 懂 {O} | understand {O} | st | O: 中文 英文 这个=this 音乐 数学 | g: understand
+
+V 认识 | know (a person); recognize
+U 认识 {R} | know {R} | st | g: know (a person)
+U 认识 {O} | know {O} | st | O: 这个字=this character 路=the way 汉字 | g: recognize, know
+
+V 记得 | remember
+U 记得 {R} | remember {R} | st | g: remember (someone)
+U 记得 {O} | remember {O} | st | O: 密码 地址 名字=the name 答案 路=the way | g: remember (something)
+
+V 忘记 | forget
+U 忘记 {O} | forget {O} | np inv | O: 密码 地址 名字=the name 答案 时间=the time | g: forget (something)
+U 忘记 {VP} | forget to {VP} | st vp | g: forget to
+
+L anota
+L whynot
+L how
+
+V 需要 | need
+U 需要 {O} | need {O} | st | O: 帮助 时间 钱 车 手机 电脑 伞 护照=a passport 签证
+U 需要 {VP} | need to {VP} | st vp
+
+V 应该 | should
+U 应该 {VP} | should {VP} | st vp
+
+V 得 | have to
+U 得 {VP} | have to {VP} | st vp noneg | g: have to (said děi) | py: dei3
+
+V 必须 | must
+U 必须 {VP} | must {VP} | st vp noneg
+
+L first_then
+L after
+L before
+
+V 打算 | plan
+U 打算 {VP} | plan to {VP} | st vp
+
+V 准备 | prepare; get ready
+U 准备 {VP} | get ready to {VP} | st vp | g: get ready to
+U 准备 {O} | prepare {O} | day=9 | O: 晚饭 礼物 行李=the luggage 资料=the materials 早饭 | A: 好 认真 | ben=for | g: prepare
+U 准备 +好 {O} | get {O} ready | res ba | O: 晚饭 礼物=the gift 行李=the luggage 资料=the materials 护照=the passport | g: get ready
+
+V 希望 | hope
+U 希望 {VP} | hope to {VP} | st vp
+
+V 决定 | decide
+U 决定 {VP} | decide to {VP} | st vp
+
+L because
+L if
+
+V 试 | try
+U 试 {O} | try {O} | guo | O: 这个 衣服=the clothes 鞋=the shoes 中国菜 筷子 | g: try, try on
+
+V 休息 | rest
+U 休息 | rest | day=10 dur=h | P: 家 公司 外面 | A: 好 多 少
+
+V 旅游 | travel
+U 旅游 | travel | with guo | P: 中国 北京 | g: travel (for fun)
+
+V 运动 | exercise
+U 运动 | exercise | day=9 sim with dur=h | P: 公园 外面 家 学校 | A: 多 少
+
+V 游 | swim
+U 游 泳 | swim | skill day=9 with guo | A: 好 快 慢 | g: 游泳: swim
+
+V 唱 | sing
+U 唱 歌 | sing | skill sim with ben=for | A: 好 | P: 家 | g: 唱歌: sing
+
+V 跳 | jump; dance
+U 跳 舞 | dance | skill sim with | A: 好 | g: 跳舞: dance
+
+V 聊 | chat
+U 聊 天 | chat | sim with dur=h | P: 咖啡店 家 公园 网上 | g: 聊天: chat
+
+V 画 | draw, paint
+U 画 画 | draw | skill sim | A: 好 快 | P: 家 公园 | g: 画画: draw, paint
+
+L while
+L whenalways
+L assoon
+
+V 搬 | move
+U 搬 家 | move house | np guo | g: 搬家: move (to a new home)
+U 搬 {O} | move {O} | | O: 桌子 椅子 箱子 东西=the things | g: move, carry (something heavy)
+U 搬 +走 {O} | move {O} away | res ba | O: 桌子 椅子 箱子 东西=the things | g: move away
+
+V 停 | stop; park
+U 停 车 | park the car | np how | P: 外面 | g: 停车: park
+U 停 +下来 | come to a stop | res | g: stop, come to a stop
+
+V 完成 | complete
+U 完成 {O} | complete {O} | np | O: 作业=the homework 工作=the work 任务 | g: complete
+
+V 检查 | check
+U 检查 {O} | check {O} | | O: 作业=the homework 邮件=the email 行李=the luggage 护照=the passports 票=the tickets | A: 认真 | g: check
+U 检查 身体 | get a checkup | np guo | P: 医院 | g: 检查身体: have a checkup
+
+V 参加 | take part in
+U 参加 {O} | attend {O} | np guo | O: 会议 比赛 考试 婚礼 活动 | g: take part in, attend
+
+V 练习 | practice
+U 练习 {O} | practice {O} | sim dur=h how | O: 中文 发音 汉字 钢琴 英文 | P: 家 学校 | A: 多 认真 | g: practice
+
+L although
+L purpose
+L bei
+
+V 解决 | solve
+U 解决 {O} | solve {O} | np how | O: 问题=the problem 这件事=this matter | g: solve, settle
+
+V 介绍 | introduce
+U 介绍 {R} | introduce {R} | | g: introduce (someone)
+
+V 收 | receive; put away
+U 收 +到 {O} | receive {O} | res | O: 礼物=the gift 邮件=the email 快递=the package 消息=the message 信=the letter 钱=the money | g: receive
+U 收拾 {O} | tidy up {O} | day=10 | O: 房间=the room 行李=the luggage 桌子 东西={my} things | g: 收拾: tidy up, pack
+
+V 订 | book
+U 订 {O} | book {O} | cnt how | O: 票 酒店 房间 位子 | P: 网上 | g: book, reserve
+
+V 付 | pay
+U 付 钱 | pay | np how | g: pay (money)
+U 付 {O} | pay {O} | np | O: 房租 账单 | g: pay (a bill)
+
+V 丢 | lose
+U 丢 {O} | lose {O} | np inv guo | O: 手机={my} phone 钱包={my} wallet 钥匙={my} key 护照={my} passport 伞={my} umbrella | g: lose
+
+V 接 | pick up; answer
+U 接 {R} | pick {R} up | np | P: 机场 学校 | g: pick up, meet (someone arriving)
+U 接 电话 | answer the phone | np | g: answer (the phone)
+U 接 +到 {O} | get {O} | res | O: 电话=the call 消息=the message 邮件=the email | g: get, receive (a call or message)
+
+L guo_times
+L notonly
+L only
+L still
+L notyet
+
+V 办 | handle; apply for
+U 办 {O} | apply for {O} | np guo how | O: 签证 护照 银行卡 信用卡 | P: 网上 | g: apply for, get (a document) made
+U 办 手续 | do the paperwork | | g: go through (the paperwork)
+
+V 查 | look up
+U 查 {O} | look up {O} | how | O: 地址 资料=the information 这个字=this character 密码 | P: 网上 | g: look up
+
+V 担心 | worry
+U 担心 {R} | worry about {R} | st | g: worry about (someone)
+U 担心 {O} | worry about {O} | st | O: 考试 工作=work 钱 孩子=the children 身体={my} health | g: worry about (something)
+
+V 相信 | believe
+U 相信 {R} | believe {R} | st
+
+V 讲 | tell; speak
+U 讲 故事 | tell a story | sim ben=to | A: 好 | g: tell (a story)
+U 讲 话 | give a talk | | A: 好 清楚 快 | g: 讲话: speak (to a group)
+
+V 养 | raise, keep
+U 养 {O} | keep {O} | guo dur=y cnt | O: 狗 猫 花=plants | g: keep (a pet), raise
+
+V 修 | fix
+U 修 {O} | fix {O} | how | O: 车=the car 电脑=the computer 手机=the phone 空调 灯 | g: fix, repair
+U 修 +好 {O} | get {O} fixed | res ba pot | O: 车=the car 电脑=the computer 手机=the phone 空调 | g: fix (successfully)
+
+V 选 | choose
+U 选 {O} | choose {O} | cnt | O: 礼物 衣服 房间 位子=a seat 课=classes | g: choose
+
+V 陪 | keep company
+U 陪 {R} | keep {R} company | | g: keep (someone) company
+U 陪 {R} {VP} | go with {R} to {VP} | st vp nonp | g: go along with (someone) to
+
+V 请 | invite; ask
+U 请 {R} {VP} | invite {R} to {VP} | st vp | g: invite (someone) to
+U 请 {R} 吃 饭 | treat {R} to a meal | | g: treat (someone)
+U 请 假 | ask for time off | np | g: 请假: ask for (leave)
+U 请 客 | pay for everyone | np | g: 请客: treat, pay for everyone

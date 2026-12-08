@@ -9,7 +9,7 @@ struct ShuoApp: App {
             RootView()
                 .environmentObject(Conversation.shared)
                 .environmentObject(ModelStore.shared)
-                .environmentObject(Study.shared)
+                .environmentObject(Learner.shared)
                 .environmentObject(Coach.shared)
                 .onAppear {
                     KeyboardDismisser.shared.install()

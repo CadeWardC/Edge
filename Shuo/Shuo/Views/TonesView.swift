@@ -2,69 +2,77 @@ import SwiftUI
 
 /// Tone pairs: hear a two-syllable word and pick the tone of each syllable, or say one and have it checked.
 /// Tones change next to each other, so pairs train the ear and the mouth better than single syllables.
-struct ToneTrainerView: View {
+/// The words are the two-syllable verbs and nouns of the lessons, the ones you have met first.
+struct TonesView: View {
     enum Mode: String, CaseIterable, Identifiable {
         case hear = "Hear the tones"
         case say = "Say the tones"
         var id: String { rawValue }
     }
 
-    @EnvironmentObject private var study: Study
+    @EnvironmentObject private var learner: Learner
     @EnvironmentObject private var coach: Coach
     @State private var mode: Mode = .hear
-    @State private var word = ToneTrainerView.randomWord(not: nil)
+    @State private var word = Lexicon.ToneWord(zh: "你好", en: "hello")
     @State private var picks: [Int] = [0, 0]
     @State private var run = 0          // right answers in a row
     /// A different speaker for each word trains the ear to hear the tone, not one person's voice.
     @AppStorage("toneVoices") private var varyVoices = true
     @State private var speaker = Coach.voices.randomElement() ?? 3
+    @State private var counted = false
+    @State private var started = false
 
     private var voice: Int? { varyVoices ? speaker : nil }
-    @State private var counted = false
-
     private var syllables: [Pinyin.Syllable] { Pinyin.spokenSyllables(in: word.zh) }
     private var checked: Bool { !picks.contains(0) }
     private var allRight: Bool { zip(picks, syllables).allSatisfy { $0 == $1.spokenTone } }
 
     var body: some View {
-        VStack(spacing: 0) {
-            Picker("Mode", selection: $mode) {
-                ForEach(Mode.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .padding()
-            ScrollView {
-                VStack(spacing: 18) {
-                    if mode == .hear { hearing } else { saying }
+        NavigationStack {
+            VStack(spacing: 0) {
+                Picker("Mode", selection: $mode) {
+                    ForEach(Mode.allCases) { Text($0.rawValue).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .padding()
+                ScrollView {
+                    VStack(spacing: 18) {
+                        if mode == .hear { hearing } else { saying }
+                    }
+                    .padding(.horizontal)
+                }
+                VStack(spacing: 6) {
+                    Text("\(learner.count(.tones)) today" + (run >= 3 ? " · \(run) right in a row" : ""))
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                    BigButton(title: "Next word", prominent: mode == .say || checked) { next() }
                 }
                 .padding(.horizontal)
+                .padding(.vertical, 10)
+                .background(.bar)
             }
-            VStack(spacing: 6) {
-                Text("\(study.count(.tones)) today (goal \(Study.tonesGoal))" + (run >= 3 ? " · \(run) right in a row" : ""))
-                    .font(.footnote.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                BigButton(title: "Next word", prominent: mode == .say || checked) { next() }
+            .navigationTitle("Tones")
+            .navigationBarTitleDisplayMode(.inline)
+            .onAppear {
+                if !started {
+                    started = true
+                    next()
+                }
             }
-            .padding(.horizontal)
-            .padding(.vertical, 10)
-            .background(.bar)
-        }
-        .navigationTitle("Tones")
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
-        .onChange(of: mode) {
-            coach.stop()
-            coach.clearAttempt()
-            next()
-        }
-        .onChange(of: coach.attempt) {
-            // each word said in "Say the tones" counts once
-            if mode == .say, !counted, let attempt = coach.attempt, attempt.target == word.zh {
-                counted = true
-                study.log(.tones)
+            .onChange(of: mode) {
+                coach.stop()
+                coach.clearAttempt()
+                next()
             }
+            .onChange(of: coach.attempt) {
+                // each word said in "Say the tones" counts once
+                if mode == .say, !counted, let attempt = coach.attempt, attempt.target == word.zh {
+                    counted = true
+                    learner.log(.tones)
+                }
+            }
+            .onDisappear { coach.stop() }
         }
-        .onDisappear { coach.stop() }
     }
 
     // MARK: Hear the tones
@@ -102,7 +110,7 @@ struct ToneTrainerView: View {
                     Text(syllables.map { $0.spokenMarked }.joined(separator: " ")).font(.title3)
                     Text(word.en).foregroundStyle(.secondary)
                     if syllables.contains(where: { $0.spokenTone != $0.dictionaryTone }) {
-                        Text("Written \(word.pinyin). Next to this neighbour the tone changes, and this is how it is said.")
+                        Text("Written \(Pinyin.romanize(word.zh)). Next to this neighbour the tone changes, and this is how it is said.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
@@ -111,7 +119,9 @@ struct ToneTrainerView: View {
                 .padding(.top, 4)
             }
         }
-        .task(id: word.zh) { await coach.speak(word.zh, voice: voice) }
+        .task(id: word.zh) {
+            if started, mode == .hear { await coach.speak(word.zh, voice: voice) }
+        }
     }
 
     private func toneRow(_ index: Int, _ syllable: Pinyin.Syllable) -> some View {
@@ -127,7 +137,7 @@ struct ToneTrainerView: View {
                     } label: {
                         VStack(spacing: 2) {
                             Text(Pinyin.marked(base + String(tone))).font(.title3)
-                            Text(ToneTrainerView.shapes[tone - 1]).font(.caption2).foregroundStyle(.secondary)
+                            Text(TonesView.shapes[tone - 1]).font(.caption2).foregroundStyle(.secondary)
                         }
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 10)
@@ -153,16 +163,20 @@ struct ToneTrainerView: View {
     }
 
     private func score() {
-        study.log(.tones)
+        learner.log(.tones)
         run = allRight ? run + 1 : 0
     }
 
     // MARK: Say the tones
 
     private var saying: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 12) {
             Text("Say this word").font(.headline)
-            PhraseCard(phrase: word)
+            Text(word.zh).font(.system(size: 46, weight: .semibold))
+            Text(Pinyin.romanize(word.zh)).font(.title3).foregroundStyle(.secondary)
+            Text(word.en)
+            PracticeControls(text: word.zh)
+                .padding(.top, 6)
             Text("Green syllables had the right tone. The check is a rough guide: it only marks a tone wrong when it is fairly sure.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
@@ -174,13 +188,11 @@ struct ToneTrainerView: View {
         coach.stop()
         coach.clearAttempt()
         speaker = Coach.voices.filter { $0 != speaker }.randomElement() ?? speaker
-        word = ToneTrainerView.randomWord(not: word)
+        // words from the lessons so far first; all of them when there are too few
+        let all = Lexicon.shared.toneWords.filter { $0 != word }
+        let met = all.filter { learner.familiarity($0.zh) > 0 }
+        word = (met.count >= 8 ? met : all).randomElement() ?? word
         picks = [Int](repeating: 0, count: max(1, Pinyin.spokenSyllables(in: word.zh).count))
         counted = false
-    }
-
-    static func randomWord(not current: Phrase?) -> Phrase {
-        let words = Course.shared.toneWords.filter { $0 != current }
-        return words.randomElement() ?? Phrase(zh: "你好", en: "hello")
     }
 }

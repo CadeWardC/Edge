@@ -167,3 +167,55 @@ enum Pinyin {
         return String(out)
     }
 }
+
+extension Pinyin {
+    /// Readings of a sentence that is already cut into words, one list per word. Each word is looked up on its own,
+    /// so 喝酒 + 吧 is never read as 酒吧, and a word can bring its own reading (假 as jià in 放假). Tone changes are
+    /// then worked out across each stretch between punctuation. A word with no characters (punctuation) gets [].
+    static func syllables(words: [(zh: String, py: String?)]) -> [[Syllable]] {
+        var perWord: [[Syllable]] = []
+        for w in words {
+            let given = (w.py ?? "").split(separator: " ").map(String.init)
+            if !given.isEmpty, given.count == w.zh.count, w.zh.allSatisfy(isHanzi) {
+                perWord.append(zip(w.zh, given).map {
+                    Syllable(character: String($0), numbered: $1, spokenTone: $1.last?.wholeNumberValue ?? 5)
+                })
+            } else {
+                perWord.append(syllables(in: w.zh).map {
+                    Syllable(character: $0.character, numbered: $0.numbered, spokenTone: $0.dictionaryTone)
+                })
+            }
+        }
+        var out = perWord
+        var i = 0
+        while i < perWord.count {
+            if perWord[i].isEmpty {
+                i += 1
+                continue
+            }
+            var j = i
+            while j + 1 < perWord.count, !perWord[j + 1].isEmpty { j += 1 }
+            var flat = applySandhi(Array(perWord[i...j].joined()))
+            for k in i...j {
+                let n = perWord[k].count
+                out[k] = Array(flat.prefix(n))
+                flat.removeFirst(n)
+            }
+            i = j + 1
+        }
+        return out
+    }
+
+    /// One word's pinyin as it is written: "péngyou", "nǎr", "bú" for 不 before a fourth tone.
+    static func written(_ syllables: [Syllable]) -> String {
+        var out = ""
+        for s in syllables {
+            if s.numbered == erhua {
+                out += "r"
+            } else {
+                out += s.character == "一" || s.character == "不" ? s.spokenMarked : s.marked
+            }
+        }
+        return out
+    }
+}
