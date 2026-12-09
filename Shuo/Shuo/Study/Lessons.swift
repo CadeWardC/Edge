@@ -51,7 +51,7 @@ struct LessonBuilder {
     typealias Use = Lexicon.Use
     typealias Pattern = Lexicon.Pattern
 
-    let gen = Generator.shared
+    var gen = Generator.shared
     let learner = Learner.shared
 
     /// Verbs that take almost any object, so they can't be wrong answers in "which verb belongs here".
@@ -71,11 +71,19 @@ struct LessonBuilder {
 
     /// Optional practice after a sheet: its verbs in sentences, using the verbs of every sheet up to it and the
     /// patterns that go with them. Later sheets bring longer sentences and harder patterns.
+    /// The only people in these sentences are pronouns, and objects are the nouns of these sheets where a verb takes one.
     func practice(sheet: Sheet, limit: Int = 10) -> LessonPlan {
+        var builder = self
+        builder.gen.pronounsOnly = true
+        return builder.sentences(sheet: sheet, limit: limit)
+    }
+
+    private func sentences(sheet: Sheet, limit: Int) -> LessonPlan {
         var plan = LessonPlan(title: "Sheet \(sheet.number) in sentences", subtitle: "")
         let verbs = Set(Sheets.shared.all.prefix(sheet.id + 1).flatMap { $0.verbs.map { $0.zh } })
         let allowed = gen.uses.filter { verbs.contains($0.verb) }
         let patterns = sheet.patterns
+        let nouns = Set(Sheets.shared.all.prefix(sheet.id + 1).flatMap { $0.nouns.map { $0.zh } })
         let own = Set(sheet.verbs.map { $0.zh })
         let targets = allowed.filter { own.contains($0.verb) && teachable($0, known: allowed, patterns: patterns) }
         guard !targets.isEmpty else { return plan }
@@ -84,9 +92,9 @@ struct LessonBuilder {
             picked += targets.filter { $0.verb == verb.zh }.shuffled().prefix(2)
         }
         picked = Array(picked.shuffled().prefix(limit))
-        let extras = distractors(8, allowed: allowed, patterns: patterns, nouns: nil)
+        let extras = distractors(8, allowed: allowed, patterns: patterns, nouns: nouns)
         for (i, use) in picked.enumerated() {
-            guard let s = gen.sentence(for: use, patterns: patterns, allowed: allowed, nouns: nil) else { continue }
+            guard let s = gen.sentence(for: use, patterns: patterns, allowed: allowed, nouns: nouns) else { continue }
             var e: Exercise
             switch i % 5 {
             case 0: e = listen(s, pool: extras)

@@ -46,6 +46,11 @@ struct Generator {
 
     static let shared = Generator(Lexicon.shared)
 
+    /// When set, every person in a sentence is a pronoun (我 你 他 她 我们 他们): no 我妈妈, 小王 or 老师.
+    var pronounsOnly = false
+    private static let pronouns: Set<String> = ["我", "你", "他", "她", "我们", "他们"]
+    private func person(_ key: String) -> Bool { !pronounsOnly || Self.pronouns.contains(key) }
+
     init(_ lex: Lexicon) {
         self.lex = lex
         uses = lex.verbs.flatMap { $0.uses }
@@ -150,7 +155,7 @@ struct Generator {
                 out.tokens += chosen.zh.map { word($0) }
                 out.nouns.append(chosen.key)
             case "{R}":
-                guard let person = lex.people.filter({ !taken.contains($0.key) }).randomElement() else { return nil }
+                guard let person = lex.people.filter({ !taken.contains($0.key) && person($0.key) }).randomElement() else { return nil }
                 taken.formUnion(Self.clash(person.key))
                 out.tokens += person.zh.map { word($0) }
                 out.en["R"] = person.en
@@ -193,7 +198,7 @@ struct Generator {
                 if opts["S"] == "q", s.agr == 0 { return false }
                 if opts["S"] == "i", s.agr != 0 { return false }
                 if use.has("sg"), s.plural { return false }
-                return true
+                return person(s.key)
             }
             guard let s = options.randomElement() else { return nil }
             subject = s
@@ -204,7 +209,7 @@ struct Generator {
 
         var other: Lexicon.Person?
         if words.contains("S2") {
-            guard let p = lex.people.filter({ !taken.contains($0.key) }).randomElement() else { return nil }
+            guard let p = lex.people.filter({ !taken.contains($0.key) && person($0.key) }).randomElement() else { return nil }
             other = p
         }
         var second: Use?
@@ -266,7 +271,7 @@ struct Generator {
                 values["P"] = p.at
                 values["Pto"] = p.to
             case "W":
-                guard let c = lex.companions.filter({ !taken.contains($0.key) }).randomElement() else { return nil }
+                guard let c = lex.companions.filter({ !taken.contains($0.key) && person($0.key) }).randomElement() else { return nil }
                 tokens += c.zh.map { word($0) }
                 values["W"] = c.en
             case "D":
