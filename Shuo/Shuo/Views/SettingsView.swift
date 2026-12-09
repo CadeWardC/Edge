@@ -10,7 +10,6 @@ struct SettingsView: View {
     @AppStorage("useNeuralEngine") private var useNeuralEngine = false
     @AppStorage("showTimings") private var showTimings = true
     @AppStorage("pinyinMode") private var pinyinMode = "auto"
-    @AppStorage("retakePlacement") private var retakePlacement = false
     @State private var confirmReset = false
 
     var body: some View {
@@ -38,15 +37,11 @@ struct SettingsView: View {
                         Text("Always").tag("always")
                         Text("Only when I tap").tag("never")
                     }
-                    Button("Take the placement check again") {
-                        dismiss()
-                        retakePlacement = true
-                    }
                     Button("Start over", role: .destructive) { confirmReset = true }
                 } header: {
-                    Text("Lessons")
+                    Text("Words")
                 } footer: {
-                    Text("Lessons are put together on this iPhone from a list of everyday verbs and sentence patterns. No chat model or connection is needed for them. Starting over forgets what you have learned.")
+                    Text("The vocab sheets and their sentence practice are put together on this iPhone from a list of everyday verbs and nouns. No chat model or connection is needed for them. The pinyin setting is for sentence practice. Starting over forgets what you have learned.")
                 }
 
                 Section {

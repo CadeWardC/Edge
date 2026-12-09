@@ -37,25 +37,15 @@ struct Exercise: Identifiable {
     var isNew = false
 }
 
-/// A lesson, a review session or a practice round, made on the spot.
+/// A round of sentence practice, made on the spot.
 struct LessonPlan: Identifiable {
-    enum Kind { case verb, pattern, catchUp, review, practice }
-
     let id = UUID()
-    var kind: Kind
     var title: String
     var subtitle: String
-    var verb: Lexicon.Verb?
-    var newUses: [Lexicon.Use] = []
-    var pattern: Lexicon.Pattern?
-    var newNouns: [String] = []
-    /// One example per new use (or a few of the new pattern), for the opening card.
-    var examples: [Sentence] = []
     var exercises: [Exercise] = []
-    var trackEntry: String?
 }
 
-/// Decides what comes next and writes it: lessons from the teaching order, reviews of what is due, extra practice.
+/// Writes sentence practice for a sheet.
 @MainActor
 struct LessonBuilder {
     typealias Use = Lexicon.Use
@@ -77,230 +67,38 @@ struct LessonBuilder {
         return true
     }
 
-    /// Uses of verbs already met that had to wait for a pattern (吃完 waits for result complements) and can be taught now.
-    func leftovers() -> [Use] {
-        let known = learner.knownUses
-        let patterns = learner.knownPatterns
-        var out: [Use] = []
-        for entry in gen.lex.track where entry.hasPrefix("v:") && learner.visited.contains(entry) {
-            guard let verb = gen.verbByZh[String(entry.dropFirst(2))] else { continue }
-            out += verb.uses.filter { !learner.knows($0) && teachable($0, known: known, patterns: patterns) }
+    // MARK: Sentences for a sheet
+
+    /// Optional practice after a sheet: its verbs in sentences, using the verbs of every sheet up to it and the
+    /// patterns that go with them. Later sheets bring longer sentences and harder patterns.
+    func practice(sheet: Sheet, limit: Int = 10) -> LessonPlan {
+        var plan = LessonPlan(title: "Sheet \(sheet.number) in sentences", subtitle: "")
+        let verbs = Set(Sheets.shared.all.prefix(sheet.id + 1).flatMap { $0.verbs.map { $0.zh } })
+        let allowed = gen.uses.filter { verbs.contains($0.verb) }
+        let patterns = sheet.patterns
+        let own = Set(sheet.verbs.map { $0.zh })
+        let targets = allowed.filter { own.contains($0.verb) && teachable($0, known: allowed, patterns: patterns) }
+        guard !targets.isEmpty else { return plan }
+        var picked: [Use] = []
+        for verb in sheet.verbs.shuffled() {
+            picked += targets.filter { $0.verb == verb.zh }.shuffled().prefix(2)
         }
-        return out
-    }
-
-    /// The first entry of the teaching order that hasn't had its lesson.
-    var nextEntry: String? { gen.lex.track.first { !learner.visited.contains($0) } }
-
-    var finishedTrack: Bool { nextEntry == nil && leftovers().isEmpty }
-
-    // MARK: The next lesson
-
-    func nextLesson() -> LessonPlan {
-        let waiting = leftovers()
-        let track = gen.lex.track.filter { !learner.visited.contains($0) }
-        if !waiting.isEmpty, (waiting.count >= 3 && !learner.lastWasCatchUp) || track.isEmpty {
-            return usesLesson(Array(waiting.prefix(4)), verb: nil, entry: nil)
-        }
-        let known = learner.knownUses
-        let patterns = learner.knownPatterns
-        for entry in track {
-            let name = String(entry.dropFirst(2))
-            if entry.hasPrefix("v:"), let verb = gen.verbByZh[name] {
-                let uses = verb.uses.filter { !learner.knows($0) && teachable($0, known: known + verb.uses, patterns: patterns) }
-                if uses.isEmpty { continue }   // nothing sayable yet: its lesson comes once a pattern opens it up
-                return usesLesson(Array(uses.prefix(4)), verb: verb, entry: entry)
+        picked = Array(picked.shuffled().prefix(limit))
+        let extras = distractors(8, allowed: allowed, patterns: patterns, nouns: nil)
+        for (i, use) in picked.enumerated() {
+            guard let s = gen.sentence(for: use, patterns: patterns, allowed: allowed, nouns: nil) else { continue }
+            var e: Exercise
+            switch i % 5 {
+            case 0: e = listen(s, pool: extras)
+            case 1: e = tiles(s, pool: extras)
+            case 2: e = whichUse(s, among: allowed) ?? listen(s, pool: extras)
+            case 3: e = speak(s, pool: extras)
+            default: e = cloze(s, among: allowed) ?? tiles(s, pool: extras, dictation: true)
             }
-            if let pattern = gen.patternByID[name] {
-                if learner.knows(pattern) { continue }
-                if known.contains(where: { gen.fits(pattern, $0) }), let plan = patternLesson(pattern, entry: entry) {
-                    return plan
-                }
-            }
+            e.credit = ["w:" + use.verb]
+            plan.exercises.append(e)
         }
-        if !waiting.isEmpty { return usesLesson(Array(waiting.prefix(4)), verb: nil, entry: nil) }
-        return practice()
-    }
-
-    /// A short line about the next lesson, for the home screen.
-    func nextLessonPreview() -> (title: String, subtitle: String) {
-        let plan = nextLesson()
-        return (plan.title, plan.subtitle)
-    }
-
-    // MARK: A lesson on new uses of a verb
-
-    private func usesLesson(_ uses: [Use], verb: Lexicon.Verb?, entry: String?) -> LessonPlan {
-        let known = learner.knownUses
-        let allowed = known + uses
-        let patterns = learner.knownPatterns
-        // a few new nouns per lesson: up to two objects of each new use
-        var newNouns: [String] = []
-        for use in uses {
-            let fresh = use.objects.map { $0.key }.filter { !learner.nouns.contains($0) && !newNouns.contains($0) }
-            newNouns += fresh.shuffled().prefix(use.objects.contains { learner.nouns.contains($0.key) } ? 1 : 2)
-        }
-        let nouns = learner.nouns.union(newNouns)
-
-        var plan = LessonPlan(kind: verb == nil ? .catchUp : .verb, title: "", subtitle: "")
-        plan.verb = verb
-        plan.newUses = uses
-        plan.newNouns = newNouns
-        plan.trackEntry = entry
-        if let verb {
-            plan.title = verb.zh
-            plan.subtitle = verb.gloss
-        } else {
-            plan.title = "More uses"
-            plan.subtitle = uses.map { $0.phrase }.joined(separator: " · ")
-        }
-
-        // meet each use in the plainest pattern it fits
-        let plainOrder = ["svo", "res_le", "le_time", "le_done"]
-        let plain = plainOrder.compactMap { gen.patternByID[$0] }.filter { learner.knows($0) }
-        var pool: [Sentence] = []
-        for use in uses {
-            let first = plain.first { gen.fits($0, use) }.map { [$0] } ?? patterns
-            guard let s = gen.sentence(for: use, patterns: first, allowed: allowed, nouns: nouns)
-                    ?? gen.sentence(for: use, patterns: patterns, allowed: allowed, nouns: nouns) else { continue }
-            plan.examples.append(s)
-            pool.append(s)
-            var meet = Exercise(kind: .meet, sentence: s, credit: credit(s))
-            meet.isNew = true
-            plan.exercises.append(meet)
-        }
-
-        // then practise each in other patterns, in different ways
-        var practice: [Exercise] = []
-        var sentences: [Sentence] = []
-        for use in uses {
-            for _ in 0..<2 {
-                if let s = gen.sentence(for: use, patterns: patterns, allowed: allowed, nouns: nouns) { sentences.append(s) }
-            }
-        }
-        pool += sentences
-        let extras = distractors(8, allowed: allowed, patterns: patterns, nouns: nouns)
-        var askedUse = 0
-        var askedVerb = 0
-        var spoken = 0
-        for (i, s) in sentences.enumerated() {
-            if askedUse < 2, let e = whichUse(s, among: allowed) {
-                practice.append(e)
-                askedUse += 1
-            } else if askedVerb < 1, let e = cloze(s, among: allowed) {
-                practice.append(e)
-                askedVerb += 1
-            } else if learner.stage >= 1, spoken < learner.stage, i % 3 == 2 {
-                practice.append(speak(s, pool: pool + extras))
-                spoken += 1
-            } else if i % 2 == 0 {
-                practice.append(listen(s, pool: pool + extras))
-            } else {
-                practice.append(tiles(s, pool: pool + extras))
-            }
-        }
-        // and bring back a few older things
-        practice += reviewExercises(limit: 3, allowed: known, patterns: patterns)
-        plan.exercises += practice.shuffled()
         return plan
-    }
-
-    // MARK: A lesson on a new pattern
-
-    private func patternLesson(_ pattern: Pattern, entry: String) -> LessonPlan? {
-        let known = learner.knownUses
-        let patterns = learner.knownPatterns + [pattern]
-        let nouns = learner.nouns
-        var sentences: [Sentence] = []
-        var seen = Set<String>()
-        for _ in 0..<40 where sentences.count < 9 {
-            guard let s = gen.sentence(in: pattern, uses: known, allowed: known, nouns: nouns), !seen.contains(s.zh) else { continue }
-            seen.insert(s.zh)
-            sentences.append(s)
-        }
-        guard sentences.count >= 3 else { return nil }
-        var plan = LessonPlan(kind: .pattern, title: pattern.title, subtitle: "A new pattern")
-        plan.pattern = pattern
-        plan.trackEntry = entry
-        plan.examples = Array(sentences.prefix(3))
-        for s in sentences.prefix(3) {
-            var meet = Exercise(kind: .meet, sentence: s, credit: credit(s))
-            meet.isNew = true
-            plan.exercises.append(meet)
-        }
-        let extras = distractors(8, allowed: known, patterns: patterns, nouns: nouns)
-        var practice: [Exercise] = []
-        for (i, s) in sentences.dropFirst(3).enumerated() {
-            if learner.stage >= 1, i == 4 {
-                practice.append(speak(s, pool: sentences + extras))
-            } else if i % 2 == 0 {
-                practice.append(tiles(s, pool: sentences + extras))
-            } else {
-                practice.append(listen(s, pool: sentences + extras))
-            }
-        }
-        practice += reviewExercises(limit: 2, allowed: known, patterns: learner.knownPatterns)
-        plan.exercises += practice.shuffled()
-        return plan
-    }
-
-    // MARK: Review and practice
-
-    /// A session on what is due, oldest first.
-    func review(limit: Int = 12) -> LessonPlan {
-        var plan = LessonPlan(kind: .review, title: "Review", subtitle: "What is due, in new sentences")
-        plan.exercises = exercises(for: Array(learner.dueKeys().prefix(limit)))
-        return plan
-    }
-
-    /// A round on what has stuck least, whether or not it is due.
-    func practice(limit: Int = 10) -> LessonPlan {
-        var plan = LessonPlan(kind: .practice, title: "Practice", subtitle: "A mix of what you know, weakest first")
-        let weak = Array(learner.weakestKeys.prefix(limit * 2)).shuffled().prefix(limit)
-        plan.exercises = exercises(for: Array(weak))
-        return plan
-    }
-
-    private func reviewExercises(limit: Int, allowed: [Use], patterns: [Pattern]) -> [Exercise] {
-        var keys = Array(learner.dueKeys().prefix(limit))
-        if keys.count < limit {
-            keys += learner.weakestKeys.filter { !keys.contains($0) }.prefix(limit - keys.count)
-        }
-        return exercises(for: keys)
-    }
-
-    /// One exercise per item, each in a sentence made now. The kind gets harder as the item sticks.
-    private func exercises(for keys: [String]) -> [Exercise] {
-        let known = learner.knownUses
-        let patterns = learner.knownPatterns
-        let nouns = learner.nouns
-        guard !known.isEmpty else { return [] }
-        let extras = distractors(8, allowed: known, patterns: patterns, nouns: nouns)
-        var out: [Exercise] = []
-        for (i, key) in keys.enumerated() {
-            let name = String(key.dropFirst(2))
-            var sentence: Sentence?
-            if key.hasPrefix("u:"), let use = gen.useByID[name] {
-                sentence = gen.sentence(for: use, patterns: patterns, allowed: known, nouns: nouns)
-            } else if let pattern = gen.patternByID[name] {
-                sentence = gen.sentence(in: pattern, uses: known, allowed: known, nouns: nouns)
-            }
-            guard let s = sentence else { continue }
-            let reps = learner.items[key]?.reps ?? 0
-            let hard = reps + learner.stage
-            if hard <= 1 {
-                out.append(i % 3 == 0 ? (whichUse(s, among: known) ?? listen(s, pool: extras)) : listen(s, pool: extras))
-            } else if hard <= 3 {
-                out.append(i % 3 == 0 ? (cloze(s, among: known) ?? tiles(s, pool: extras)) : tiles(s, pool: extras))
-            } else if hard <= 5 {
-                out.append(i % 2 == 0 ? tiles(s, pool: extras, dictation: true) : tiles(s, pool: extras))
-            } else {
-                out.append(i % 2 == 0 ? speak(s, pool: extras) : tiles(s, pool: extras, dictation: true))
-            }
-            // the item asked about always counts, even when the sentence came out with another verb in front
-            if !out[out.count - 1].credit.contains(key) { out[out.count - 1].credit.append(key) }
-        }
-        return out
     }
 
     // MARK: Exercises
@@ -390,46 +188,6 @@ struct LessonBuilder {
         e.verbIndex = index
         return e
     }
-
-    // MARK: Placement
-
-    /// How many entries of the teaching order one step of the placement check covers.
-    static let placementStep = 10
-
-    var placementSteps: Int { (gen.lex.track.count + Self.placementStep - 1) / Self.placementStep }
-
-    /// Three reading questions on step `step` of the teaching order, using only what has been taught by its end.
-    func placementQuestions(step: Int) -> [Exercise] {
-        let track = gen.lex.track
-        let start = step * Self.placementStep
-        let end = min(track.count, start + Self.placementStep)
-        guard start < end else { return [] }
-        func uses(_ entries: ArraySlice<String>) -> [Use] {
-            entries.filter { $0.hasPrefix("v:") }.compactMap { gen.verbByZh[String($0.dropFirst(2))] }.flatMap { $0.uses }
-        }
-        func patterns(_ entries: ArraySlice<String>) -> [Pattern] {
-            entries.filter { $0.hasPrefix("p:") }.compactMap { gen.patternByID[String($0.dropFirst(2))] }
-        }
-        let allowed = uses(track[..<end])
-        let svo = gen.patternByID["svo"].map { [$0] } ?? []
-        let allPatterns = svo + patterns(track[..<end])
-        let newUses = uses(track[start..<end])
-        let newPatterns = patterns(track[start..<end])
-        var sentences: [Sentence] = []
-        for p in newPatterns.shuffled().prefix(1) {
-            if let s = gen.sentence(in: p, uses: allowed, allowed: allowed, nouns: nil) { sentences.append(s) }
-        }
-        var tries = 0
-        while sentences.count < 3, tries < 30 {
-            tries += 1
-            guard let use = (newUses.isEmpty ? allowed : newUses).randomElement(),
-                  let s = gen.sentence(for: use, patterns: allPatterns, allowed: allowed, nouns: nil),
-                  !sentences.contains(where: { $0.zh == s.zh }) else { continue }
-            sentences.append(s)
-        }
-        let extras = distractors(9, allowed: allowed, patterns: allPatterns, nouns: nil)
-        return sentences.map { listen($0, pool: extras, kind: .read) }
-    }
 }
 
 // MARK: - Stories
@@ -495,7 +253,7 @@ struct StoryMaker {
         var facts: [(when: String, did: String)] = []
         var lastTime = ""
         for (i, use) in picked.enumerated() {
-            guard let phrase = gen.phrase(use, taken: taken, allowed: known, nouns: learner.nouns) else { continue }
+            guard let phrase = gen.phrase(use, taken: taken, allowed: known, nouns: nil) else { continue }
             var tokens: [Token] = []
             var opening = ""
             var when = ""
@@ -535,7 +293,7 @@ struct StoryMaker {
 
         var questions: [StoryQuestion] = []
         let everything = lines.compactMap { line -> String? in
-            guard let use = gen.useByID[line.useID], let p = gen.phrase(use, taken: taken, allowed: known, nouns: learner.nouns) else { return nil }
+            guard let use = gen.useByID[line.useID], let p = gen.phrase(use, taken: taken, allowed: known, nouns: nil) else { return nil }
             return Generator.substitute(p.pres3, ["my": hero.poss])
         }
         for fact in facts.shuffled().prefix(3) {

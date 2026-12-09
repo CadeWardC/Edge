@@ -26,7 +26,7 @@ struct StoriesView: View {
                     VStack(spacing: 12) {
                         Image(systemName: "headphones").font(.system(size: 46)).foregroundStyle(.secondary)
                         Text("Stories come from your verbs").font(.title3.bold())
-                        Text("Once you know a few verbs for everyday actions, Shuō writes short stories with them for you to listen to. Finish a few more lessons first.")
+                        Text("Once you know a few verbs for everyday actions, Shuō writes short stories with them for you to listen to. Finish the quiz of your first vocab sheet first.")
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
                     }

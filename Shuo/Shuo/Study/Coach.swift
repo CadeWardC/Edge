@@ -18,7 +18,7 @@ struct Attempt: Equatable {
     }
 }
 
-/// Speaks phrases for the lessons, drills and stories, and listens to the learner saying them back.
+/// Speaks words, practice sentences and stories, and listens to the learner saying them back.
 /// (The conversation has its own audio; only one of the two is active at a time.)
 @MainActor
 final class Coach: ObservableObject {

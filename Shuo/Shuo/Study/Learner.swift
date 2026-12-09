@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-/// How well one use of a verb, or one pattern, has stuck, and when it comes back.
+/// How well one word has stuck, and when it comes back.
 struct ItemState: Codable, Equatable {
     /// Right answers in a row.
     var reps = 0
@@ -19,36 +19,25 @@ enum Activity: String, CaseIterable {
     case lesson, review, tones, story, talk, spoken
 }
 
-/// Everything the learner has done: which uses and patterns they have learned and how well, the words they have
-/// seen, where they are in the teaching order, and a daily log.
+/// Everything the learner has done: which sheets they have been through, how well each word has stuck and when it
+/// comes back, the words they have seen in sentences, and a daily log.
 @MainActor
 final class Learner: ObservableObject {
     static let shared = Learner()
 
-    /// "u:" + a use's id, or "p:" + a pattern's id.
+    /// "w:" + a word: how well it has stuck and when it is due again.
     @Published private(set) var items: [String: ItemState] = [:]
     /// Times each word was in a sentence the learner got right (pinyin fades as this grows).
     @Published private(set) var words: [String: Int] = [:]
-    /// Nouns that have come up in a finished lesson.
-    @Published private(set) var nouns: Set<String> = []
-    /// Entries of the teaching order that have had their lesson.
-    @Published private(set) var visited: Set<String> = []
+    /// Sheets whose quiz has been finished.
+    @Published private(set) var studied: Set<Int> = []
     @Published private(set) var days: [String: [String: Int]] = [:]
-    /// Whether the placement check has been taken or skipped.
-    @Published private(set) var placed = false
-    @Published private(set) var lessons = 0
-    /// Whether the last lesson was a round-up of leftover uses (so the next one moves on).
-    @Published private(set) var lastWasCatchUp = false
 
     private struct Saved: Codable {
         var items: [String: ItemState]
         var words: [String: Int]
-        var nouns: [String]
-        var visited: [String]
+        var studied: [Int]?
         var days: [String: [String: Int]]
-        var placed: Bool
-        var lessons: Int
-        var lastWasCatchUp: Bool
     }
 
     private static var fileURL: URL {
@@ -59,19 +48,14 @@ final class Learner: ObservableObject {
     private init() {
         guard let data = try? Data(contentsOf: Self.fileURL),
               let saved = try? JSONDecoder().decode(Saved.self, from: data) else { return }
-        items = saved.items
+        items = saved.items.filter { $0.key.hasPrefix("w:") }
         words = saved.words
-        nouns = Set(saved.nouns)
-        visited = Set(saved.visited)
+        studied = Set(saved.studied ?? [])
         days = saved.days
-        placed = saved.placed
-        lessons = saved.lessons
-        lastWasCatchUp = saved.lastWasCatchUp
     }
 
     private func save() {
-        let saved = Saved(items: items, words: words, nouns: Array(nouns), visited: Array(visited), days: days,
-                          placed: placed, lessons: lessons, lastWasCatchUp: lastWasCatchUp)
+        let saved = Saved(items: items, words: words, studied: Array(studied), days: days)
         let url = Self.fileURL
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         if let data = try? JSONEncoder().encode(saved) {
@@ -81,26 +65,41 @@ final class Learner: ObservableObject {
 
     // MARK: What is known
 
-    static func key(_ use: Lexicon.Use) -> String { "u:" + use.id }
-    static func key(_ pattern: Lexicon.Pattern) -> String { "p:" + pattern.id }
+    /// How many sheets from the start count as covered: up to the furthest one studied.
+    var reach: Int { (studied.max() ?? -1) + 1 }
 
-    func knows(_ use: Lexicon.Use) -> Bool { items[Self.key(use)] != nil }
-    /// The plain "who does what" pattern needs no lesson of its own.
-    func knows(_ pattern: Lexicon.Pattern) -> Bool { pattern.id == "svo" || items[Self.key(pattern)] != nil }
+    /// Verbs on the sheets covered so far.
+    private var knownVerbs: Set<String> {
+        Set(Sheets.shared.all.prefix(reach).flatMap { $0.verbs.map { $0.zh } })
+    }
 
-    var knownUses: [Lexicon.Use] { Generator.shared.uses.filter { knows($0) } }
-    var knownPatterns: [Lexicon.Pattern] { Lexicon.shared.patterns.filter { knows($0) } }
+    var knownUses: [Lexicon.Use] {
+        let verbs = knownVerbs
+        return Generator.shared.uses.filter { verbs.contains($0.verb) }
+    }
 
-    /// Verbs with at least one use learned.
-    var knownVerbCount: Int { Set(knownUses.map { $0.verb }).count }
+    /// Sentence patterns that go with the sheets covered so far (the plain "who does what" one is always there).
+    var knownPatterns: [Lexicon.Pattern] {
+        let sheets = Sheets.shared.all
+        if reach > 0, sheets.indices.contains(reach - 1) { return sheets[reach - 1].patterns }
+        return Lexicon.shared.patterns.filter { $0.id == "svo" }
+    }
 
-    /// How far along the learner is, 0...3. Help fades as this rises: more wrong tiles, faster speech, more speaking
-    /// from memory.
+    func knows(_ pattern: Lexicon.Pattern) -> Bool { knownPatterns.contains { $0.id == pattern.id } }
+
+    /// Words that have been quizzed at least once.
+    var metCount: Int { items.count }
+    /// Words answered right at least twice in a row.
+    var stuckCount: Int { items.values.filter { $0.reps >= 2 }.count }
+
+    func state(_ word: Word) -> ItemState? { items[word.key] }
+
+    /// How far along the learner is, 0...3. Help fades as this rises: more wrong tiles, faster speech.
     var stage: Int {
-        switch visited.count {
-        case ..<12: return 0
-        case ..<40: return 1
-        case ..<90: return 2
+        switch reach {
+        case ..<2: return 0
+        case ..<5: return 1
+        case ..<9: return 2
         default: return 3
         }
     }
@@ -109,26 +108,21 @@ final class Learner: ObservableObject {
 
     // MARK: Learning and reviewing
 
-    /// Puts the new things of a finished lesson into the review schedule.
-    func learn(uses: [Lexicon.Use], pattern: Lexicon.Pattern?, nouns newNouns: [String], trackEntry: String?, catchUp: Bool) {
+    /// Puts words into the review schedule the first time they are quizzed.
+    func meet(_ new: [Word]) {
         let first = Date().addingTimeInterval(10 * 60)   // a first look back a little later the same day
-        for use in uses where items[Self.key(use)] == nil {
-            items[Self.key(use)] = ItemState(due: first, seen: 1)
+        var changed = false
+        for word in new where items[word.key] == nil {
+            items[word.key] = ItemState(due: first, seen: 0)
+            changed = true
         }
-        if let pattern, pattern.id != "svo", items[Self.key(pattern)] == nil {
-            items[Self.key(pattern)] = ItemState(due: first, seen: 1)
-        }
-        nouns.formUnion(newNouns)
-        if let trackEntry { visited.insert(trackEntry) }
-        lastWasCatchUp = catchUp
-        lessons += 1
-        log(.lesson)
+        if changed { save() }
     }
 
-    /// Marks an entry of the teaching order as passed over (nothing in it could be taught).
-    func skip(_ trackEntry: String) {
-        visited.insert(trackEntry)
-        save()
+    /// A sheet's quiz was finished.
+    func finish(sheet: Int) {
+        studied.insert(sheet)
+        log(.lesson)
     }
 
     /// An answer to an exercise: reschedules every learned item the sentence was about.
@@ -163,7 +157,6 @@ final class Learner: ObservableObject {
         for t in sentence.words {
             words[t.zh, default: 0] += 1
         }
-        nouns.formUnion(sentence.nouns)
         save()
     }
 
@@ -182,41 +175,11 @@ final class Learner: ObservableObject {
         }.map { $0.key }
     }
 
-    // MARK: Placement
-
-    /// Starts the learner after the first `count` entries of the teaching order: everything before is taken as known
-    /// and comes back in review over the next days, where a wrong answer brings it back properly.
-    func place(after count: Int) {
-        let lex = Lexicon.shared
-        let gen = Generator.shared
-        for entry in lex.track.prefix(count) {
-            visited.insert(entry)
-            let name = String(entry.dropFirst(2))
-            if entry.hasPrefix("v:"), let verb = gen.verbByZh[name] {
-                for use in verb.uses where items[Self.key(use)] == nil {
-                    let days = Double.random(in: 0...4)
-                    items[Self.key(use)] = ItemState(reps: 2, interval: 3, due: Date().addingTimeInterval(days * 86_400), seen: 1, right: 1)
-                    nouns.formUnion(use.objects.map { $0.key })
-                    for w in [use.surface] + use.rest where !w.hasPrefix("{") { words[w, default: 0] += 3 }
-                }
-            } else if let pattern = gen.patternByID[name], pattern.id != "svo", items[Self.key(pattern)] == nil {
-                let days = Double.random(in: 0...4)
-                items[Self.key(pattern)] = ItemState(reps: 2, interval: 3, due: Date().addingTimeInterval(days * 86_400), seen: 1, right: 1)
-            }
-        }
-        placed = true
-        save()
-    }
-
     func startOver() {
         items = [:]
         words = [:]
-        nouns = []
-        visited = []
+        studied = []
         days = [:]
-        placed = false
-        lessons = 0
-        lastWasCatchUp = false
         save()
     }
 

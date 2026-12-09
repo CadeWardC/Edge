@@ -1,30 +1,22 @@
-# Shuō 说: learn Mandarin through its most useful verbs
+# Shuō 说: Mandarin vocab sheets, verbs first
 
-A separate iPhone app from Edge. Shuō teaches one verb at a time, every way that verb is used, and builds every
-lesson on the phone: sentences are put together fresh from a word list, so no two lessons or reviews are the same and
-none of it needs a chat model or a connection.
+A separate iPhone app from Edge. Shuō is a set of vocab sheets: mostly everyday verbs, with a few nouns that go with
+them, most common first. Everything is on the phone; nothing but Talk needs a chat model or a connection.
 
 ## What is in it
 
-- **Learn:** the next lesson, what is due for review, and how far along you are.
-  - **A verb lesson** takes one high-use verb and up to four of its uses (打: 打电话 make a call, 打车 take a taxi,
-    打篮球 play, 打开 open), with a few nouns that go with them. You meet each use in a sentence, say it aloud and get a
-    tone check, then practise: hear a sentence and pick its meaning, build the Chinese from word tiles, say which
-    meaning the verb has here, pick the verb that belongs in a set phrase, and later say the Chinese from the English.
-  - **A pattern lesson** adds one piece of grammar (不, 吗, 了, 过, 把, 被, 得, 比, 因为…所以, 一边…一边 …) and drills
-    it with verbs you already know. Patterns start simple and get harder; sentences get longer as they come in.
-  - Uses that need a pattern (吃完 needs result complements) come back as a **More uses** lesson once it is learned.
-- **Placement check:** on first launch, sentences from each stretch of the course, harder and harder, until they are
-  too hard. You start there, and everything before it turns up in review.
-- **Review:** every use and pattern comes back on a spaced schedule, each time in a sentence made then. The exercise
-  gets harder as the item sticks: pick the meaning, then tiles, then tiles from listening alone, then speaking.
-- **Less help as you go:** pinyin sits over each word and fades once you have got that word right a few times (tap a
-  word to see its pinyin and meaning). Later on there are more wrong tiles, the voice speaks faster, and more answers
-  are spoken from memory.
+- **Words:** fourteen sheets of about a dozen words each (eight verbs, up to five nouns), Chinese and pinyin on the
+  left, English on the right.
+  - **Cover and recall:** hide the English or the Chinese column and tap a row to check yourself, like folding a paper
+    sheet. Tap any word to hear it.
+  - **Quiz:** a short quiz on the sheet's words: pick the meaning, pick the word, and say a few aloud. A miss comes
+    round once more. Finishing it ticks the sheet off.
+  - **Practise in sentences (optional):** the sheet's verbs in sentences made on the spot, using the verbs of every
+    sheet up to it. Later sheets bring harder patterns (了, 过, 把, 被, 因为…所以 …), longer sentences, more wrong
+    tiles and a faster voice. Pinyin sits over each word and fades as the word sticks.
+- **Review:** every quizzed word comes back on a spaced schedule for one quick question.
 - **Listen:** short stories about someone's day, written from the verbs you know, read aloud with the text hidden
   until you want it, with questions at the end.
-- **Tones:** two-syllable words from the lessons. Hear a word and pick the tone of each syllable, or say it and have
-  it checked.
 - **Talk:** speak Mandarin with a DeepSeek or Kimi model (your own API key). It replies out loud, checks your tones,
   corrects you, and is told which verbs you have studied. This is the only part that needs a key.
 
@@ -45,11 +37,11 @@ the word list, read through `--sample` for sentences that are grammatical but si
 
 - **Sentences:** a use of a verb (its objects, places, how-words and English forms) is dropped into a pattern (a
   Chinese template and an English one). Flags on the use say which patterns make sense for it.
-- **Order:** the V and L lines of the word list are the course. A lesson teaches the next verb or pattern; sentences
-  only use verbs and patterns already learned, and prefer nouns already met.
-- **Review schedule:** a new item first comes back ten minutes after its lesson, then after 1 day, 3 days, and from
-  there each interval is the last one times the item's ease. A wrong answer brings it back in five minutes.
-  Progress is kept in `Application Support/progress.json` on the phone.
+- **Order:** the V and L lines of the word list set the order. Verbs are cut into sheets of eight
+  (`Shuo/Study/Sheets.swift`); a sheet's sentence practice uses the patterns that come before its last verb.
+- **Review schedule:** a word first comes back ten minutes after its quiz, then after 1 day, 3 days, and from there
+  each interval is the last one times the word's ease. A wrong answer brings it back in five minutes. Progress is kept
+  in `Application Support/progress.json` on the phone.
 - **Recognition:** [SenseVoice-Small](https://github.com/FunAudioLLM/SenseVoice) on device via sherpa-onnx; the
   iPhone's Mandarin recognizer until it is downloaded.
 - **Voice:** [Kokoro v1.1-zh](https://huggingface.co/hexgrad/Kokoro-82M-v1.1-zh) on device; the iPhone's Chinese voice

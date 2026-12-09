@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Plays a lesson, a review or a practice round: an opening card, then one exercise at a time, then a summary.
+/// Plays a round of sentence practice: one exercise at a time, then a summary.
 struct SessionView: View {
     let plan: LessonPlan
     @EnvironmentObject private var learner: Learner
@@ -8,8 +8,8 @@ struct SessionView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var queue: [Exercise] = []
-    /// -1 is the opening card; past the end is the summary.
-    @State private var index = -1
+    /// Past the end is the summary.
+    @State private var index = 0
     @State private var answered = false
     @State private var wasRight = false
     @State private var picked: Int?
@@ -22,7 +22,6 @@ struct SessionView: View {
     /// Set when the learner says they can't talk now: speaking exercises become tile exercises.
     @State private var quiet = false
 
-    private var hasIntro: Bool { plan.kind == .verb || plan.kind == .pattern || plan.kind == .catchUp }
     private var current: Exercise? { queue.indices.contains(index) ? queue[index] : nil }
     private var done: Bool { index >= queue.count && !queue.isEmpty }
 
@@ -36,8 +35,6 @@ struct SessionView: View {
                     VStack(spacing: 18) {
                         if queue.isEmpty {
                             empty
-                        } else if index < 0 {
-                            intro
                         } else if let exercise = current {
                             ExerciseView(exercise: exercise, answered: $answered, wasRight: $wasRight, picked: $picked,
                                          chosen: $chosen, quiet: quiet, onAnswer: answer, onQuiet: goQuiet)
@@ -65,7 +62,7 @@ struct SessionView: View {
         .onAppear {
             guard queue.isEmpty else { return }
             queue = plan.exercises
-            index = hasIntro ? -1 : 0
+            index = 0
         }
         .onDisappear { coach.stop() }
         .interactiveDismissDisabled()
@@ -77,104 +74,11 @@ struct SessionView: View {
         VStack(spacing: 12) {
             Image(systemName: "checkmark.circle").font(.system(size: 50)).foregroundStyle(.green)
             Text("Nothing to do here yet").font(.title2.bold())
-            Text("Finish a lesson first; what you learn comes back here.")
+            Text("No sentences could be made for this sheet.")
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
         }
         .padding(.top, 50)
-    }
-
-    @ViewBuilder private var intro: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            if let verb = plan.verb {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(verb.zh).font(.system(size: 60, weight: .bold))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(Pinyin.romanize(verb.zh)).font(.title3).foregroundStyle(.secondary)
-                        Text(verb.gloss).font(.title3)
-                    }
-                    Spacer(minLength: 0)
-                    Button { Task { await coach.speak(verb.zh) } } label: {
-                        Image(systemName: "speaker.wave.2.fill")
-                            .frame(width: 44, height: 44)
-                            .background(Color(.secondarySystemBackground), in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                }
-                if plan.newUses.count > 1 {
-                    Text("One verb, \(plan.newUses.count) uses. Watch what comes after it: that tells you which meaning it has.")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                }
-            } else if let pattern = plan.pattern {
-                Text(pattern.title).font(.largeTitle.bold())
-                note(pattern.note)
-            } else {
-                Text("More uses of verbs you know").font(.title.bold())
-                Text("These needed a pattern you have now learned.").foregroundStyle(.secondary)
-            }
-            if learner.lessons == 0, plan.pattern == nil, let svo = Lexicon.shared.patterns.first(where: { $0.id == "svo" }) {
-                note(svo.note)
-            }
-            ForEach(Array(plan.examples.enumerated()), id: \.offset) { i, example in
-                exampleCard(example, use: plan.newUses.indices.contains(i) ? plan.newUses[i] : nil)
-            }
-            if !plan.newNouns.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Label("New words", systemImage: "plus.circle").font(.caption.bold()).foregroundStyle(.secondary)
-                    ForEach(plan.newNouns, id: \.self) { noun in
-                        HStack(spacing: 8) {
-                            Text(noun).font(.title3)
-                            Text(Pinyin.romanize(noun)).foregroundStyle(.secondary)
-                            Text(Lexicon.shared.nouns[noun]?.gloss ?? Lexicon.shared.glosses[noun] ?? "")
-                            Spacer(minLength: 0)
-                        }
-                        .contentShape(Rectangle())
-                        .onTapGesture { Task { await coach.speak(noun) } }
-                    }
-                }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func note(_ text: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Label("How it works", systemImage: "lightbulb").font(.caption.bold()).foregroundStyle(.secondary)
-            Text(text)
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.yellow.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-    }
-
-    private func exampleCard(_ example: Sentence, use: Lexicon.Use?) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if let use {
-                HStack(spacing: 8) {
-                    Text(use.phrase).font(.headline)
-                    Text(use.gloss).font(.subheadline).foregroundStyle(.secondary)
-                }
-            }
-            HStack(alignment: .center, spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(example.zh).font(.title3)
-                    Text(example.pinyin).font(.footnote).foregroundStyle(.secondary)
-                    Text(example.en).font(.subheadline)
-                }
-                Spacer(minLength: 4)
-                Button { Task { await coach.speak(example.zh) } } label: {
-                    Image(systemName: "speaker.wave.2.fill")
-                }
-                .buttonStyle(.borderless)
-            }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
     }
 
     // MARK: Summary
@@ -182,31 +86,10 @@ struct SessionView: View {
     private var summary: some View {
         VStack(spacing: 14) {
             Image(systemName: "checkmark.seal.fill").font(.system(size: 60)).foregroundStyle(.green)
-            Text(plan.kind == .review ? "Review done" : (plan.kind == .practice ? "Practice done" : "Lesson done"))
+            Text("Practice done")
                 .font(.largeTitle.bold())
             if asked > 0 {
                 Text("\(right) of \(asked) right").foregroundStyle(.secondary)
-            }
-            if !plan.newUses.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(plan.newUses) { use in
-                        HStack(spacing: 8) {
-                            Text(use.phrase).font(.headline)
-                            Text(use.gloss).font(.subheadline).foregroundStyle(.secondary)
-                        }
-                    }
-                }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
-                Text("These come back in review, each time in a sentence you haven't seen.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            } else if let pattern = plan.pattern {
-                Text("\(pattern.title) is now part of your sentences.")
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
             }
         }
         .padding(.top, 40)
@@ -217,8 +100,6 @@ struct SessionView: View {
     @ViewBuilder private var bottom: some View {
         if queue.isEmpty {
             BigButton(title: "Close") { close() }
-        } else if index < 0 {
-            BigButton(title: "Start") { advance() }
         } else if let exercise = current {
             if exercise.kind == .meet {
                 BigButton(title: "Next") {
@@ -286,13 +167,7 @@ struct SessionView: View {
     private func finish() {
         guard !saved else { return }
         saved = true
-        switch plan.kind {
-        case .verb, .pattern, .catchUp:
-            learner.learn(uses: plan.newUses, pattern: plan.pattern, nouns: plan.newNouns, trackEntry: plan.trackEntry,
-                          catchUp: plan.kind == .catchUp)
-        case .review, .practice:
-            learner.log(.review, max(1, asked))
-        }
+        learner.log(.review, max(1, asked))
     }
 
     private func close() {
