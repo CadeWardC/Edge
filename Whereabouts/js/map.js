@@ -29,6 +29,7 @@ export class MapView {
     this.marks = [];        // answers shown: { lat, lon, tlat, tlon, label, t0 }
     this.highlight = null;  // a country's id, for the hint
     this.outlines = [];     // countries drawn round: { id, col }
+    this.borders = false;   // every country's border drawn, for those who want them
     this.pad = { top: 0, bottom: 0 };
     this.onTap = null; this.onMove = null;
     this.anim = null; this.dirty = true;
@@ -156,6 +157,7 @@ export class MapView {
   // ---- drawing ----
   setPin(p) { this.pin = p; this.dirty = true; }
   setMarks(marks) { this.marks = marks.map(m => ({ t0: performance.now(), ...m })); this.dirty = true; }
+  setBorders(on) { this.borders = !!on; this.dirty = true; }
   setOutlines(list) { this.outlines = list; this.dirty = true; }
   setHighlight(id) { this.highlight = id; this.hintAt = performance.now(); this.dirty = true; }
   frame(now) {
@@ -207,12 +209,21 @@ export class MapView {
     ctx.globalCompositeOperation = 'source-over';
     ctx.clearRect(0, 0, w, h);
     // Land, as one shape, so neighbours join without a seam or a border.
-    ctx.fillStyle = COL.land; ctx.fill(this.outline(this.shapes), 'nonzero');
+    const lands = this.outline(this.shapes);
+    ctx.fillStyle = COL.land; ctx.fill(lands, 'nonzero');
     // Its colours: the picture of the Earth, kept only where land has just been drawn.
     if (this.skin && this.skin.ready) {
       this.skin.render(this.canvas.width, this.canvas.height, cx * dpr, (h - cy) * dpr, this.R * dpr, this.m, this.flat);
       ctx.globalCompositeOperation = 'source-in'; ctx.drawImage(this.skin.canvas, 0, 0, w, h);
       ctx.globalCompositeOperation = 'source-over';
+    }
+    // Borders, where they are switched on: a pale line with a dark edge, to show on forest and desert alike.
+    // Shapes folded against the rim would draw a line along it, so the very edge of the disc is left out.
+    if (this.borders) {
+      ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, Math.max(0, R - 2), 0, 7); ctx.clip(); ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(13, 33, 54, .4)'; ctx.lineWidth = 2.6; ctx.stroke(lands);
+      ctx.strokeStyle = 'rgba(255, 255, 255, .85)'; ctx.lineWidth = 1.1; ctx.stroke(lands);
+      ctx.restore();
     }
     if (this.highlight) {
       const s = this.shapes.find(s => s.id === this.highlight);

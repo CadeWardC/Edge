@@ -28,7 +28,8 @@ drops steeply for a pin very far off: `100 × e^(−d/a − (d/b)^10)`. On the w
 4,625 km and `b` 5,325 km, so 208 km off scores 96%, 1,189 km 77%, 3,129 km 51% and 5,000 km 20%. Inside a
 continent or country all three shrink with the region: its scale is 8% of the distance across it (never under
 40 km), against the world's 1,500 km. A new game opens on countries that have not come up in your last thirty
-cities. Once a pin is
+cities. The map shows no borders unless the
+player switches them on with the button under the zoom buttons (off by default, remembered). Once a pin is
 locked in, the country it landed in and the right country are each drawn round, and the card names the first. A hint lights up the country
 and halves the round.
 

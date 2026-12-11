@@ -12,6 +12,10 @@ button { cursor: pointer; border: 0; background: none; padding: 0; touch-action:
 #zoom { position: fixed; right: calc(12px + var(--sr)); top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 8px; z-index: 2; }
 #zoom button { width: 42px; height: 42px; border-radius: 12px; background: var(--paper); font-size: 24px; font-weight: 700; line-height: 1; box-shadow: 0 4px 14px rgba(0, 0, 0, .35); }
 #zoom button:active { transform: scale(.94); }
+#zoom button { display: grid; place-items: center; }
+#zoom svg { width: 22px; height: 22px; fill: none; stroke: var(--ink); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+#zoom button[aria-pressed="true"] { background: #12a38f; }
+#zoom button[aria-pressed="true"] svg { stroke: #fff; }
 @media (max-width: 600px) { #zoom { top: calc(150px + var(--st)); transform: none; } }
 
 /* ---- while playing ---- */

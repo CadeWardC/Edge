@@ -310,6 +310,10 @@ function wire() {
     vsLeave(); stopClock(); game = null; map.setMarks([]); map.setPin(null); map.setHighlight(null); map.fit(G.regionBox(db, 'world'), 500); show('menu');
   };
   $('zIn').onclick = () => map.zoomBy(2); $('zOut').onclick = () => map.zoomBy(0.5);
+  // Country borders: off unless switched on, and remembered.
+  const borders = () => { map.setBorders(store.borders); $('zBorders').setAttribute('aria-pressed', store.borders ? 'true' : 'false'); };
+  $('zBorders').onclick = () => { store.borders = !store.borders; save(); borders(); toast(store.borders ? 'Country borders on' : 'Country borders off'); };
+  borders();
   $('mDaily').onclick = () => startDaily(today());
   $('mSolo').onclick = () => start(fresh(soloOpts()));
   wireVs();
