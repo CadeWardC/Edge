@@ -1,9 +1,16 @@
 import Foundation
+import Network
 
-/// The Watch folder: a folder picked in Files (iCloud Drive, On My iPhone, or any other place Files can open).
-/// Videos stay there; the app downloads the one being watched and the next two, and lets iCloud take the others back
-/// off the phone. Each video's transcript is kept on the phone and written next to the video as
-/// `<name>.shuo.json`, so it is only made once.
+/// Where the Watch tab's videos come from, and what is on the phone.
+///
+/// - **A folder in Files** (iCloud Drive, On My iPhone, or any other place Files can open). The app downloads the
+///   clip on screen and the next two, and hands the others back to iCloud.
+/// - **A Nextcloud (or other WebDAV) server.** The clip on screen streams; the next two are downloaded ahead into the
+///   app's own cache, and every clip is deleted from the phone once it is swiped past. The cache has a size limit,
+///   can wait for Wi-Fi, and clips can be downloaded ahead for watching offline.
+///
+/// Each video's transcript is kept on the phone and written next to the video as `<name>.shuo.json`, so it is only
+/// made once.
 @MainActor
 final class ClipLibrary: ObservableObject {
     static let shared = ClipLibrary()
@@ -15,99 +22,191 @@ final class ClipLibrary: ObservableObject {
         case failed(String)
     }
 
-    @Published private(set) var folderName: String?
+    enum Source: Equatable, Sendable {
+        case folder(URL)
+        case server(WebDAVServer)
+    }
+
+    @Published private(set) var source: Source?
+    @Published private(set) var sourceName: String?
     @Published private(set) var clips: [Clip] = []
     @Published private(set) var transcripts: [String: ClipTranscript] = [:]
     @Published private(set) var status: [String: Status] = [:]
-    /// Videos that are on the phone now and can play.
+    /// Videos that can play now: on the phone, or (from a server) streamable.
     @Published private(set) var playable: Set<String> = []
     @Published private(set) var watched: Set<String>
     @Published private(set) var listing = false
     @Published var problem: String?
+    /// Clips downloaded ahead for watching offline; each is deleted once it is swiped past.
+    @Published private(set) var offline: [String] = []
+    /// Bytes of video in the app's cache (server videos).
+    @Published private(set) var cacheBytes: Int64 = 0
+    @Published private(set) var onCellular = false
 
-    private(set) var folder: URL?
     /// Every file name in the folder (for subtitle files and transcripts next to the videos).
     private var names: Set<String> = []
     private var current = 0
     private var worker: Task<Void, Never>?
-    /// Videos this app downloaded, which it may hand back to iCloud.
+    /// Videos this app brought onto the phone, which it may remove again.
     private var fetched: Set<String> = []
     private var downloads: [String: Task<Bool, Never>] = [:]
+    private var offlineTask: Task<Void, Never>?
     /// Clips whose translation failed this session (not retried until the next launch or a manual retry).
     private var untranslatable: Set<String> = []
+    private let monitor = NWPathMonitor()
 
     static let keepVideosKey = "watchKeepVideos"
+    static let cacheLimitKey = "watchCacheLimitMB"
+    static let wifiOnlyKey = "watchWifiOnly"
     private static let bookmarkKey = "watchFolderBookmark"
+    private static let serverKey = "watchServer"
+    private static let sourceKey = "watchSource"
     private static let watchedKey = "watchWatched"
 
-    private static var cacheDirectory: URL {
+    private static var transcriptDirectory: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Watch", isDirectory: true)
     }
 
+    /// Server videos on the phone. In Caches, so iOS may also clear it when space runs out.
+    nonisolated static var videoDirectory: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("WatchVideos", isDirectory: true)
+    }
+
+    private var cacheLimit: Int64 {
+        let mb = UserDefaults.standard.object(forKey: Self.cacheLimitKey) as? Int ?? 300
+        return Int64(mb) * 1_000_000
+    }
+
+    private var wifiOnly: Bool { UserDefaults.standard.bool(forKey: Self.wifiOnlyKey) }
+
     private init() {
         watched = Set(UserDefaults.standard.stringArray(forKey: Self.watchedKey) ?? [])
-        loadCache()
-        if let data = UserDefaults.standard.data(forKey: Self.bookmarkKey) {
+        loadTranscripts()
+        monitor.pathUpdateHandler = { [weak self] path in
+            let expensive = path.isExpensive || path.isConstrained
+            Task { @MainActor in
+                guard let self else { return }
+                let was = self.onCellular
+                self.onCellular = expensive
+                if was && !expensive { self.focus(on: self.current) }   // back on Wi-Fi: catch up
+            }
+        }
+        monitor.start(queue: DispatchQueue(label: "shuo.watch.network"))
+        cacheBytes = Self.directorySize(Self.videoDirectory)
+
+        if UserDefaults.standard.string(forKey: Self.sourceKey) == "server",
+           let data = UserDefaults.standard.data(forKey: Self.serverKey),
+           let server = try? JSONDecoder().decode(WebDAVServer.self, from: data) {
+            use(.server(server))
+        } else if let data = UserDefaults.standard.data(forKey: Self.bookmarkKey) {
             var stale = false
             if let url = try? URL(resolvingBookmarkData: data, options: [], relativeTo: nil, bookmarkDataIsStale: &stale) {
-                open(url, remember: stale)
+                openFolder(url, remember: stale)
             }
         }
     }
 
-    // MARK: The folder
-
-    func choose(_ url: URL) {
-        if let folder { folder.stopAccessingSecurityScopedResource() }
-        folder = nil
-        clips = []
-        names = []
-        playable = []
-        fetched = []
-        status = [:]
-        open(url, remember: true)
+    var server: WebDAVServer? {
+        if case .server(let s) = source { return s }
+        return nil
     }
 
-    private func open(_ url: URL, remember: Bool) {
+    /// The server saved in Settings (even while a folder is in use), for filling in the form.
+    var savedServer: WebDAVServer? {
+        UserDefaults.standard.data(forKey: Self.serverKey).flatMap { try? JSONDecoder().decode(WebDAVServer.self, from: $0) }
+    }
+
+    // MARK: Choosing where videos come from
+
+    /// Uses a folder picked in Files.
+    func choose(_ url: URL) {
+        openFolder(url, remember: true)
+    }
+
+    private func openFolder(_ url: URL, remember: Bool) {
         guard url.startAccessingSecurityScopedResource() || FileManager.default.isReadableFile(atPath: url.path) else {
             problem = "Shuō can't open that folder any more. Choose it again."
             return
         }
-        folder = url
-        folderName = url.lastPathComponent
         if remember, let data = try? url.bookmarkData() {
             UserDefaults.standard.set(data, forKey: Self.bookmarkKey)
+        }
+        UserDefaults.standard.set("folder", forKey: Self.sourceKey)
+        use(.folder(url))
+    }
+
+    /// Checks the server and the password, creates the folder if asked to, then uses it.
+    func connect(_ server: WebDAVServer, password: String, createFolder: Bool) async throws {
+        let old = Keychain.get(WebDAVServer.passwordAccount)
+        Keychain.set(password, for: WebDAVServer.passwordAccount)
+        do {
+            if createFolder { try await WebDAV.makeFolder(server) }
+            _ = try await WebDAV.list(server)
+        } catch {
+            Keychain.set(old, for: WebDAVServer.passwordAccount)
+            throw error
+        }
+        UserDefaults.standard.set(try? JSONEncoder().encode(server), forKey: Self.serverKey)
+        UserDefaults.standard.set("server", forKey: Self.sourceKey)
+        use(.server(server))
+    }
+
+    private func use(_ new: Source) {
+        if case .folder(let old) = source, new != source { old.stopAccessingSecurityScopedResource() }
+        if new != source {
+            // a different place: forget what was on the phone from the old one
+            if source != nil { clearCache() }
+            offlineTask?.cancel()
+            offline = []
+            clips = []
+            names = []
+            playable = []
+            fetched = []
+            status = [:]
+            current = 0
+        }
+        source = new
+        switch new {
+        case .folder(let url): sourceName = url.lastPathComponent
+        case .server(let s): sourceName = s.title
         }
         refresh()
     }
 
     /// Lists the folder again (new videos, removed ones).
     func refresh() {
-        guard let folder, !listing else { return }
+        guard let source, !listing else { return }
         listing = true
-        Task.detached(priority: .userInitiated) {
-            let found = Self.list(folder)
-            await MainActor.run {
-                self.listing = false
-                switch found {
-                case .failure(let error):
-                    self.problem = "The folder couldn't be read: \(error.localizedDescription)"
-                case .success(let all):
-                    self.names = all
-                    let videos = all.filter { Clip.videoExtensions.contains(($0 as NSString).pathExtension.lowercased()) }
-                    let old = Dictionary(self.clips.enumerated().map { ($1.name, $0) }, uniquingKeysWith: { a, _ in a })
-                    // keep the order already on screen; new videos go after, unwatched ones first
-                    let fresh = videos.filter { old[$0] == nil }.sorted { a, b in
-                        let wa = self.watched.contains(a), wb = self.watched.contains(b)
-                        if wa != wb { return !wa }
-                        return a.localizedStandardCompare(b) == .orderedAscending
-                    }
-                    let kept = self.clips.map(\.name).filter { videos.contains($0) }
-                    self.clips = (kept + fresh).map(Clip.init(name:))
-                    self.kick()
-                    self.focus(on: self.clips.indices.contains(self.current) ? self.current : 0)
+        Task {
+            let found: Result<Set<String>, Error>
+            switch source {
+            case .folder(let url):
+                found = await Task.detached(priority: .userInitiated) { Self.list(url) }.value
+            case .server(let server):
+                do { found = .success(try await WebDAV.list(server)) } catch { found = .failure(error) }
+            }
+            listing = false
+            guard source == self.source else { return }
+            switch found {
+            case .failure(let error):
+                problem = "The folder couldn't be read: \(error.localizedDescription)"
+            case .success(let all):
+                names = all
+                let videos = all.filter { Clip.videoExtensions.contains(($0 as NSString).pathExtension.lowercased()) }
+                let shown = Set(clips.map(\.name))
+                // keep the order already on screen; new videos go after, unwatched ones first
+                let fresh = videos.filter { !shown.contains($0) }.sorted { a, b in
+                    let wa = watched.contains(a), wb = watched.contains(b)
+                    if wa != wb { return !wa }
+                    return a.localizedStandardCompare(b) == .orderedAscending
                 }
+                let kept = clips.map(\.name).filter { videos.contains($0) }
+                clips = (kept + fresh).map(Clip.init(name:))
+                if case .server = source { playable = Set(videos) }   // streams
+                kick()
+                focus(on: clips.indices.contains(current) ? current : 0)
             }
         }
     }
@@ -136,20 +235,48 @@ final class ClipLibrary: ObservableObject {
         return result
     }
 
-    func url(of clip: Clip) -> URL? { folder?.appendingPathComponent(clip.name) }
+    // MARK: Playing
 
-    // MARK: Watching
+    /// What the player opens for a clip: the file on the phone, or the server's address with the login.
+    func playback(of clip: Clip) -> (url: URL, headers: [String: String])? {
+        switch source {
+        case .folder(let folder):
+            return (folder.appendingPathComponent(clip.name), [:])
+        case .server(let server):
+            let cached = Self.cachedURL(clip.name)
+            if FileManager.default.fileExists(atPath: cached.path) { return (cached, [:]) }
+            guard let url = server.url(of: clip.name) else { return nil }
+            return (url, server.headers)
+        case nil:
+            return nil
+        }
+    }
 
     /// The feed moved to the clip at `index`: get it and the next two ready, and let the others go.
     func focus(on index: Int) {
         guard clips.indices.contains(index) else { return }
         current = index
-        let near = nearby
-        for name in near where !playable.contains(name) {
+        // offline clips that have been swiped past are done with
+        let passed = Set(clips[..<index].map(\.name))
+        offline.removeAll { passed.contains($0) }
+
+        let ahead = nearby
+        let mayFetchAhead: Bool = {
+            if case .server = source { return !(wifiOnly && onCellular) }
+            return true
+        }()
+        for name in ahead where !fetched.contains(name) && (name == clips[index].name || mayFetchAhead) {
+            if case .folder = source, playable.contains(name) { continue }
             Task { _ = await self.download(name) }
         }
-        evict(except: near)
+        evict(except: ahead)
         kick()
+    }
+
+    /// The clip on screen and the next two.
+    private var nearby: Set<String> {
+        guard clips.indices.contains(current) else { return [] }
+        return Set(clips[current..<min(clips.count, current + 3)].map(\.name))
     }
 
     func markWatched(_ clip: Clip) {
@@ -163,8 +290,10 @@ final class ClipLibrary: ObservableObject {
         transcripts[clip.name] = nil
         untranslatable.remove(clip.name)
         status[clip.name] = nil
-        try? FileManager.default.removeItem(at: cacheURL(clip.name))
-        if let folder { try? FileManager.default.removeItem(at: folder.appendingPathComponent(clip.transcriptName)) }
+        try? FileManager.default.removeItem(at: transcriptURL(clip.name))
+        if case .folder(let folder) = source {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(clip.transcriptName))
+        }
         names.remove(clip.transcriptName)
         kick()
     }
@@ -175,24 +304,76 @@ final class ClipLibrary: ObservableObject {
         kick()
     }
 
+    // MARK: Offline and the cache
+
+    /// Downloads the next `count` clips (from the one on screen) to watch without a connection.
+    func downloadAhead(_ count: Int) {
+        guard case .server = source, clips.indices.contains(current) else { return }
+        let next = clips[current..<min(clips.count, current + count)].map(\.name)
+        for name in next where !offline.contains(name) { offline.append(name) }
+        offlineTask?.cancel()
+        offlineTask = Task {
+            for name in self.offline {
+                if Task.isCancelled { return }
+                _ = await self.download(name)
+            }
+        }
+    }
+
+    func cancelOffline() {
+        offlineTask?.cancel()
+        offline = []
+        evict(except: nearby)
+    }
+
+    /// Deletes every downloaded server video (transcripts and saved words stay).
+    func clearCache() {
+        offlineTask?.cancel()
+        offline = []
+        try? FileManager.default.removeItem(at: Self.videoDirectory)
+        if case .server = source { fetched = [] }
+        cacheBytes = 0
+    }
+
+    nonisolated static func cachedURL(_ name: String) -> URL {
+        videoDirectory.appendingPathComponent(name.replacingOccurrences(of: "/", with: "_"))
+    }
+
+    nonisolated private static func directorySize(_ dir: URL) -> Int64 {
+        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+        return files.reduce(0) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
+    }
+
     // MARK: Downloading
 
-    /// Brings a file in the folder onto the phone. True when it is there.
+    /// Brings a file onto the phone. True when it is there.
     @discardableResult
     private func download(_ name: String) async -> Bool {
-        if playable.contains(name) { return true }
         if let running = downloads[name] { return await running.value }
-        guard let folder else { return false }
-        let url = folder.appendingPathComponent(name)
+        guard let source else { return false }
         let isVideo = Clip.videoExtensions.contains((name as NSString).pathExtension.lowercased())
-        if isVideo, status[name] == nil || status[name] == .waiting { status[name] = .downloading }
+        if case .server = source, FileManager.default.fileExists(atPath: Self.cachedURL(name).path) {
+            fetched.insert(name)
+            return true
+        }
+        if isVideo, status[name] == nil || status[name] == .waiting, transcripts[name] == nil { status[name] = .downloading }
         let task = Task.detached(priority: .userInitiated) { () -> Result<Bool, Error> in
-            do { return .success(try await Self.bringHome(url)) } catch { return .failure(error) }
+            do {
+                switch source {
+                case .folder(let folder):
+                    return .success(try await Self.bringHome(folder.appendingPathComponent(name)))
+                case .server(let server):
+                    try await WebDAV.download(name, from: server, to: Self.cachedURL(name))
+                    return .success(true)
+                }
+            } catch {
+                return .failure(error)
+            }
         }
         let wrapped = Task<Bool, Never> {
             switch await task.value {
-            case .success(let wasAway):
-                if wasAway { self.fetched.insert(name) }
+            case .success(let broughtHere):
+                if broughtHere { self.fetched.insert(name) }
                 return true
             case .failure(let error):
                 if isVideo { self.status[name] = .failed("Couldn't download: \(error.localizedDescription)") }
@@ -202,16 +383,21 @@ final class ClipLibrary: ObservableObject {
         downloads[name] = wrapped
         let ok = await wrapped.value
         downloads[name] = nil
+        guard source == self.source else { return false }
         if isVideo {
             if ok {
                 playable.insert(name)
                 if status[name] == .downloading { status[name] = nil }
             }
+            if case .server = source {
+                cacheBytes = Self.directorySize(Self.videoDirectory)
+                trimCache()
+            }
         }
         return ok
     }
 
-    /// Waits until the file is on the phone. Returns whether it had to be downloaded.
+    /// Waits until an iCloud (or other Files) file is on the phone. Returns whether it had to be downloaded.
     nonisolated private static func bringHome(_ url: URL) async throws -> Bool {
         let keys: Set<URLResourceKey> = [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey, .ubiquitousItemDownloadingErrorKey]
         var u = url
@@ -239,26 +425,61 @@ final class ClipLibrary: ObservableObject {
         return false
     }
 
-    /// Hands videos the app downloaded back to iCloud (unless Settings says to keep them).
-    private func evict(except keep: Set<String>) {
-        guard !UserDefaults.standard.bool(forKey: Self.keepVideosKey), let folder else { return }
-        let busy = Set(status.compactMap { name, s -> String? in
+    /// Clips being worked on right now, which must stay on the phone.
+    private var busy: Set<String> {
+        Set(status.compactMap { name, s -> String? in
             if case .working = s { return name }
             return nil
         })
-        for name in fetched where !keep.contains(name) && !busy.contains(name) && downloads[name] == nil {
-            let url = folder.appendingPathComponent(name)
-            if (try? FileManager.default.evictUbiquitousItem(at: url)) != nil {
+    }
+
+    /// Removes the videos the app brought onto the phone, except the ones near the clip on screen.
+    private func evict(except keep: Set<String>) {
+        guard let source else { return }
+        let keep = keep.union(busy).union(offline)
+        for name in fetched where !keep.contains(name) && downloads[name] == nil {
+            switch source {
+            case .folder(let folder):
+                guard !UserDefaults.standard.bool(forKey: Self.keepVideosKey) else { return }
+                if (try? FileManager.default.evictUbiquitousItem(at: folder.appendingPathComponent(name))) != nil {
+                    fetched.remove(name)
+                    playable.remove(name)
+                }
+            case .server:
+                try? FileManager.default.removeItem(at: Self.cachedURL(name))
                 fetched.remove(name)
-                playable.remove(name)
             }
         }
+        if case .server = source { cacheBytes = Self.directorySize(Self.videoDirectory) }
+    }
+
+    /// Keeps server videos under the size limit: oldest first, never the ones near the clip on screen or offline.
+    private func trimCache() {
+        guard case .server = source, cacheBytes > cacheLimit else { return }
+        let keep = nearby.union(busy).union(offline)
+        let fm = FileManager.default
+        let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
+        let files = ((try? fm.contentsOfDirectory(at: Self.videoDirectory, includingPropertiesForKeys: keys)) ?? [])
+            .sorted {
+                let a = (try? $0.resourceValues(forKeys: Set(keys)).contentModificationDate) ?? .distantPast
+                let b = (try? $1.resourceValues(forKeys: Set(keys)).contentModificationDate) ?? .distantPast
+                return a < b
+            }
+        var total = cacheBytes
+        for file in files where total > cacheLimit {
+            let name = file.lastPathComponent
+            guard !keep.contains(name) else { continue }
+            total -= Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+            try? fm.removeItem(at: file)
+            fetched.remove(name)
+        }
+        cacheBytes = Self.directorySize(Self.videoDirectory)
     }
 
     // MARK: Making transcripts
 
     private func kick() {
-        guard worker == nil, folder != nil else { return }
+        guard worker == nil, source != nil else { return }
         worker = Task {
             while let next = self.nextJob() {
                 switch next.1 {
@@ -273,10 +494,14 @@ final class ClipLibrary: ObservableObject {
     private enum Job { case transcribe, translate }
 
     /// The clip to work on next: the one on screen first, then those after it, then the rest.
+    /// From a server on mobile data with "Wi-Fi only" on, only the clip on screen is downloaded for this.
     private func nextJob() -> (Clip, Job)? {
-        guard !clips.isEmpty else { return nil }
+        guard !clips.isEmpty, clips.indices.contains(current) else { return nil }
         let n = clips.count
-        let order = (0..<n).map { (current + $0) % n }.map { clips[$0] }
+        var order = (0..<n).map { (current + $0) % n }.map { clips[$0] }
+        if case .server = source, wifiOnly, onCellular {
+            order = order.filter { $0.name == clips[current].name || names.contains($0.transcriptName) }
+        }
         if let clip = order.first(where: { transcripts[$0.name] == nil && !isFailed($0.name) }) {
             return (clip, .transcribe)
         }
@@ -300,30 +525,39 @@ final class ClipLibrary: ObservableObject {
         Provider(rawValue: UserDefaults.standard.string(forKey: "provider") ?? "") ?? .deepseek
     }
 
+    /// Where a file of the folder is on the phone once `download` has brought it there.
+    private func localURL(_ name: String) -> URL? {
+        switch source {
+        case .folder(let folder): return folder.appendingPathComponent(name)
+        case .server: return Self.cachedURL(name)
+        case nil: return nil
+        }
+    }
+
     private func transcribe(_ clip: Clip) async {
-        guard let folder else { return }
         let name = clip.name
+        let started = source
 
         // made before (on another phone, or before reinstalling): read it from the folder
         if names.contains(clip.transcriptName), await download(clip.transcriptName),
-           let data = try? Data(contentsOf: folder.appendingPathComponent(clip.transcriptName)),
+           let url = localURL(clip.transcriptName), let data = try? Data(contentsOf: url),
            let saved = try? JSONDecoder().decode(ClipTranscript.self, from: data),
            saved.version == ClipTranscript.currentVersion {
+            if case .server = source { try? FileManager.default.removeItem(at: url) }
             transcripts[name] = saved
-            writeCache(saved, for: name)
+            writeTranscript(saved, for: name)
             status[name] = nil
             return
         }
 
-        guard await download(name) else { return }
+        guard await download(name), source == started, let video = localURL(name) else { return }
         let subtitleFile = subtitleName(for: clip, english: false)
         let englishFile = subtitleName(for: clip, english: true)
         for file in [subtitleFile, englishFile].compactMap({ $0 }) { await download(file) }
 
         status[name] = .working("Starting", 0)
-        let video = folder.appendingPathComponent(name)
-        let subtitles = subtitleFile.map { folder.appendingPathComponent($0) }
-        let english = englishFile.map { folder.appendingPathComponent($0) }
+        let subtitles = subtitleFile.flatMap(localURL)
+        let english = englishFile.flatMap(localURL)
         let progress: Transcriber.Progress = { stage, fraction in
             Task { @MainActor in
                 if case .working = self.status[name] { self.status[name] = .working(stage, fraction) }
@@ -343,36 +577,36 @@ final class ClipLibrary: ObservableObject {
                 return .failure(error)
             }
         }.value
+        guard source == started else { return }
 
         switch result {
         case .success(let transcript):
-            store(transcript, for: clip)
+            await store(transcript, for: clip)
             status[name] = nil
             if transcript.isTranslated == false, Self.provider.apiKey != nil { untranslatable.insert(name) }
         case .failure(let error):
             status[name] = .failed(error.localizedDescription)
         }
+        if case .server = source {
+            // subtitle files were only needed for this
+            for file in [subtitleFile, englishFile].compactMap({ $0 }) {
+                try? FileManager.default.removeItem(at: Self.cachedURL(file))
+            }
+        }
         evict(except: nearby)
-    }
-
-    /// The clip on screen and the next two.
-    private var nearby: Set<String> {
-        guard clips.indices.contains(current) else { return [] }
-        return Set(clips[current..<min(clips.count, current + 3)].map(\.name))
     }
 
     private func translate(_ clip: Clip) async {
         guard let transcript = transcripts[clip.name] else { return }
-        let name = clip.name
         let provider = Self.provider
         let progress: Transcriber.Progress = { _, _ in }
         let result = await Task.detached(priority: .utility) { () -> ClipTranscript? in
             try? await Transcriber.translate(transcript, provider: provider, progress: progress)
         }.value
         if let result {
-            store(result, for: clip)
+            await store(result, for: clip)
         } else {
-            untranslatable.insert(name)
+            untranslatable.insert(clip.name)
         }
     }
 
@@ -390,17 +624,26 @@ final class ClipLibrary: ObservableObject {
 
     // MARK: Saving transcripts
 
-    private func store(_ transcript: ClipTranscript, for clip: Clip) {
+    private func store(_ transcript: ClipTranscript, for clip: Clip) async {
         transcripts[clip.name] = transcript
-        writeCache(transcript, for: clip.name)
+        writeTranscript(transcript, for: clip.name)
         // next to the video too, so it travels with it
-        guard let folder, let data = try? Self.encoder.encode(transcript) else { return }
-        let url = folder.appendingPathComponent(clip.transcriptName)
-        var error: NSError?
-        NSFileCoordinator().coordinate(writingItemAt: url, options: .forReplacing, error: &error) { target in
-            try? data.write(to: target, options: .atomic)
+        guard let data = try? Self.encoder.encode(transcript) else { return }
+        switch source {
+        case .folder(let folder):
+            let url = folder.appendingPathComponent(clip.transcriptName)
+            var error: NSError?
+            NSFileCoordinator().coordinate(writingItemAt: url, options: .forReplacing, error: &error) { target in
+                try? data.write(to: target, options: .atomic)
+            }
+            if error == nil { names.insert(clip.transcriptName) }
+        case .server(let server):
+            if (try? await WebDAV.upload(data, as: clip.transcriptName, to: server)) != nil {
+                names.insert(clip.transcriptName)
+            }
+        case nil:
+            break
         }
-        if error == nil { names.insert(clip.transcriptName) }
     }
 
     private static let encoder: JSONEncoder = {
@@ -409,17 +652,17 @@ final class ClipLibrary: ObservableObject {
         return e
     }()
 
-    private func cacheURL(_ name: String) -> URL {
-        Self.cacheDirectory.appendingPathComponent(name.replacingOccurrences(of: "/", with: "_") + ".json")
+    private func transcriptURL(_ name: String) -> URL {
+        Self.transcriptDirectory.appendingPathComponent(name.replacingOccurrences(of: "/", with: "_") + ".json")
     }
 
-    private func writeCache(_ transcript: ClipTranscript, for name: String) {
-        try? FileManager.default.createDirectory(at: Self.cacheDirectory, withIntermediateDirectories: true)
-        if let data = try? Self.encoder.encode(transcript) { try? data.write(to: cacheURL(name), options: .atomic) }
+    private func writeTranscript(_ transcript: ClipTranscript, for name: String) {
+        try? FileManager.default.createDirectory(at: Self.transcriptDirectory, withIntermediateDirectories: true)
+        if let data = try? Self.encoder.encode(transcript) { try? data.write(to: transcriptURL(name), options: .atomic) }
     }
 
-    private func loadCache() {
-        guard let files = try? FileManager.default.contentsOfDirectory(at: Self.cacheDirectory, includingPropertiesForKeys: nil)
+    private func loadTranscripts() {
+        guard let files = try? FileManager.default.contentsOfDirectory(at: Self.transcriptDirectory, includingPropertiesForKeys: nil)
         else { return }
         let decoder = JSONDecoder()
         for file in files where file.pathExtension == "json" {

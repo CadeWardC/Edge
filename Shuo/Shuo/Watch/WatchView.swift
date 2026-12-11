@@ -10,6 +10,8 @@ struct WatchView: View {
     @State private var position: String?
     @State private var choosing = false
     @State private var showWords = false
+    @State private var showServer = false
+    @State private var showStorage = false
     @AppStorage(ClipLibrary.keepVideosKey) private var keepVideos = false
     @AppStorage("watchPinyin") private var pinyinMode = "all"
     @AppStorage("watchEnglish") private var showEnglish = true
@@ -46,6 +48,13 @@ struct WatchView: View {
             }
         }
         .sheet(isPresented: $showWords) { SavedWordsView() }
+        .sheet(isPresented: $showServer) {
+            ServerSettingsView {
+                player.stop()
+                position = nil
+            }
+        }
+        .sheet(isPresented: $showStorage) { StorageSettingsView() }
         .alert("Watch", isPresented: Binding(get: { library.problem != nil }, set: { if !$0 { library.problem = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -55,20 +64,22 @@ struct WatchView: View {
     }
 
     @ViewBuilder private var content: some View {
-        if library.folderName == nil {
-            FolderIntro { choosing = true }
+        if library.sourceName == nil {
+            FolderIntro(chooseFolder: { choosing = true }, connectServer: { showServer = true })
         } else if library.clips.isEmpty {
             VStack(spacing: 14) {
                 if library.listing {
                     ProgressView()
-                    Text("Looking in \(library.folderName ?? "the folder")…").foregroundStyle(.secondary)
+                    Text("Looking in \(library.sourceName ?? "the folder")…").foregroundStyle(.secondary)
                 } else {
                     Image(systemName: "film.stack").font(.system(size: 44)).foregroundStyle(.secondary)
-                    Text("No videos in \(library.folderName ?? "the folder") yet").font(.headline)
-                    Text("Add .mp4 or .mov files to it in the Files app, then look again.")
+                    Text("No videos in \(library.sourceName ?? "the folder") yet").font(.headline)
+                    Text(library.server == nil ? "Add .mp4 or .mov files to it in the Files app, then look again."
+                                               : "Upload .mp4 or .mov files to that folder in Nextcloud, then look again.")
                         .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     Button("Look again") { library.refresh() }.buttonStyle(.borderedProminent)
                     Button("Choose another folder") { choosing = true }
+                    Button("Connect to Nextcloud") { showServer = true }
                 }
             }
             .padding(30)
@@ -118,10 +129,24 @@ struct WatchView: View {
                 }
                 Button("Translate again", systemImage: "character.bubble") { library.retryTranslations() }
             }
-            Section("Folder: \(library.folderName ?? "none")") {
+            if library.server != nil {
+                Section("Offline") {
+                    Button("Download next 10 for offline", systemImage: "arrow.down.to.line") { library.downloadAhead(10) }
+                    Button("Download next 25 for offline", systemImage: "arrow.down.to.line.compact") { library.downloadAhead(25) }
+                    if !library.offline.isEmpty {
+                        Button("Stop offline downloads (\(library.offline.count))", systemImage: "xmark.circle") { library.cancelOffline() }
+                    }
+                }
+            }
+            Section("Videos from: \(library.sourceName ?? "nowhere yet")") {
                 Button("Look for new videos", systemImage: "arrow.down.circle") { library.refresh() }
-                Button("Choose folder…", systemImage: "folder") { choosing = true }
-                Toggle("Keep videos on this iPhone", isOn: $keepVideos)
+                Button("Use a folder in Files…", systemImage: "folder") { choosing = true }
+                Button("Use Nextcloud…", systemImage: "server.rack") { showServer = true }
+                if library.server != nil {
+                    Button("Storage on this iPhone…", systemImage: "internaldrive") { showStorage = true }
+                } else {
+                    Toggle("Keep videos on this iPhone", isOn: $keepVideos)
+                }
             }
         } label: {
             Image(systemName: "ellipsis.circle")
@@ -167,6 +192,10 @@ struct ClipPage: View {
                     ProgressView().tint(.white)
                     Text("Getting the video…").font(.footnote).foregroundStyle(.white.opacity(0.7))
                 }
+            } else if isCurrent, playable, !active {
+                VStack(spacing: 10) {
+                    ProgressView().tint(.white)
+                }
             }
             VStack(spacing: 10) {
                 header
@@ -186,9 +215,9 @@ struct ClipPage: View {
         .contentShape(Rectangle())
         .onTapGesture { if active { player.toggle() } }
         .task(id: "\(isCurrent)|\(playable)") {
-            guard isCurrent, playable, let url = library.url(of: clip) else { return }
+            guard isCurrent, playable, let source = library.playback(of: clip) else { return }
             if player.clipName != clip.name {
-                player.load(url, name: clip.name) {
+                player.load(source.url, headers: source.headers, name: clip.name) {
                     library.markWatched(clip)
                     learner.log(.watch)
                 }
@@ -480,7 +509,8 @@ struct SavedWordsView: View {
 // MARK: - Choosing the folder
 
 private struct FolderIntro: View {
-    let choose: () -> Void
+    let chooseFolder: () -> Void
+    let connectServer: () -> Void
 
     var body: some View {
         ScrollView {
@@ -491,16 +521,21 @@ private struct FolderIntro: View {
                 Text("Learn from videos").font(.title.bold())
                 Text("Swipe through your own Chinese videos with Chinese, pinyin and English under every line. Tap any word to see what it means and save it for review.")
                     .foregroundStyle(.secondary)
-                step(1, "In the Files app, make a folder for your videos, for example “Shuō Clips” in iCloud Drive.")
+                step(1, "Make a folder for your videos: in iCloud Drive (or anywhere in the Files app), or on your Nextcloud.")
                 step(2, "Put videos in it (.mp4 or .mov). Short clips of a minute or two work best.")
                 step(3, "A subtitle file with the same name (episode.srt or episode.zh.srt) gives the best subtitles. Without one, Shuō reads Chinese subtitles in the picture, or listens to the speech.")
                 step(4, "For English translations, add a DeepSeek or Kimi key in Words › Settings.")
-                Text("Videos stay in the folder. Shuō downloads the one you're watching and the next two, and lets iCloud take the others back off the phone. Each video's subtitles are saved next to it as a small .shuo.json file, so they're only made once.")
+                Text("Videos stay in the folder. Shuō keeps only the one you're watching and the next two on the phone: from iCloud they go back to the cloud, from Nextcloud they stream and are deleted once you swipe past. Each video's subtitles are saved next to it as a small .shuo.json file, so they're only made once.")
                     .font(.footnote).foregroundStyle(.secondary)
-                Button(action: choose) {
-                    Label("Choose folder", systemImage: "folder").frame(maxWidth: .infinity)
+                Button(action: chooseFolder) {
+                    Label("Choose a folder in Files", systemImage: "folder").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                Button(action: connectServer) {
+                    Label("Connect to Nextcloud", systemImage: "server.rack").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
                 .controlSize(.large)
             }
             .padding(24)
@@ -548,8 +583,11 @@ final class ClipPlayer: ObservableObject {
         }
     }
 
-    func load(_ url: URL, name: String, onEnd: @escaping () -> Void) {
-        let item = AVPlayerItem(url: url)
+    /// Opens a clip: a file on the phone, or a stream (with `headers` for the server's login).
+    func load(_ url: URL, headers: [String: String] = [:], name: String, onEnd: @escaping () -> Void) {
+        let asset = headers.isEmpty ? AVURLAsset(url: url)
+                                    : AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+        let item = AVPlayerItem(asset: asset)
         item.audioTimePitchAlgorithm = .timeDomain   // clear speech when slowed down
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         endObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification,

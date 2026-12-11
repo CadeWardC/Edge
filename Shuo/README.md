@@ -40,9 +40,16 @@ the word list, read through `--sample` for sentences that are grammatical but si
 
 ## Watch
 
-Pick a folder in Files (iCloud Drive works best) and put `.mp4` / `.mov` videos in it. Videos stay in the folder:
-the app downloads the one on screen and the next two, and hands the others back to iCloud
-(`evictUbiquitousItem`) unless *Keep videos on this iPhone* is on.
+Videos come from one of two places, and stay there:
+
+- **A folder in Files** (iCloud Drive works best). The app downloads the clip on screen and the next two, and hands
+  the others back to iCloud (`evictUbiquitousItem`) unless *Keep videos on this iPhone* is on. Google Drive, Dropbox
+  and Nextcloud folders work through their own apps too, but those apps keep their own copies.
+- **Nextcloud, or any WebDAV server** (`Watch/WebDAV.swift`): server address, username and an app password (kept in
+  the Keychain), and a folder. The clip on screen streams; the next two download ahead into `Caches/WatchVideos`,
+  and each is deleted once it is swiped past. The cache has a size limit (oldest first), can download ahead on
+  Wi-Fi only, and the next 10 or 25 clips can be downloaded for watching offline. Transcripts are uploaded back into
+  the folder. Plain `http://` works for servers on the local network (or Tailscale); anything else needs HTTPS.
 
 Each video's subtitles are made once, in this order of preference:
 
