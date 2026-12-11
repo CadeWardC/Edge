@@ -1,0 +1,624 @@
+import AVFoundation
+import SwiftUI
+
+/// Watch: videos from a folder, one per page, swiped up like a feed, with Chinese, pinyin and English under every
+/// line. Tap a word to see what it means and save it for review.
+struct WatchView: View {
+    @StateObject private var library = ClipLibrary.shared
+    @StateObject private var player = ClipPlayer.shared
+    @ObservedObject private var saved = SavedWords.shared
+    @State private var position: String?
+    @State private var choosing = false
+    @State private var showWords = false
+    @AppStorage(ClipLibrary.keepVideosKey) private var keepVideos = false
+    @AppStorage("watchPinyin") private var pinyinMode = "all"
+    @AppStorage("watchEnglish") private var showEnglish = true
+
+    private var currentClip: Clip? {
+        library.clips.first { $0.id == position } ?? library.clips.first
+    }
+
+    var body: some View {
+        NavigationStack {
+            content
+                .navigationTitle("Watch")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbarBackground(Color.black, for: .navigationBar)
+                .toolbarBackground(.visible, for: .navigationBar)
+                .toolbarColorScheme(.dark, for: .navigationBar)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) { menu }
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { showWords = true } label: {
+                            Label("Saved words", systemImage: saved.all.isEmpty ? "bookmark" : "bookmark.fill")
+                        }
+                    }
+                }
+        }
+        .fileImporter(isPresented: $choosing, allowedContentTypes: [.folder]) { result in
+            switch result {
+            case .success(let url):
+                player.stop()
+                position = nil
+                library.choose(url)
+            case .failure(let error):
+                library.problem = error.localizedDescription
+            }
+        }
+        .sheet(isPresented: $showWords) { SavedWordsView() }
+        .alert("Watch", isPresented: Binding(get: { library.problem != nil }, set: { if !$0 { library.problem = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(library.problem ?? "")
+        }
+        .onDisappear { player.pause() }
+    }
+
+    @ViewBuilder private var content: some View {
+        if library.folderName == nil {
+            FolderIntro { choosing = true }
+        } else if library.clips.isEmpty {
+            VStack(spacing: 14) {
+                if library.listing {
+                    ProgressView()
+                    Text("Looking in \(library.folderName ?? "the folder")…").foregroundStyle(.secondary)
+                } else {
+                    Image(systemName: "film.stack").font(.system(size: 44)).foregroundStyle(.secondary)
+                    Text("No videos in \(library.folderName ?? "the folder") yet").font(.headline)
+                    Text("Add .mp4 or .mov files to it in the Files app, then look again.")
+                        .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    Button("Look again") { library.refresh() }.buttonStyle(.borderedProminent)
+                    Button("Choose another folder") { choosing = true }
+                }
+            }
+            .padding(30)
+        } else {
+            feed
+        }
+    }
+
+    private var feed: some View {
+        ScrollView(.vertical) {
+            LazyVStack(spacing: 0) {
+                ForEach(Array(library.clips.enumerated()), id: \.element.id) { index, clip in
+                    ClipPage(clip: clip, number: index + 1, total: library.clips.count,
+                             isCurrent: currentClip?.id == clip.id)
+                        .containerRelativeFrame([.horizontal, .vertical])
+                }
+            }
+            .scrollTargetLayout()
+        }
+        .scrollTargetBehavior(.paging)
+        .scrollPosition(id: $position)
+        .scrollIndicators(.hidden)
+        .background(Color.black)
+        .onChange(of: position) { _, new in
+            guard let new, let index = library.clips.firstIndex(where: { $0.id == new }) else { return }
+            if player.clipName != new { player.pause() }
+            library.focus(on: index)
+        }
+        .onAppear {
+            if let clip = currentClip, let index = library.clips.firstIndex(of: clip) { library.focus(on: index) }
+        }
+    }
+
+    private var menu: some View {
+        Menu {
+            Section("Subtitles") {
+                Picker("Pinyin", selection: $pinyinMode) {
+                    Text("Pinyin on every word").tag("all")
+                    Text("Pinyin on new words only").tag("new")
+                    Text("No pinyin").tag("none")
+                }
+                Toggle("English line", isOn: $showEnglish)
+            }
+            Section("This video") {
+                if let clip = currentClip {
+                    Button("Make subtitles again", systemImage: "arrow.clockwise") { library.redo(clip) }
+                }
+                Button("Translate again", systemImage: "character.bubble") { library.retryTranslations() }
+            }
+            Section("Folder: \(library.folderName ?? "none")") {
+                Button("Look for new videos", systemImage: "arrow.down.circle") { library.refresh() }
+                Button("Choose folder…", systemImage: "folder") { choosing = true }
+                Toggle("Keep videos on this iPhone", isOn: $keepVideos)
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+    }
+}
+
+// MARK: - One video
+
+private struct PickedWord: Identifiable {
+    let token: ClipToken
+    let line: ClipLine
+    var id: String { "\(line.start)-\(token.zh)" }
+}
+
+struct ClipPage: View {
+    let clip: Clip
+    let number: Int
+    let total: Int
+    let isCurrent: Bool
+
+    @ObservedObject private var library = ClipLibrary.shared
+    @ObservedObject private var player = ClipPlayer.shared
+    @ObservedObject private var saved = SavedWords.shared
+    @EnvironmentObject private var learner: Learner
+    @AppStorage("watchPinyin") private var pinyinMode = "all"
+    @AppStorage("watchEnglish") private var showEnglish = true
+    @State private var picked: PickedWord?
+    @State private var resumeAfterCard = false
+
+    private var transcript: ClipTranscript? { library.transcripts[clip.name] }
+    private var playable: Bool { library.playable.contains(clip.name) }
+    private var active: Bool { isCurrent && player.clipName == clip.name }
+    private var time: Double { active ? player.time : 0 }
+
+    var body: some View {
+        ZStack {
+            Color.black
+            if active {
+                PlayerLayerView(player: player.player)
+            } else if isCurrent, !playable {
+                VStack(spacing: 10) {
+                    ProgressView().tint(.white)
+                    Text("Getting the video…").font(.footnote).foregroundStyle(.white.opacity(0.7))
+                }
+            }
+            VStack(spacing: 10) {
+                header
+                Spacer(minLength: 0)
+                if transcript == nil { statusCard }
+                subtitles
+                controls
+            }
+            .padding(.bottom, 6)
+            if active, !player.playing, picked == nil {
+                Image(systemName: "play.fill")
+                    .font(.system(size: 54))
+                    .foregroundStyle(.white.opacity(0.75))
+                    .allowsHitTesting(false)
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { if active { player.toggle() } }
+        .task(id: "\(isCurrent)|\(playable)") {
+            guard isCurrent, playable, let url = library.url(of: clip) else { return }
+            if player.clipName != clip.name {
+                player.load(url, name: clip.name) {
+                    library.markWatched(clip)
+                    learner.log(.watch)
+                }
+            }
+            player.play()
+        }
+        .onChange(of: isCurrent) { _, now in
+            if !now, player.clipName == clip.name { player.pause() }
+        }
+        .sheet(item: $picked, onDismiss: {
+            if resumeAfterCard, isCurrent { player.play() }
+            resumeAfterCard = false
+        }) { p in
+            WordCard(token: p.token, line: p.line, clip: clip)
+                .presentationDetents([.medium, .large])
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            Text("\(number)/\(total)")
+                .font(.caption.monospacedDigit().bold())
+                .padding(.horizontal, 7).padding(.vertical, 3)
+                .background(.white.opacity(0.18), in: Capsule())
+            Text(clip.title).font(.caption).lineLimit(1)
+            Spacer(minLength: 0)
+            if library.watched.contains(clip.name) {
+                Image(systemName: "checkmark.circle.fill").font(.caption)
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 14)
+        .padding(.top, 8)
+    }
+
+    @ViewBuilder private var statusCard: some View {
+        let status = library.status[clip.name]
+        HStack(spacing: 10) {
+            switch status {
+            case .failed(let message):
+                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(message).font(.footnote)
+                    Button("Try again") { library.redo(clip) }.font(.footnote.bold())
+                }
+            case .working(let stage, let fraction):
+                ProgressView(value: min(1, max(0, fraction))).frame(width: 60).tint(.white)
+                Text("\(stage)…").font(.footnote)
+            case .downloading:
+                ProgressView().tint(.white)
+                Text("Downloading the video…").font(.footnote)
+            case .waiting, .none:
+                ProgressView().tint(.white)
+                Text("Subtitles are waiting their turn…").font(.footnote)
+            }
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(.white)
+        .padding(12)
+        .background(.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 12))
+        .padding(.horizontal, 12)
+    }
+
+    @ViewBuilder private var subtitles: some View {
+        if let transcript, let line = transcript.line(at: time) {
+            VStack(spacing: 8) {
+                FlowLayout(spacing: 4) {
+                    ForEach(Array(line.tokens.enumerated()), id: \.offset) { _, token in
+                        tokenView(token, line)
+                    }
+                }
+                if showEnglish, let en = line.en, !en.isEmpty {
+                    Text(en)
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.85))
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity)
+            .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 14))
+            .padding(.horizontal, 10)
+        } else if transcript != nil {
+            // between lines: keep the space so the controls don't jump
+            Color.clear.frame(height: 1)
+        }
+    }
+
+    @ViewBuilder private func tokenView(_ token: ClipToken, _ line: ClipLine) -> some View {
+        if token.isWord {
+            Button {
+                resumeAfterCard = player.playing
+                player.pause()
+                picked = PickedWord(token: token, line: line)
+            } label: {
+                VStack(spacing: 1) {
+                    Text(showsPinyin(token) ? token.py : " ")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.8))
+                    Text(token.zh)
+                        .font(.title2.weight(.medium))
+                        .foregroundStyle(saved.contains(token.zh) ? Color.yellow : Color.white)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+        } else {
+            Text(token.zh.trimmingCharacters(in: .whitespaces))
+                .font(.title2)
+                .foregroundStyle(.white)
+                .padding(.top, 14)
+        }
+    }
+
+    private func showsPinyin(_ token: ClipToken) -> Bool {
+        switch pinyinMode {
+        case "none": return false
+        case "new": return (learner.items["w:" + token.zh]?.reps ?? 0) < 2
+        default: return true
+        }
+    }
+
+    private var controls: some View {
+        let lines = transcript?.lines ?? []
+        let index = transcript?.index(at: time)
+        return HStack(spacing: 0) {
+            control("backward.end.fill") {
+                let i = max(0, (index ?? 0) - 1)
+                if lines.indices.contains(i) { player.seek(lines[i].start) }
+            }
+            control("gobackward") {
+                if let index, lines.indices.contains(index) { player.seek(lines[index].start) } else { player.seek(0) }
+                player.play()
+            }
+            control(player.playing && active ? "pause.fill" : "play.fill") { player.toggle() }
+            control("forward.end.fill") {
+                let i = (index ?? -1) + 1
+                if lines.indices.contains(i) { player.seek(lines[i].start) }
+            }
+            Button {
+                player.rate = player.rate >= 1 ? 0.75 : (player.rate >= 0.75 ? 0.5 : 1)
+            } label: {
+                Text(player.rate == 1 ? "1×" : String(format: "%g×", player.rate))
+                    .font(.callout.bold().monospacedDigit())
+                    .frame(maxWidth: .infinity, minHeight: 40)
+            }
+        }
+        .foregroundStyle(.white)
+        .disabled(!active)
+        .opacity(active ? 1 : 0.4)
+        .padding(.horizontal, 10)
+    }
+
+    private func control(_ icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.title3).frame(maxWidth: .infinity, minHeight: 40)
+        }
+    }
+}
+
+// MARK: - A word
+
+struct WordCard: View {
+    let token: ClipToken
+    let line: ClipLine
+    let clip: Clip
+
+    @ObservedObject private var saved = SavedWords.shared
+    @EnvironmentObject private var coach: Coach
+    @State private var entries: [ChineseDictionary.Entry] = []
+
+    private var isSaved: Bool { saved.contains(token.zh) }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text(token.zh).font(.system(size: 46, weight: .medium))
+                    Spacer()
+                    Button {
+                        Task { await coach.speak(token.zh) }
+                    } label: {
+                        Image(systemName: "speaker.wave.2.fill").font(.title2)
+                    }
+                }
+                Text(token.py).font(.title3).foregroundStyle(.secondary)
+                if let gloss = token.gloss, !gloss.isEmpty {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("In this line").font(.caption).foregroundStyle(.secondary)
+                        Text(gloss).font(.headline)
+                    }
+                }
+                if !entries.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Dictionary").font(.caption).foregroundStyle(.secondary)
+                        ForEach(entries, id: \.self) { entry in
+                            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                Text(entry.marked).font(.subheadline.bold())
+                                Text(entry.meaning).font(.subheadline)
+                            }
+                        }
+                    }
+                } else if token.gloss == nil {
+                    Text("Not in the dictionary. Add a DeepSeek or Kimi key in Words › Settings to get meanings from the chat model.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                Divider()
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(line.zh).font(.body)
+                    if let en = line.en { Text(en).font(.subheadline).foregroundStyle(.secondary) }
+                }
+                Button {
+                    if isSaved {
+                        saved.remove(token.zh)
+                    } else {
+                        saved.save(SavedWord(zh: token.zh, pinyin: token.py,
+                                             meaning: token.gloss ?? entries.first?.short ?? "",
+                                             line: line.zh, lineEn: line.en, clip: clip.name))
+                    }
+                } label: {
+                    Label(isSaved ? "Saved" : "Save word", systemImage: isSaved ? "bookmark.fill" : "bookmark")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+                if isSaved {
+                    Text("It comes back in Words › Review on a spaced schedule. Tap again to remove it.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .padding(20)
+        }
+        .task {
+            let zh = token.zh
+            entries = await Task.detached { ChineseDictionary.shared.lookup(zh) }.value
+        }
+    }
+}
+
+// MARK: - Saved words
+
+struct SavedWordsView: View {
+    @ObservedObject private var saved = SavedWords.shared
+    @EnvironmentObject private var coach: Coach
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if saved.all.isEmpty {
+                    Text("Tap a word under a video, then Save word. Saved words come back in Words › Review.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    Section {
+                        ForEach(saved.all) { word in
+                            Button {
+                                Task { await coach.speak(word.zh) }
+                            } label: {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                        Text(word.zh).font(.title3.weight(.medium))
+                                        Text(word.pinyin).foregroundStyle(.secondary)
+                                    }
+                                    Text(word.meaning).font(.subheadline)
+                                    if let line = word.line {
+                                        Text(line).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    }
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .onDelete { offsets in
+                            for i in offsets { saved.remove(saved.all[i].zh) }
+                        }
+                    } footer: {
+                        Text("These come back in Words › Review on a spaced schedule, with the words from the sheets.")
+                    }
+                }
+            }
+            .navigationTitle("Saved words")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+    }
+}
+
+// MARK: - Choosing the folder
+
+private struct FolderIntro: View {
+    let choose: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Image(systemName: "play.rectangle.on.rectangle")
+                    .font(.system(size: 46))
+                    .foregroundStyle(Color.accentColor)
+                Text("Learn from videos").font(.title.bold())
+                Text("Swipe through your own Chinese videos with Chinese, pinyin and English under every line. Tap any word to see what it means and save it for review.")
+                    .foregroundStyle(.secondary)
+                step(1, "In the Files app, make a folder for your videos, for example “Shuō Clips” in iCloud Drive.")
+                step(2, "Put videos in it (.mp4 or .mov). Short clips of a minute or two work best.")
+                step(3, "A subtitle file with the same name (episode.srt or episode.zh.srt) gives the best subtitles. Without one, Shuō reads Chinese subtitles in the picture, or listens to the speech.")
+                step(4, "For English translations, add a DeepSeek or Kimi key in Words › Settings.")
+                Text("Videos stay in the folder. Shuō downloads the one you're watching and the next two, and lets iCloud take the others back off the phone. Each video's subtitles are saved next to it as a small .shuo.json file, so they're only made once.")
+                    .font(.footnote).foregroundStyle(.secondary)
+                Button(action: choose) {
+                    Label("Choose folder", systemImage: "folder").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.large)
+            }
+            .padding(24)
+        }
+    }
+
+    private func step(_ n: Int, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text("\(n)")
+                .font(.footnote.bold())
+                .frame(width: 24, height: 24)
+                .background(Color.accentColor.opacity(0.18), in: Circle())
+            Text(text).font(.subheadline)
+        }
+    }
+}
+
+// MARK: - The player
+
+/// The one video player of the Watch tab. It plays the clip on screen and loops it.
+@MainActor
+final class ClipPlayer: ObservableObject {
+    static let shared = ClipPlayer()
+
+    let player = AVPlayer()
+    @Published private(set) var clipName: String?
+    @Published private(set) var time: Double = 0
+    @Published private(set) var playing = false
+    @Published var rate: Float = 1 {
+        didSet { if playing { player.rate = rate } }
+    }
+
+    private var timeObserver: Any?
+    private var endObserver: NSObjectProtocol?
+    private var onEnd: (() -> Void)?
+
+    private init() {
+        player.actionAtItemEnd = .none
+        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.1, preferredTimescale: 600),
+                                                      queue: .main) { [weak self] t in
+            MainActor.assumeIsolated {
+                guard let self, t.seconds.isFinite else { return }
+                self.time = t.seconds
+            }
+        }
+    }
+
+    func load(_ url: URL, name: String, onEnd: @escaping () -> Void) {
+        let item = AVPlayerItem(url: url)
+        item.audioTimePitchAlgorithm = .timeDomain   // clear speech when slowed down
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        endObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification,
+                                                             object: item, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.onEnd?()
+                self.player.seek(to: .zero)
+                if self.playing { self.player.rate = self.rate }
+            }
+        }
+        self.onEnd = onEnd
+        player.replaceCurrentItem(with: item)
+        clipName = name
+        time = 0
+    }
+
+    func play() {
+        guard player.currentItem != nil else { return }
+        // the same audio setup as the rest of the app, so switching to Talk or a quiz doesn't break anything
+        let session = AVAudioSession.sharedInstance()
+        if session.category != .playAndRecord {
+            try? session.setCategory(.playAndRecord, mode: .default, options: [.defaultToSpeaker, .allowBluetoothA2DP])
+        }
+        try? session.setActive(true)
+        player.playImmediately(atRate: rate)
+        playing = true
+    }
+
+    func pause() {
+        player.pause()
+        playing = false
+    }
+
+    func toggle() {
+        if playing { pause() } else { play() }
+    }
+
+    func seek(_ seconds: Double) {
+        player.seek(to: CMTime(seconds: max(0, seconds), preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
+        time = max(0, seconds)
+    }
+
+    func stop() {
+        pause()
+        player.replaceCurrentItem(with: nil)
+        clipName = nil
+        time = 0
+    }
+}
+
+/// Shows the player's picture, without controls.
+struct PlayerLayerView: UIViewRepresentable {
+    let player: AVPlayer
+
+    final class PlayerView: UIView {
+        override class var layerClass: AnyClass { AVPlayerLayer.self }
+        var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
+    }
+
+    func makeUIView(context: Context) -> PlayerView {
+        let view = PlayerView()
+        view.backgroundColor = .black
+        view.playerLayer.videoGravity = .resizeAspect
+        view.playerLayer.player = player
+        return view
+    }
+
+    func updateUIView(_ view: PlayerView, context: Context) {
+        if view.playerLayer.player !== player { view.playerLayer.player = player }
+    }
+}
