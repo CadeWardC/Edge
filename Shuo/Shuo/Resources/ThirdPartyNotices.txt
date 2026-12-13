@@ -45,3 +45,12 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+Shuō bundles cedict.tsv, built from CC-CEDICT by scripts/build-cedict.py:
+
+== CC-CEDICT ==
+Community maintained free Chinese-English dictionary, published by MDBG.
+Licensed under the Creative Commons Attribution-ShareAlike 4.0 International License
+(https://creativecommons.org/licenses/by-sa/4.0/). cedict.tsv is a shortened adaptation and is shared under the
+same licence. Referenced works: CEDICT - Copyright (C) 1997, 1998 Paul Andrew Denisowski.
+https://www.mdbg.net/chinese/dictionary?page=cc-cedict

@@ -1,7 +1,8 @@
 # Shuō 说: Mandarin vocab sheets, verbs first
 
 A separate iPhone app from Edge. Shuō is a set of vocab sheets: mostly everyday verbs, with a few nouns that go with
-them, most common first. Everything is on the phone; nothing but Talk needs a chat model or a connection.
+them, most common first. A Watch tab adds your own Chinese videos with tappable subtitles. Everything is on the phone;
+only Talk, and English translations in Watch, need a chat model or a connection.
 
 ## What is in it
 
@@ -17,6 +18,10 @@ them, most common first. Everything is on the phone; nothing but Talk needs a ch
 - **Review:** every quizzed word comes back on a spaced schedule for one quick question.
 - **Listen:** short stories about someone's day, written from the verbs you know, read aloud with the text hidden
   until you want it, with questions at the end.
+- **Watch:** your own Chinese videos, swiped through one per page like a feed, with Chinese, pinyin and English
+  under every line, timed to the audio. Tap any word for its pinyin, meaning in that line and dictionary entry, and
+  save it: saved words join Review. Slow a clip down, replay a line, step line by line, and choose pinyin on every
+  word, on new words only, or none.
 - **Talk:** speak Mandarin with a DeepSeek or Kimi model (your own API key). It replies out loud, checks your tones,
   corrects you, and is told which verbs you have studied. This is the only part that needs a key.
 
@@ -32,6 +37,47 @@ fits some use, every use fits some pattern, a few thousand test sentences) and w
 
 The script makes sentences with the same steps as `Shuo/Study/Generator.swift`; change the two together. After editing
 the word list, read through `--sample` for sentences that are grammatical but silly, and tighten the flags.
+
+## Watch
+
+Videos come from one of two places, and stay there:
+
+- **A folder in Files** (iCloud Drive works best). The app downloads the clip on screen and the next two, and hands
+  the others back to iCloud (`evictUbiquitousItem`) unless *Keep videos on this iPhone* is on. Google Drive, Dropbox
+  and Nextcloud folders work through their own apps too, but those apps keep their own copies.
+- **Nextcloud, or any WebDAV server** (`Watch/WebDAV.swift`): server address, username and an app password (kept in
+  the Keychain), and a folder. The clip on screen streams; the next two download ahead into `Caches/WatchVideos`,
+  and each is deleted once it is swiped past. The cache has a size limit (oldest first), can download ahead on
+  Wi-Fi only, and the next 10 or 25 clips can be downloaded for watching offline. Transcripts are uploaded back into
+  the folder. Plain `http://` works for servers on the local network (or Tailscale); anything else needs HTTPS.
+
+Videos can sit in folders inside the chosen one (up to four levels down), so each video can have a folder of its
+own: the folder's name is then shown as its title, and its subtitle files and transcript sit next to it. Other
+files (`.json`, `.txt`, manifests) are left alone.
+
+Each video's subtitles are made once, in this order of preference:
+
+1. **A subtitle file** next to it with the same name: `name.zh.srt` (or `.chs`, `.sc`, `.vtt` …), then `name.srt`,
+   then any other `name.*.srt`; the first with Chinese in it is used. `name.en.srt` adds the English. Cues with a
+   Chinese and an English line keep both, and a pinyin line between them (Chinese / pinyin / English) is skipped.
+2. **Chinese subtitles in the picture**, read with Vision text recognition from the lower part of two frames a
+   second (after a quick look at eight frames to see whether there are any). Text on screen most of the time, like a
+   channel name, is left out.
+3. **The speech**, cut at pauses into lines of up to 12 seconds and recognized with SenseVoice (or the iPhone's
+   recognizer until it is downloaded).
+
+Videos up to about 10 minutes work well. Subtitles show up while they are being made (every 20 seconds of video
+read from the picture, every five spoken lines, every twenty translated lines), so a long video can be watched
+before it is finished, and a scrub bar shows the time and lets you jump around.
+
+Lines are cut into words with the dictionary and given pinyin with the same readings and tone rules as the rest of
+the app. With a DeepSeek or Kimi key, the chat model then translates each line and re-cuts it into words, each with
+its meaning in that line (twenty lines a request). The transcript is kept in `Application Support/Watch/` and written
+next to the video as `name.shuo.json`, so another phone, or a reinstall, doesn't make it again.
+
+The dictionary is `Resources/cedict.tsv`, a shortened CC-CEDICT (CC BY-SA 4.0) made by `scripts/build-cedict.py`:
+
+    python3 scripts/build-cedict.py path/to/cedict_ts.u8
 
 ## How it works
 

@@ -5,6 +5,8 @@ struct RootView: View {
         TabView {
             LearnView()
                 .tabItem { Label("Words", systemImage: "list.bullet.rectangle") }
+            WatchView()
+                .tabItem { Label("Watch", systemImage: "play.rectangle") }
             StoriesView()
                 .tabItem { Label("Listen", systemImage: "headphones") }
             ChatView()
@@ -21,8 +23,12 @@ struct LearnView: View {
 
     private let sheets = Sheets.shared.all
 
+    /// Words due again: from the sheets, and words saved while watching.
     private var dueWords: [Word] {
-        learner.dueKeys().compactMap { Sheets.shared.byZh[String($0.dropFirst(2))] }
+        learner.dueKeys().compactMap {
+            let zh = String($0.dropFirst(2))
+            return Sheets.shared.byZh[zh] ?? SavedWords.shared.word(zh)?.word
+        }
     }
 
     /// The first sheet that hasn't been quizzed.
@@ -85,7 +91,7 @@ struct LearnView: View {
                     Image(systemName: "arrow.triangle.2.circlepath").font(.title3)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Review \(due.count) \(due.count == 1 ? "word" : "words")").font(.headline)
-                        Text("Words from earlier sheets that are due to come back").font(.caption)
+                        Text("Words from earlier sheets and videos that are due to come back").font(.caption)
                     }
                     Spacer(minLength: 0)
                     Image(systemName: "chevron.right").font(.footnote)

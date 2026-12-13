@@ -16,7 +16,7 @@ struct ItemState: Codable, Equatable {
 
 /// The things counted each day for the streak.
 enum Activity: String, CaseIterable {
-    case lesson, review, tones, story, talk, spoken
+    case lesson, review, tones, story, talk, spoken, watch
 }
 
 /// Everything the learner has done: which sheets they have been through, how well each word has stuck and when it
