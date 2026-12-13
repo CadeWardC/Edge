@@ -17,8 +17,11 @@ enum Transcriber {
     }
 
     typealias Progress = @Sendable (String, Double) -> Void
+    /// The lines made so far, so a long video shows subtitles while the rest is still being made.
+    typealias Partial = @Sendable (ClipTranscript) -> Void
 
-    static func make(video: URL, subtitles: URL?, english: URL?, progress: @escaping Progress) async throws -> ClipTranscript {
+    static func make(video: URL, subtitles: URL?, english: URL?, progress: @escaping Progress,
+                     partial: @escaping Partial = { _ in }) async throws -> ClipTranscript {
         ChineseDictionary.shared.load()
         var raws: [Raw] = []
         var source = ClipTranscript.Source.subtitleFile
@@ -30,11 +33,15 @@ enum Transcriber {
         let asset = AVURLAsset(url: video)
         if raws.isEmpty {
             source = .onScreen
-            raws = try await OnScreenSubtitles.read(asset, progress: progress) ?? []
+            raws = try await OnScreenSubtitles.read(asset, progress: progress) { so in
+                partial(ClipTranscript(source: .onScreen, lines: so.map { line(from: $0, words: nil) }))
+            } ?? []
         }
         if raws.isEmpty {
             source = .speech
-            raws = try await SpokenLines.read(asset, progress: progress)
+            raws = try await SpokenLines.read(asset, progress: progress) { so in
+                partial(ClipTranscript(source: .speech, lines: so.map { line(from: $0, words: nil) }))
+            }
         }
         guard !raws.isEmpty else {
             throw AppError("No Mandarin was found in this video: no subtitle file, no Chinese subtitles on screen, and no speech the recognizer understood.")
@@ -97,8 +104,8 @@ enum Transcriber {
 
     /// Adds an English translation to every line, and the chat model's word split with each word's meaning in that
     /// line. Lines go in batches; a batch that fails keeps its lines as they were.
-    static func translate(_ transcript: ClipTranscript, provider: Provider,
-                          progress: @escaping Progress) async throws -> ClipTranscript {
+    static func translate(_ transcript: ClipTranscript, provider: Provider, progress: @escaping Progress,
+                          partial: @escaping Partial = { _ in }) async throws -> ClipTranscript {
         var out = transcript
         let batch = 20
         var firstError: Error?
@@ -116,6 +123,7 @@ enum Transcriber {
                     out.lines[from + i] = line(from: raw, words: result.words)
                 }
                 translatedAny = true
+                partial(out)
             } catch {
                 if firstError == nil { firstError = error }
                 if !translatedAny, from == 0 { throw error }   // a bad key or empty balance: stop at once
@@ -240,7 +248,8 @@ enum Transcriber {
 enum OnScreenSubtitles {
     static let step = 0.5
 
-    static func read(_ asset: AVURLAsset, progress: @escaping Transcriber.Progress) async throws -> [Transcriber.Raw]? {
+    static func read(_ asset: AVURLAsset, progress: @escaping Transcriber.Progress,
+                     partial: @escaping ([Transcriber.Raw]) -> Void) async throws -> [Transcriber.Raw]? {
         let videoTracks = try await asset.loadTracks(withMediaType: .video)
         guard !videoTracks.isEmpty else { return nil }
         let duration = try await asset.load(.duration).seconds
@@ -269,6 +278,8 @@ enum OnScreenSubtitles {
             let seen = (try? await readFrame(at: t, generator)) ?? ""
             samples.append((t, seen))
             progress("Reading the subtitles in the picture", t / duration)
+            // every 20 seconds of video, hand over what is done (the last line may still be on screen)
+            if samples.count % 40 == 0 { partial(Array(group(samples, duration: duration).dropLast())) }
             t += step
         }
         return group(samples, duration: duration)
@@ -368,7 +379,8 @@ enum OnScreenSubtitles {
 enum SpokenLines {
     static let rate = 16_000.0
 
-    static func read(_ asset: AVURLAsset, progress: @escaping Transcriber.Progress) async throws -> [Transcriber.Raw] {
+    static func read(_ asset: AVURLAsset, progress: @escaping Transcriber.Progress,
+                     partial: @escaping ([Transcriber.Raw]) -> Void) async throws -> [Transcriber.Raw] {
         progress("Getting the sound", 0)
         let samples = try await audio(asset)
         let spans = segments(samples)
@@ -381,6 +393,7 @@ enum SpokenLines {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard trimmed.filter(Pinyin.isHanzi).count >= 1 else { continue }
             out.append(Transcriber.Raw(start: Double(span.0) / rate, end: Double(span.1) / rate, zh: trimmed, en: nil))
+            if out.count % 5 == 0 { partial(out) }
         }
         return out
     }

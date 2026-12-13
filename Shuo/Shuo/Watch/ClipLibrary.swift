@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import UIKit
 
 /// Where the Watch tab's videos come from, and what is on the phone.
 ///
@@ -31,6 +32,8 @@ final class ClipLibrary: ObservableObject {
     @Published private(set) var sourceName: String?
     @Published private(set) var clips: [Clip] = []
     @Published private(set) var transcripts: [String: ClipTranscript] = [:]
+    /// Lines made so far for clips still being worked on (a long video shows these while the rest is made).
+    @Published private(set) var drafts: [String: ClipTranscript] = [:]
     @Published private(set) var status: [String: Status] = [:]
     /// Videos that can play now: on the phone, or (from a server) streamable.
     @Published private(set) var playable: Set<String> = []
@@ -556,6 +559,16 @@ final class ClipLibrary: ObservableObject {
         for file in [subtitleFile, englishFile].compactMap({ $0 }) { await download(file) }
 
         status[name] = .working("Starting", 0)
+        // a long video takes a while: ask iOS for a little more time if the app is left meanwhile
+        var background = UIBackgroundTaskIdentifier.invalid
+        background = UIApplication.shared.beginBackgroundTask(withName: "Watch subtitles") {
+            UIApplication.shared.endBackgroundTask(background)
+            background = .invalid
+        }
+        defer {
+            if background != .invalid { UIApplication.shared.endBackgroundTask(background) }
+            drafts[name] = nil
+        }
         let subtitles = subtitleFile.flatMap(localURL)
         let english = englishFile.flatMap(localURL)
         let progress: Transcriber.Progress = { stage, fraction in
@@ -563,12 +576,20 @@ final class ClipLibrary: ObservableObject {
                 if case .working = self.status[name] { self.status[name] = .working(stage, fraction) }
             }
         }
+        let partial: Transcriber.Partial = { draft in
+            Task { @MainActor in
+                if case .working = self.status[name] { self.drafts[name] = draft }
+            }
+        }
         let result = await Task.detached(priority: .utility) { () -> Result<ClipTranscript, Error> in
             do {
-                var transcript = try await Transcriber.make(video: video, subtitles: subtitles, english: english, progress: progress)
+                var transcript = try await Transcriber.make(video: video, subtitles: subtitles, english: english,
+                                                            progress: progress, partial: partial)
+                partial(transcript)
                 let provider = Self.provider
                 if provider.apiKey != nil, !transcript.isTranslated {
-                    if let translated = try? await Transcriber.translate(transcript, provider: provider, progress: progress) {
+                    if let translated = try? await Transcriber.translate(transcript, provider: provider,
+                                                                         progress: progress, partial: partial) {
                         transcript = translated
                     }
                 }

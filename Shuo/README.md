@@ -61,6 +61,10 @@ Each video's subtitles are made once, in this order of preference:
 3. **The speech**, cut at pauses into lines of up to 12 seconds and recognized with SenseVoice (or the iPhone's
    recognizer until it is downloaded).
 
+Videos up to about 10 minutes work well. Subtitles show up while they are being made (every 20 seconds of video
+read from the picture, every five spoken lines, every twenty translated lines), so a long video can be watched
+before it is finished, and a scrub bar shows the time and lets you jump around.
+
 Lines are cut into words with the dictionary and given pinyin with the same readings and tone rules as the rest of
 the app. With a DeepSeek or Kimi key, the chat model then translates each line and re-cuts it into words, each with
 its meaning in that line (twenty lines a request). The transcript is kept in `Application Support/Watch/` and written

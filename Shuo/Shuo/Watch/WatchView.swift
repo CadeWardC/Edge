@@ -176,8 +176,17 @@ struct ClipPage: View {
     @AppStorage("watchEnglish") private var showEnglish = true
     @State private var picked: PickedWord?
     @State private var resumeAfterCard = false
+    /// Where the scrub bar is being dragged to.
+    @State private var scrubbing: Double?
 
-    private var transcript: ClipTranscript? { library.transcripts[clip.name] }
+    /// The finished subtitles, or the lines made so far while a long video is still being worked on.
+    private var transcript: ClipTranscript? { library.transcripts[clip.name] ?? library.drafts[clip.name] }
+    private var showsStatus: Bool {
+        switch library.status[clip.name] {
+        case .working, .failed: return true
+        default: return library.transcripts[clip.name] == nil && library.drafts[clip.name] == nil
+        }
+    }
     private var playable: Bool { library.playable.contains(clip.name) }
     private var active: Bool { isCurrent && player.clipName == clip.name }
     private var time: Double { active ? player.time : 0 }
@@ -200,8 +209,9 @@ struct ClipPage: View {
             VStack(spacing: 10) {
                 header
                 Spacer(minLength: 0)
-                if transcript == nil { statusCard }
+                if showsStatus { statusCard }
                 subtitles
+                if active, player.duration > 0 { scrubber }
                 controls
             }
             .padding(.bottom, 6)
@@ -331,6 +341,31 @@ struct ClipPage: View {
                 .foregroundStyle(.white)
                 .padding(.top, 14)
         }
+    }
+
+    /// A bar to jump around in the video, with the time so far and the length.
+    private var scrubber: some View {
+        HStack(spacing: 8) {
+            Text(Self.clock(scrubbing ?? time))
+            Slider(value: Binding(get: { min(scrubbing ?? time, player.duration) }, set: { scrubbing = $0 }),
+                   in: 0...max(player.duration, 0.1)) { editing in
+                if !editing, let to = scrubbing {
+                    player.seek(to)
+                    scrubbing = nil
+                }
+            }
+            Text(Self.clock(player.duration))
+        }
+        .font(.caption2.monospacedDigit())
+        .foregroundStyle(.white.opacity(0.8))
+        .tint(.white)
+        .padding(.horizontal, 14)
+    }
+
+    /// 83.4 -> "1:23"
+    static func clock(_ seconds: Double) -> String {
+        let s = Int(max(0, seconds.isFinite ? seconds : 0))
+        return String(format: "%d:%02d", s / 60, s % 60)
     }
 
     private func showsPinyin(_ token: ClipToken) -> Bool {
@@ -522,7 +557,7 @@ private struct FolderIntro: View {
                 Text("Swipe through your own Chinese videos with Chinese, pinyin and English under every line. Tap any word to see what it means and save it for review.")
                     .foregroundStyle(.secondary)
                 step(1, "Make a folder for your videos: in iCloud Drive (or anywhere in the Files app), or on your Nextcloud.")
-                step(2, "Put videos in it (.mp4 or .mov). Short clips of a minute or two work best.")
+                step(2, "Put videos in it (.mp4 or .mov), from short clips up to about 10 minutes. Subtitles for a longer video show up bit by bit as they're made.")
                 step(3, "A subtitle file with the same name (episode.srt or episode.zh.srt) gives the best subtitles. Without one, Shuō reads Chinese subtitles in the picture, or listens to the speech.")
                 step(4, "For English translations, add a DeepSeek or Kimi key in Words › Settings.")
                 Text("Videos stay in the folder. Shuō keeps only the one you're watching and the next two on the phone: from iCloud they go back to the cloud, from Nextcloud they stream and are deleted once you swipe past. Each video's subtitles are saved next to it as a small .shuo.json file, so they're only made once.")
@@ -564,6 +599,8 @@ final class ClipPlayer: ObservableObject {
     @Published private(set) var clipName: String?
     @Published private(set) var time: Double = 0
     @Published private(set) var playing = false
+    /// The clip's length in seconds (0 until it is known).
+    @Published private(set) var duration: Double = 0
     @Published var rate: Float = 1 {
         didSet { if playing { player.rate = rate } }
     }
@@ -603,6 +640,12 @@ final class ClipPlayer: ObservableObject {
         player.replaceCurrentItem(with: item)
         clipName = name
         time = 0
+        duration = 0
+        Task {
+            if let length = try? await asset.load(.duration).seconds, length.isFinite, self.clipName == name {
+                self.duration = length
+            }
+        }
     }
 
     func play() {
@@ -636,6 +679,7 @@ final class ClipPlayer: ObservableObject {
         player.replaceCurrentItem(with: nil)
         clipName = nil
         time = 0
+        duration = 0
     }
 }
 
