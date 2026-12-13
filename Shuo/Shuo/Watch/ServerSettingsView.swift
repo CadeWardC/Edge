@@ -14,6 +14,8 @@ struct ServerSettingsView: View {
     @State private var createFolder = true
     @State private var connecting = false
     @State private var problem: String?
+    /// The folder screens open on top of the form (paths inside the account; "" is all files).
+    @State private var browsing: [String] = []
 
     /// The server as typed so far, with the typed password, for browsing before connecting.
     private var draft: WebDAVServer {
@@ -34,7 +36,7 @@ struct ServerSettingsView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $browsing) {
             Form {
                 Section {
                     TextField("https://cloud.example.com", text: $address)
@@ -55,9 +57,7 @@ struct ServerSettingsView: View {
                 }
 
                 Section {
-                    NavigationLink {
-                        FolderBrowser(server: draft.with(folder: ""), path: "", chosen: $folder)
-                    } label: {
+                    NavigationLink(value: "") {
                         HStack {
                             Label("Browse", systemImage: "folder")
                             Spacer()
@@ -98,6 +98,9 @@ struct ServerSettingsView: View {
                 }
             }
             .navigationTitle("Nextcloud")
+            .navigationDestination(for: String.self) { path in
+                FolderBrowser(server: draft.with(folder: ""), path: path) { chosen in use(chosen) }
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -113,7 +116,16 @@ struct ServerSettingsView: View {
         }
     }
 
+    /// A folder was picked in the browser: back to the form, and connect to it.
+    private func use(_ path: String) {
+        folder = path
+        createFolder = false
+        browsing = []
+        connect()
+    }
+
     private func connect() {
+        guard !connecting else { return }
         problem = nil
         connecting = true
         var server = draft
@@ -137,9 +149,9 @@ private struct FolderBrowser: View {
     let server: WebDAVServer
     /// Where this level is, e.g. "" for all files, "Videos/Chinese".
     let path: String
-    @Binding var chosen: String
+    /// Called with this level's path when "Use" is tapped.
+    let onUse: (String) -> Void
 
-    @Environment(\.dismiss) private var dismiss
     @State private var folders: [String] = []
     @State private var loading = true
     @State private var problem: String?
@@ -155,9 +167,7 @@ private struct FolderBrowser: View {
             }
             Section {
                 Button {
-                    chosen = path
-                    // back to the settings, past every level opened
-                    NotificationCenter.default.post(name: .watchFolderChosen, object: nil)
+                    onUse(path)
                 } label: {
                     Label(path.isEmpty ? "Use all my files" : "Use “\((path as NSString).lastPathComponent)”",
                           systemImage: "checkmark.circle.fill")
@@ -171,9 +181,7 @@ private struct FolderBrowser: View {
                     Text("No folders here.").foregroundStyle(.secondary)
                 }
                 ForEach(folders, id: \.self) { name in
-                    NavigationLink {
-                        FolderBrowser(server: server, path: path.isEmpty ? name : path + "/" + name, chosen: $chosen)
-                    } label: {
+                    NavigationLink(value: path.isEmpty ? name : path + "/" + name) {
                         Label(name, systemImage: "folder")
                     }
                 }
@@ -184,7 +192,6 @@ private struct FolderBrowser: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .refreshable { await load() }
-        .onReceive(NotificationCenter.default.publisher(for: .watchFolderChosen)) { _ in dismiss() }
         .alert("New folder", isPresented: $naming) {
             TextField("Name", text: $newName)
             Button("Create") { Task { await create() } }
@@ -214,10 +221,6 @@ private struct FolderBrowser: View {
             problem = error.localizedDescription
         }
     }
-}
-
-extension Notification.Name {
-    static let watchFolderChosen = Notification.Name("watchFolderChosen")
 }
 
 /// How much video from the server may stay on the phone.

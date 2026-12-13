@@ -147,7 +147,7 @@ final class ClipLibrary: ObservableObject {
         Keychain.set(password, for: WebDAVServer.passwordAccount)
         do {
             if createFolder { try await WebDAV.makeFolder(server) }
-            _ = try await WebDAV.list(server)
+            _ = try await WebDAV.folders(server)   // one request: the login and the folder are right
         } catch {
             Keychain.set(old, for: WebDAVServer.passwordAccount)
             throw error

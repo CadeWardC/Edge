@@ -100,25 +100,36 @@ enum WebDAV {
     /// The files in the folder and the folders inside it (up to four levels down), as paths inside the folder:
     /// "clip.mp4", "Show/episode.mp4". At most 400 folders are looked in.
     static func list(_ server: WebDAVServer) async throws -> Set<String> {
-        var files = Set<String>()
-        var queue: [(String, Int)] = [("", 0)]
-        var looked = 0
-        while !queue.isEmpty, looked < 400 {
-            let (path, depth) = queue.removeFirst()
-            looked += 1
-            let here = path.isEmpty ? server : server.with(folder: server.folder + "/" + path)
-            let found: (files: Set<String>, folders: Set<String>)
-            do {
-                found = try await contents(here)
-            } catch {
-                if path.isEmpty { throw error }   // a folder further down that can't be read is skipped
-                continue
+        let top = try await contents(server)   // the folder itself must be readable
+        var files = top.files
+        var level = top.folders.sorted()
+        var looked = 1
+        for _ in 1...4 {
+            guard !level.isEmpty, looked < 400 else { break }
+            let batch = Array(level.prefix(400 - looked))
+            looked += batch.count
+            var next: [String] = []
+            // eight folders at a time; one that can't be read is skipped
+            for start in stride(from: 0, to: batch.count, by: 8) {
+                let chunk = batch[start..<min(start + 8, batch.count)]
+                let results = await withTaskGroup(of: (String, Set<String>, Set<String>)?.self) { group in
+                    for path in chunk {
+                        group.addTask {
+                            let here = server.with(folder: server.folder.isEmpty ? path : server.folder + "/" + path)
+                            guard let found = try? await contents(here) else { return nil }
+                            return (path, found.files, found.folders)
+                        }
+                    }
+                    var out: [(String, Set<String>, Set<String>)] = []
+                    for await r in group { if let r { out.append(r) } }
+                    return out
+                }
+                for (path, f, d) in results {
+                    for name in f { files.insert(path + "/" + name) }
+                    for name in d { next.append(path + "/" + name) }
+                }
             }
-            let prefix = path.isEmpty ? "" : path + "/"
-            for f in found.files { files.insert(prefix + f) }
-            if depth < 4 {
-                for f in found.folders.sorted() { queue.append((prefix + f, depth + 1)) }
-            }
+            level = next.sorted()
         }
         return files
     }
