@@ -327,6 +327,26 @@ struct ClipPage: View {
             .frame(maxWidth: .infinity)
             .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 14))
             .padding(.horizontal, 10)
+        } else if let transcript, active, let next = transcript.lines.first(where: { $0.start > time + 0.05 }),
+                  next.start - time > 4 {
+            // a long stretch with nothing said (an opening song, say): show when the next line comes, and skip to it
+            Button {
+                player.seek(max(0, next.start - 0.3))
+                player.play()
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "text.bubble")
+                    Text("Next line in \(Self.clock(next.start - time))")
+                    Text("Skip").bold()
+                    Image(systemName: "forward.fill").font(.caption)
+                }
+                .font(.footnote)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 8)
+                .background(.black.opacity(0.55), in: Capsule())
+            }
+            .buttonStyle(.plain)
         } else if transcript != nil {
             // between lines: keep the space so the controls don't jump
             Color.clear.frame(height: 1)
