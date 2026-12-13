@@ -15,6 +15,19 @@ struct ServerSettingsView: View {
     @State private var connecting = false
     @State private var problem: String?
 
+    /// The server as typed so far, with the typed password, for browsing before connecting.
+    private var draft: WebDAVServer {
+        WebDAVServer(address: address.trimmingCharacters(in: .whitespacesAndNewlines),
+                     user: user.trimmingCharacters(in: .whitespacesAndNewlines),
+                     folder: folder.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")),
+                     typedPassword: password)
+    }
+
+    private var canBrowse: Bool {
+        !address.trimmingCharacters(in: .whitespaces).isEmpty && !user.trimmingCharacters(in: .whitespaces).isEmpty
+            && !password.isEmpty
+    }
+
     private var canConnect: Bool {
         !address.trimmingCharacters(in: .whitespaces).isEmpty && !user.trimmingCharacters(in: .whitespaces).isEmpty
             && !password.isEmpty && !connecting
@@ -42,6 +55,16 @@ struct ServerSettingsView: View {
                 }
 
                 Section {
+                    NavigationLink {
+                        FolderBrowser(server: draft.with(folder: ""), path: "", chosen: $folder)
+                    } label: {
+                        HStack {
+                            Label("Browse", systemImage: "folder")
+                            Spacer()
+                            Text(folder.isEmpty ? "All files" : folder).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                    }
+                    .disabled(!canBrowse)
                     TextField("Folder", text: $folder)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
@@ -93,9 +116,8 @@ struct ServerSettingsView: View {
     private func connect() {
         problem = nil
         connecting = true
-        let server = WebDAVServer(address: address.trimmingCharacters(in: .whitespacesAndNewlines),
-                                  user: user.trimmingCharacters(in: .whitespacesAndNewlines),
-                                  folder: folder.trimmingCharacters(in: CharacterSet(charactersIn: "/ ")))
+        var server = draft
+        server.typedPassword = nil
         Task {
             do {
                 try await library.connect(server, password: password, createFolder: createFolder)
@@ -108,6 +130,94 @@ struct ServerSettingsView: View {
             }
         }
     }
+}
+
+/// Your Nextcloud folders, one level at a time: tap one to look inside, then use it (or make a new one).
+private struct FolderBrowser: View {
+    let server: WebDAVServer
+    /// Where this level is, e.g. "" for all files, "Videos/Chinese".
+    let path: String
+    @Binding var chosen: String
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var folders: [String] = []
+    @State private var loading = true
+    @State private var problem: String?
+    @State private var naming = false
+    @State private var newName = ""
+
+    private var here: WebDAVServer { server.with(folder: path) }
+
+    var body: some View {
+        List {
+            if let problem {
+                Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+            }
+            Section {
+                Button {
+                    chosen = path
+                    // back to the settings, past every level opened
+                    NotificationCenter.default.post(name: .watchFolderChosen, object: nil)
+                } label: {
+                    Label(path.isEmpty ? "Use all my files" : "Use “\((path as NSString).lastPathComponent)”",
+                          systemImage: "checkmark.circle.fill")
+                        .font(.headline)
+                }
+            }
+            Section(path.isEmpty ? "Folders" : "Folders in \(path)") {
+                if loading {
+                    ProgressView()
+                } else if folders.isEmpty, problem == nil {
+                    Text("No folders here.").foregroundStyle(.secondary)
+                }
+                ForEach(folders, id: \.self) { name in
+                    NavigationLink {
+                        FolderBrowser(server: server, path: path.isEmpty ? name : path + "/" + name, chosen: $chosen)
+                    } label: {
+                        Label(name, systemImage: "folder")
+                    }
+                }
+                Button("New folder…", systemImage: "folder.badge.plus") { naming = true }
+            }
+        }
+        .navigationTitle(path.isEmpty ? "All files" : (path as NSString).lastPathComponent)
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await load() }
+        .refreshable { await load() }
+        .onReceive(NotificationCenter.default.publisher(for: .watchFolderChosen)) { _ in dismiss() }
+        .alert("New folder", isPresented: $naming) {
+            TextField("Name", text: $newName)
+            Button("Create") { Task { await create() } }
+            Button("Cancel", role: .cancel) { newName = "" }
+        }
+    }
+
+    private func load() async {
+        loading = true
+        do {
+            folders = try await WebDAV.folders(here)
+            problem = nil
+        } catch {
+            problem = error.localizedDescription
+        }
+        loading = false
+    }
+
+    private func create() async {
+        let name = newName.trimmingCharacters(in: CharacterSet(charactersIn: "/ ").union(.whitespaces))
+        newName = ""
+        guard !name.isEmpty else { return }
+        do {
+            try await WebDAV.makeFolder(server.with(folder: path.isEmpty ? name : path + "/" + name))
+            await load()
+        } catch {
+            problem = error.localizedDescription
+        }
+    }
+}
+
+extension Notification.Name {
+    static let watchFolderChosen = Notification.Name("watchFolderChosen")
 }
 
 /// How much video from the server may stay on the phone.

@@ -8,10 +8,21 @@ struct WebDAVServer: Codable, Equatable, Sendable {
     var user: String
     /// The folder inside the account, e.g. "Shuō Clips" or "Videos/Chinese".
     var folder: String
+    /// A password typed but not saved yet (for browsing folders before connecting). Never written anywhere.
+    var typedPassword: String?
+
+    private enum CodingKeys: String, CodingKey { case address, user, folder }
 
     static let passwordAccount = "webdav-password"
 
-    var password: String? { Keychain.get(Self.passwordAccount) }
+    var password: String? { typedPassword ?? Keychain.get(Self.passwordAccount) }
+
+    /// The same account, another folder.
+    func with(folder: String) -> WebDAVServer {
+        var s = self
+        s.folder = folder
+        return s
+    }
 
     /// Whether the address is already a WebDAV address (another server, or Nextcloud's own WebDAV link).
     private var isDAVAddress: Bool {
@@ -83,6 +94,15 @@ enum WebDAV {
 
     /// The names of the files in the folder.
     static func list(_ server: WebDAVServer) async throws -> Set<String> {
+        try await contents(server).files
+    }
+
+    /// The names of the folders inside the folder, in order.
+    static func folders(_ server: WebDAVServer) async throws -> [String] {
+        try await contents(server).folders.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+    }
+
+    private static func contents(_ server: WebDAVServer) async throws -> (files: Set<String>, folders: Set<String>) {
         guard let folder = server.folderURL else { throw AppError("That server address isn't a valid URL.") }
         var r = request(folder, server, method: "PROPFIND")
         r.setValue("1", forHTTPHeaderField: "Depth")
@@ -93,15 +113,22 @@ enum WebDAV {
         """.utf8)
         let (data, response) = try await session.data(for: r)
         try check(response, what: "the folder")
-        var names = Set<String>()
-        // the folder itself is a collection too, so only files are left
-        for entry in PropfindParser.parse(data) where !entry.isCollection {
+        let own = folder.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        var files = Set<String>()
+        var folders = Set<String>()
+        for entry in PropfindParser.parse(data) {
             // hrefs are percent-encoded paths (sometimes full URLs); URL.path decodes them
             let path = URL(string: entry.href)?.path ?? entry.href.removingPercentEncoding ?? entry.href
-            let name = (path as NSString).lastPathComponent
-            if !name.isEmpty, !name.hasPrefix(".") { names.insert(name) }
+            let trimmed = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            let name = (trimmed as NSString).lastPathComponent
+            guard !name.isEmpty, !name.hasPrefix(".") else { continue }
+            if entry.isCollection {
+                if trimmed != own { folders.insert(name) }   // the folder lists itself first
+            } else {
+                files.insert(name)
+            }
         }
-        return names
+        return (files, folders)
     }
 
     /// Creates the folder (one level) if it isn't there.
