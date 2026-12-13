@@ -50,7 +50,8 @@ struct ClipLine: Codable, Hashable, Identifiable, Sendable {
 
 /// Everything the Watch tab shows over a video. Saved on the phone and as `<video name>.shuo.json` next to the video.
 struct ClipTranscript: Codable, Sendable {
-    static let currentVersion = 1
+    /// 2: subtitle files read line by line (version 1 could join every cue after the first into it).
+    static let currentVersion = 2
 
     enum Source: String, Codable, Sendable {
         case subtitleFile, onScreen, speech
@@ -85,6 +86,81 @@ struct ClipTranscript: Codable, Sendable {
 
     func index(at time: Double) -> Int? {
         lines.lastIndex(where: { $0.start <= time + 0.05 })
+    }
+
+    /// The same subtitles with long lines cut at commas and full stops into pieces of about `maxChars` characters,
+    /// each shown for its share of the line's time.
+    func shortened(maxChars: Int = 12) -> ClipTranscript {
+        var out = self
+        out.lines = lines.flatMap { $0.pieces(maxChars: maxChars) }
+        return out
+    }
+}
+
+extension ClipLine {
+    private static let breaks = Set("，。？！；：、,.?!;:…—")
+
+    /// This line cut into shorter pieces at its punctuation (itself when it is short, or has nowhere to cut).
+    func pieces(maxChars: Int) -> [ClipLine] {
+        let count = { (tokens: [ClipToken]) in tokens.reduce(0) { $0 + $1.zh.filter(Pinyin.isHanzi).count } }
+        let total = count(tokens)
+        guard total > maxChars else { return [self] }
+
+        // clauses: runs of words ending at a punctuation mark
+        var clauses: [[ClipToken]] = [[]]
+        for token in tokens {
+            clauses[clauses.count - 1].append(token)
+            if !token.isWord, token.zh.contains(where: { Self.breaks.contains($0) }) { clauses.append([]) }
+        }
+        clauses = clauses.filter { !$0.isEmpty }
+        // punctuation alone (e.g. a closing quote) joins the clause before it
+        var merged: [[ClipToken]] = []
+        for clause in clauses {
+            if count(clause) == 0, !merged.isEmpty { merged[merged.count - 1] += clause } else { merged.append(clause) }
+        }
+        // a clause still too long is cut between words, into pieces that fit
+        var fitted: [[ClipToken]] = []
+        for clause in merged {
+            guard count(clause) > maxChars else { fitted.append(clause); continue }
+            var piece: [ClipToken] = []
+            for token in clause {
+                if !piece.isEmpty, token.isWord, count(piece) + count([token]) > maxChars {
+                    fitted.append(piece)
+                    piece = []
+                }
+                piece.append(token)
+            }
+            if !piece.isEmpty { fitted.append(piece) }
+        }
+        // put clauses together while they fit
+        var groups: [[ClipToken]] = []
+        for clause in fitted {
+            if let last = groups.last, count(last) + count(clause) <= maxChars {
+                groups[groups.count - 1] += clause
+            } else {
+                groups.append(clause)
+            }
+        }
+        guard groups.count > 1 else { return [self] }
+
+        // the English, cut the same way when it has as many clauses; otherwise the whole of it under each piece
+        var english: [String?] = Array(repeating: en, count: groups.count)
+        if let en {
+            let parts = en.replacingOccurrences(of: "([,.;?!—])\\s+", with: "$1\u{1}", options: .regularExpression)
+                .split(separator: "\u{1}").map { $0.trimmingCharacters(in: .whitespaces) }
+            if parts.count == groups.count { english = parts }
+        }
+
+        var out: [ClipLine] = []
+        var at = start
+        let length = max(0.1, end - start)
+        for (i, group) in groups.enumerated() {
+            let share = length * Double(max(1, count(group))) / Double(total)
+            let pieceEnd = i == groups.count - 1 ? end : at + share
+            out.append(ClipLine(start: at, end: pieceEnd, zh: group.map(\.zh).joined(), en: english[i], tokens: group))
+            at = pieceEnd
+        }
+        return out
     }
 }
 

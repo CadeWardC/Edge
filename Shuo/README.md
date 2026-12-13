@@ -70,6 +70,10 @@ Videos up to about 10 minutes work well. Subtitles show up while they are being 
 read from the picture, every five spoken lines, every twenty translated lines), so a long video can be watched
 before it is finished, and a scrub bar shows the time and lets you jump around.
 
+With *Shorter lines* (on by default, Watch menu) a long line is shown in pieces of about twelve characters: cut at
+its commas and full stops first, then between words, each piece on screen for its share of the line's time. The
+English is cut the same way when it has as many clauses, and otherwise stays whole under each piece.
+
 Lines are cut into words with the dictionary and given pinyin with the same readings and tone rules as the rest of
 the app. With a DeepSeek or Kimi key, the chat model then translates each line and re-cuts it into words, each with
 its meaning in that line (twenty lines a request). The transcript is kept in `Application Support/Watch/` and written

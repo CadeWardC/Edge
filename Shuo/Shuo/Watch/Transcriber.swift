@@ -200,26 +200,20 @@ enum Transcriber {
 
     /// SRT or WebVTT cues. A cue with a Chinese and an English line (bilingual subtitles) keeps both; a pinyin line
     /// between them (Chinese / pinyin / English) is left out, since the app gives every word its own pinyin.
+    /// Read line by line, so it doesn't matter whether cues are separated by empty lines, lines of spaces, or
+    /// nothing at all: every timing line ("00:00:01,000 --> 00:00:02,500") starts a new cue.
     static func parseSubtitles(_ text: String) -> [Raw] {
         let normalized = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
         var out: [Raw] = []
-        for block in normalized.components(separatedBy: "\n\n") {
-            let lines = block.split(separator: "\n", omittingEmptySubsequences: true).map(String.init)
-            guard let arrow = lines.firstIndex(where: { $0.contains("-->") }) else { continue }
-            let times = lines[arrow].components(separatedBy: "-->")
-            guard times.count == 2, let start = time(times[0]), let end = time(times[1]) else { continue }
-            var zh: [String] = []
-            var other: [String] = []
-            for raw in lines[(arrow + 1)...] {
-                let clean = raw
-                    .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
-                    .replacingOccurrences(of: "\\{[^}]*\\}", with: "", options: .regularExpression)
-                    .trimmingCharacters(in: .whitespaces)
-                guard !clean.isEmpty else { continue }
-                if clean.contains(where: Pinyin.isHanzi) { zh.append(clean) } else { other.append(clean) }
-            }
-            // Chinese / pinyin / English: with two lines after the Chinese, the first is the pinyin; with one, it is
-            // pinyin if it has tone marks
+        var cue: (start: Double, end: Double)?
+        var zh: [String] = []
+        var other: [String] = []
+
+        func close() {
+            defer { cue = nil; zh = []; other = [] }
+            guard let cue else { return }
+            // Chinese / pinyin / English: with two lines after the Chinese, the first is the pinyin; with one, it
+            // is pinyin if it has tone marks
             var en = other
             if !zh.isEmpty {
                 if other.count >= 2 {
@@ -228,9 +222,28 @@ enum Transcriber {
                     en = []
                 }
             }
-            out.append(Raw(start: start, end: end, zh: zh.joined(separator: " "),
+            out.append(Raw(start: cue.start, end: cue.end, zh: zh.joined(separator: " "),
                            en: en.isEmpty ? nil : en.joined(separator: " ")))
         }
+
+        for raw in normalized.split(separator: "\n", omittingEmptySubsequences: false) {
+            let line = raw.trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: "\u{FEFF}\u{3000}")))
+            if line.contains("-->") {
+                close()
+                let times = line.components(separatedBy: "-->")
+                if times.count == 2, let start = time(times[0]), let end = time(times[1]) { cue = (start, end) }
+                continue
+            }
+            // empty lines, and the cue numbers that come before the next timing line
+            guard cue != nil, !line.isEmpty, !line.allSatisfy(\.isNumber) else { continue }
+            let clean = line
+                .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+                .replacingOccurrences(of: "\\{[^}]*\\}", with: "", options: .regularExpression)
+                .trimmingCharacters(in: .whitespaces)
+            guard !clean.isEmpty else { continue }
+            if clean.contains(where: Pinyin.isHanzi) { zh.append(clean) } else { other.append(clean) }
+        }
+        close()
         return out.sorted { $0.start < $1.start }
     }
 

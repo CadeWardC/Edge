@@ -15,6 +15,7 @@ struct WatchView: View {
     @AppStorage(ClipLibrary.keepVideosKey) private var keepVideos = false
     @AppStorage("watchPinyin") private var pinyinMode = "all"
     @AppStorage("watchEnglish") private var showEnglish = true
+    @AppStorage("watchShortLines") private var shortLines = true
 
     private var currentClip: Clip? {
         library.clips.first { $0.id == position } ?? library.clips.first
@@ -124,6 +125,7 @@ struct WatchView: View {
                     Text("No pinyin").tag("none")
                 }
                 Toggle("English line", isOn: $showEnglish)
+                Toggle("Shorter lines", isOn: $shortLines)
             }
             Section("This video") {
                 if let clip = currentClip {
@@ -178,11 +180,16 @@ struct ClipPage: View {
     @AppStorage("watchEnglish") private var showEnglish = true
     @State private var picked: PickedWord?
     @State private var resumeAfterCard = false
+    @AppStorage("watchShortLines") private var shortLines = true
     /// Where the scrub bar is being dragged to.
     @State private var scrubbing: Double?
 
     /// The finished subtitles, or the lines made so far while a long video is still being worked on.
-    private var transcript: ClipTranscript? { library.transcripts[clip.name] ?? library.drafts[clip.name] }
+    /// The subtitles as shown: long lines cut into shorter pieces unless that is turned off.
+    private var transcript: ClipTranscript? {
+        guard let t = library.transcripts[clip.name] ?? library.drafts[clip.name] else { return nil }
+        return shortLines ? t.shortened() : t
+    }
     private var showsStatus: Bool {
         switch library.status[clip.name] {
         case .working, .failed: return true
