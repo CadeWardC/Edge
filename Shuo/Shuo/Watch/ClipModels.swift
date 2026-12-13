@@ -219,3 +219,128 @@ final class SavedWords: ObservableObject {
         if let data = try? JSONEncoder().encode(all) { try? data.write(to: url, options: .atomic) }
     }
 }
+
+/// A word tapped while watching, whether or not it was saved. Kept so a tap isn't lost: words tapped before are
+/// marked in the subtitles, and the list of them (Saved words) can be saved from later.
+struct LookedUp: Codable, Identifiable, Hashable, Sendable {
+    var zh: String
+    var pinyin: String
+    var meaning: String
+    /// The line it was last tapped in, and that line in English.
+    var line: String?
+    var lineEn: String?
+    var clip: String?
+    /// Times it was tapped.
+    var count = 1
+    var last = Date()
+
+    var id: String { zh }
+    var savedWord: SavedWord {
+        SavedWord(zh: zh, pinyin: pinyin, meaning: meaning, line: line, lineEn: lineEn, clip: clip)
+    }
+}
+
+/// Words tapped while watching, most recent first (Application Support/watch-lookups.json).
+@MainActor
+final class Lookups: ObservableObject {
+    static let shared = Lookups()
+
+    @Published private(set) var all: [LookedUp] = []
+    /// Times each word was tapped, for marking the subtitles.
+    private var counts: [String: Int] = [:]
+    private static let limit = 300
+
+    private static var fileURL: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("watch-lookups.json")
+    }
+
+    private init() {
+        if let data = try? Data(contentsOf: Self.fileURL),
+           let saved = try? JSONDecoder().decode([LookedUp].self, from: data) {
+            all = saved
+            index()
+        }
+    }
+
+    func count(_ zh: String) -> Int { counts[zh] ?? 0 }
+
+    /// A word was tapped: it moves to the top of the list, and its count goes up.
+    func note(_ word: LookedUp) {
+        var word = word
+        if let i = all.firstIndex(where: { $0.zh == word.zh }) {
+            word.count = all[i].count + 1
+            if word.meaning.isEmpty { word.meaning = all[i].meaning }
+            all.remove(at: i)
+        }
+        word.last = Date()
+        all.insert(word, at: 0)
+        if all.count > Self.limit { all.removeLast(all.count - Self.limit) }
+        index()
+        write()
+    }
+
+    func forget(_ zh: String) {
+        all.removeAll { $0.zh == zh }
+        index()
+        write()
+    }
+
+    private func index() {
+        counts = Dictionary(all.map { ($0.zh, $0.count) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    private func write() {
+        let url = Self.fileURL
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        if let data = try? JSONEncoder().encode(all) { try? data.write(to: url, options: .atomic) }
+    }
+}
+
+/// One character of a longer word, with what it means on its own.
+struct WordPart: Hashable, Sendable {
+    let zh: String
+    let entry: ChineseDictionary.Entry
+}
+
+/// What the dictionary has on a tapped word.
+struct WordLookup: Sendable {
+    var entries: [ChineseDictionary.Entry] = []
+    /// For a word of two characters or more: each character on its own.
+    var parts: [WordPart] = []
+
+    /// Looks a word up off the main thread (the dictionary takes about a second to load the first time).
+    static func find(_ zh: String) async -> WordLookup {
+        await Task.detached(priority: .userInitiated) { () -> WordLookup in
+            let dict = ChineseDictionary.shared
+            let hanzi = zh.filter(Pinyin.isHanzi)
+            var parts: [WordPart] = []
+            if hanzi.count > 1 {
+                parts = hanzi.compactMap { c in
+                    dict.lookup(String(c)).first.map { WordPart(zh: String(c), entry: $0) }
+                }
+            }
+            return WordLookup(entries: dict.lookup(zh), parts: parts)
+        }.value
+    }
+
+    /// The English to show first: the chat model's meaning in the line, else the dictionary's first sense, else the
+    /// characters' meanings put together.
+    func meaning(of token: ClipToken) -> String? {
+        if let gloss = token.gloss, !gloss.isEmpty { return gloss }
+        if let first = entries.first { return first.short }
+        if !parts.isEmpty { return parts.map { $0.entry.short }.joined(separator: " + ") }
+        return nil
+    }
+
+    /// The first sense of each word of a line, for words the chat model gave no meaning.
+    static func shortMeanings(of words: [String]) async -> [String: String] {
+        await Task.detached(priority: .userInitiated) { () -> [String: String] in
+            var out: [String: String] = [:]
+            for word in Set(words) {
+                if let first = ChineseDictionary.shared.lookup(word).first { out[word] = first.short }
+            }
+            return out
+        }.value
+    }
+}

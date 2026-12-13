@@ -19,9 +19,9 @@ only Talk, and English translations in Watch, need a chat model or a connection.
 - **Listen:** short stories about someone's day, written from the verbs you know, read aloud with the text hidden
   until you want it, with questions at the end.
 - **Watch:** your own Chinese videos, swiped through one per page like a feed, with Chinese, pinyin and English
-  under every line, timed to the audio. Tap any word for its pinyin, meaning in that line and dictionary entry, and
-  save it: saved words join Review. Slow a clip down, replay a line, step line by line, and choose pinyin on every
-  word, on new words only, or none.
+  under every line, timed to the audio. Tap any word and the video waits while its meaning shows over the line; save
+  it and it joins Review. Slow a clip down, replay a line, step line by line, and choose pinyin on every word, on new
+  words only, or none.
 - **Talk:** speak Mandarin with a DeepSeek or Kimi model (your own API key). It replies out loud, checks your tones,
   corrects you, and is told which verbs you have studied. This is the only part that needs a key.
 
@@ -78,6 +78,15 @@ Lines are cut into words with the dictionary and given pinyin with the same read
 the app. With a DeepSeek or Kimi key, the chat model then translates each line and re-cuts it into words, each with
 its meaning in that line (twenty lines a request). The transcript is kept in `Application Support/Watch/` and written
 next to the video as `name.shuo.json`, so another phone, or a reinstall, doesn't make it again.
+
+Tapping a word stops the video and shows the word over its line: pinyin, its meaning in the line, the dictionary's
+senses, and what each character means on its own. It is said aloud (*Say a word when tapped*, Watch menu). Another
+word of the line can be tapped straight away; tapping the video, or the same word again, carries on. From there:
+the bookmark saves it, *Hear the line* plays the line again, and *More* opens a card with every dictionary entry,
+the line word by word (tap one to switch to it), and the other lines of the video with the word in them, each
+playable. Every tapped word is remembered (`Application Support/watch-lookups.json`, the latest 300): it gets dots
+under it in later subtitles, the third tap suggests saving it, and Saved words lists the ones tapped and not saved,
+with how often.
 
 The dictionary is `Resources/cedict.tsv`, a shortened CC-CEDICT (CC BY-SA 4.0) made by `scripts/build-cedict.py`:
 

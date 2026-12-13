@@ -2,7 +2,7 @@ import AVFoundation
 import SwiftUI
 
 /// Watch: videos from a folder, one per page, swiped up like a feed, with Chinese, pinyin and English under every
-/// line. Tap a word to see what it means and save it for review.
+/// line. Tap a word and the video waits while its meaning shows over the line; it can be saved for review.
 struct WatchView: View {
     @StateObject private var library = ClipLibrary.shared
     @StateObject private var player = ClipPlayer.shared
@@ -16,6 +16,7 @@ struct WatchView: View {
     @AppStorage("watchPinyin") private var pinyinMode = "all"
     @AppStorage("watchEnglish") private var showEnglish = true
     @AppStorage("watchShortLines") private var shortLines = true
+    @AppStorage("watchSayWords") private var sayWords = true
 
     private var currentClip: Clip? {
         library.clips.first { $0.id == position } ?? library.clips.first
@@ -126,6 +127,7 @@ struct WatchView: View {
                 }
                 Toggle("English line", isOn: $showEnglish)
                 Toggle("Shorter lines", isOn: $shortLines)
+                Toggle("Say a word when tapped", isOn: $sayWords)
             }
             Section("This video") {
                 if let clip = currentClip {
@@ -163,7 +165,9 @@ struct WatchView: View {
 private struct PickedWord: Identifiable {
     let token: ClipToken
     let line: ClipLine
-    var id: String { "\(line.start)-\(token.zh)" }
+    /// Where the word is in its line.
+    let index: Int
+    var id: String { "\(line.start)-\(index)-\(token.zh)" }
 }
 
 struct ClipPage: View {
@@ -175,11 +179,19 @@ struct ClipPage: View {
     @ObservedObject private var library = ClipLibrary.shared
     @ObservedObject private var player = ClipPlayer.shared
     @ObservedObject private var saved = SavedWords.shared
+    @ObservedObject private var lookups = Lookups.shared
     @EnvironmentObject private var learner: Learner
+    @EnvironmentObject private var coach: Coach
     @AppStorage("watchPinyin") private var pinyinMode = "all"
     @AppStorage("watchEnglish") private var showEnglish = true
+    @AppStorage("watchSayWords") private var sayWords = true
+    /// The tapped word: the video waits, and its meaning sits over the line until the video is tapped.
     @State private var picked: PickedWord?
-    @State private var resumeAfterCard = false
+    /// What the dictionary has on the tapped word (nil while it is being looked up).
+    @State private var lookup: WordLookup?
+    /// The word whose full card is open.
+    @State private var detail: PickedWord?
+    @State private var resumeAfterWord = false
     @AppStorage("watchShortLines") private var shortLines = true
     /// Where the scrub bar is being dragged to.
     @State private var scrubbing: Double?
@@ -219,6 +231,7 @@ struct ClipPage: View {
                 header
                 Spacer(minLength: 0)
                 if showsStatus { statusCard }
+                if let picked { bubble(picked) }
                 subtitles
                 if active, player.duration > 0 { scrubber }
                 controls
@@ -232,7 +245,9 @@ struct ClipPage: View {
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture { if active { player.toggle() } }
+        .onTapGesture {
+            if picked != nil { closeWord() } else if active { player.toggle() }
+        }
         .task(id: "\(isCurrent)|\(playable)") {
             guard isCurrent, playable, let source = library.playback(of: clip) else { return }
             if player.clipName != clip.name {
@@ -244,15 +259,88 @@ struct ClipPage: View {
             player.play()
         }
         .onChange(of: isCurrent) { _, now in
-            if !now, player.clipName == clip.name { player.pause() }
+            if !now {
+                dropWord()
+                if player.clipName == clip.name { player.pause() }
+            }
         }
-        .sheet(item: $picked, onDismiss: {
-            if resumeAfterCard, isCurrent { player.play() }
-            resumeAfterCard = false
-        }) { p in
-            WordCard(token: p.token, line: p.line, clip: clip)
-                .presentationDetents([.medium, .large])
+        // however the video got going again, the word's meaning goes away
+        .onChange(of: player.playing) { _, now in
+            if now, picked != nil { dropWord() }
         }
+        .task(id: picked?.id) {
+            guard let p = picked else { return }
+            let found = await WordLookup.find(p.token.zh)
+            guard picked?.id == p.id else { return }
+            lookup = found
+            lookups.note(LookedUp(zh: p.token.zh, pinyin: p.token.py, meaning: found.meaning(of: p.token) ?? "",
+                                  line: p.line.zh, lineEn: p.line.en, clip: clip.name))
+        }
+        .sheet(item: $detail) { p in
+            WordCard(first: p.token, line: p.line, clip: clip, lines: transcript?.lines ?? []) { line in
+                detail = nil
+                play(from: line)
+            }
+            .presentationDetents([.medium, .large])
+        }
+    }
+
+    // MARK: A tapped word
+
+    /// A word was tapped: the video waits and the word's meaning shows over the line. Another word of the line can
+    /// be tapped straight away; the same word again, or the video, carries on.
+    private func pick(_ token: ClipToken, _ line: ClipLine, _ index: Int) {
+        let new = PickedWord(token: token, line: line, index: index)
+        if picked?.id == new.id {
+            closeWord()
+            return
+        }
+        if picked == nil { resumeAfterWord = player.playing }
+        player.pause()
+        lookup = nil
+        picked = new
+        if sayWords { Task { await coach.speak(token.zh) } }
+    }
+
+    /// Puts the word away and carries on playing, if the video was playing when it was tapped.
+    private func closeWord() {
+        let resume = resumeAfterWord && isCurrent
+        dropWord()
+        if resume { player.play() }
+    }
+
+    /// Puts the word away without touching the video.
+    private func dropWord() {
+        guard picked != nil else { return }
+        picked = nil
+        lookup = nil
+        resumeAfterWord = false
+        coach.stop()
+    }
+
+    /// Plays the video from the start of a line.
+    private func play(from line: ClipLine) {
+        dropWord()
+        player.seek(line.start)
+        player.play()
+    }
+
+    private func bubble(_ p: PickedWord) -> some View {
+        WordBubble(token: p.token, lookup: lookup, isSaved: saved.contains(p.token.zh),
+                   timesLookedUp: lookups.count(p.token.zh),
+                   speak: { Task { await coach.speak(p.token.zh) } },
+                   save: {
+                       if saved.contains(p.token.zh) {
+                           saved.remove(p.token.zh)
+                       } else {
+                           saved.save(SavedWord(zh: p.token.zh, pinyin: p.token.py,
+                                                meaning: lookup?.meaning(of: p.token) ?? p.token.gloss ?? "",
+                                                line: p.line.zh, lineEn: p.line.en, clip: clip.name))
+                       }
+                   },
+                   replay: { play(from: p.line) },
+                   more: { detail = p })
+            .padding(.horizontal, 10)
     }
 
     private var header: some View {
@@ -308,11 +396,12 @@ struct ClipPage: View {
     }
 
     @ViewBuilder private var subtitles: some View {
-        if let transcript, let line = transcript.line(at: time) {
+        // the line of a tapped word stays up for as long as the word does
+        if let transcript, let line = picked?.line ?? transcript.line(at: time) {
             VStack(spacing: 8) {
                 FlowLayout(spacing: 4) {
-                    ForEach(Array(line.tokens.enumerated()), id: \.offset) { _, token in
-                        tokenView(token, line)
+                    ForEach(Array(line.tokens.enumerated()), id: \.offset) { index, token in
+                        tokenView(token, line, index)
                     }
                 }
                 if showEnglish, let en = line.en, !en.isEmpty {
@@ -353,21 +442,27 @@ struct ClipPage: View {
         }
     }
 
-    @ViewBuilder private func tokenView(_ token: ClipToken, _ line: ClipLine) -> some View {
+    @ViewBuilder private func tokenView(_ token: ClipToken, _ line: ClipLine, _ index: Int) -> some View {
         if token.isWord {
+            let isPicked = picked.map { $0.index == index && $0.line.start == line.start } ?? false
+            let isSaved = saved.contains(token.zh)
             Button {
-                resumeAfterCard = player.playing
-                player.pause()
-                picked = PickedWord(token: token, line: line)
+                pick(token, line, index)
             } label: {
                 VStack(spacing: 1) {
-                    Text(showsPinyin(token) ? token.py : " ")
+                    // a tapped word shows its pinyin whatever the pinyin setting
+                    Text(isPicked || showsPinyin(token) ? token.py : " ")
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.8))
                     Text(token.zh)
                         .font(.title2.weight(.medium))
-                        .foregroundStyle(saved.contains(token.zh) ? Color.yellow : Color.white)
+                        // dots under a word that was tapped before and not saved
+                        .underline(!isSaved && !isPicked && lookups.count(token.zh) > 0, pattern: .dot,
+                                   color: .white.opacity(0.7))
+                        .foregroundStyle(isSaved ? Color.yellow : Color.white)
                 }
+                .padding(.horizontal, 3)
+                .background(isPicked ? Color.white.opacity(0.25) : Color.clear, in: RoundedRectangle(cornerRadius: 7))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -386,6 +481,7 @@ struct ClipPage: View {
             Slider(value: Binding(get: { min(scrubbing ?? time, player.duration) }, set: { scrubbing = $0 }),
                    in: 0...max(player.duration, 0.1)) { editing in
                 if !editing, let to = scrubbing {
+                    dropWord()
                     player.seek(to)
                     scrubbing = nil
                 }
@@ -417,15 +513,21 @@ struct ClipPage: View {
         let index = transcript?.index(at: time)
         return HStack(spacing: 0) {
             control("backward.end.fill") {
+                dropWord()
                 let i = max(0, (index ?? 0) - 1)
                 if lines.indices.contains(i) { player.seek(lines[i].start) }
             }
             control("gobackward") {
+                dropWord()
                 if let index, lines.indices.contains(index) { player.seek(lines[index].start) } else { player.seek(0) }
                 player.play()
             }
-            control(player.playing && active ? "pause.fill" : "play.fill") { player.toggle() }
+            control(player.playing && active ? "pause.fill" : "play.fill") {
+                dropWord()
+                player.toggle()
+            }
             control("forward.end.fill") {
+                dropWord()
                 let i = (index ?? -1) + 1
                 if lines.indices.contains(i) { player.seek(lines[i].start) }
             }
@@ -452,27 +554,114 @@ struct ClipPage: View {
 
 // MARK: - A word
 
-struct WordCard: View {
+/// What a tapped word means, shown over its line while the video waits: the word, its pinyin, its meaning in the
+/// line, and its characters one by one. Tapping it opens the full card.
+private struct WordBubble: View {
     let token: ClipToken
+    /// Nil while the dictionary is being read.
+    let lookup: WordLookup?
+    let isSaved: Bool
+    let timesLookedUp: Int
+    let speak: () -> Void
+    let save: () -> Void
+    let replay: () -> Void
+    let more: () -> Void
+
+    private var pinyin: String { token.py.isEmpty ? (lookup?.entries.first?.marked ?? "") : token.py }
+    private var hasGloss: Bool { token.gloss?.isEmpty == false }
+    private var meaning: String? { hasGloss ? token.gloss : lookup?.meaning(of: token) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .center, spacing: 10) {
+                Text(token.zh).font(.title.weight(.medium))
+                Text(pinyin).font(.callout).opacity(0.75)
+                Spacer(minLength: 0)
+                Button(action: speak) {
+                    Image(systemName: "speaker.wave.2.fill").frame(width: 40, height: 36)
+                }
+                .accessibilityLabel("Say it")
+                Button(action: save) {
+                    Image(systemName: isSaved ? "bookmark.fill" : "bookmark")
+                        .foregroundStyle(isSaved ? Color.yellow : Color.white)
+                        .frame(width: 40, height: 36)
+                }
+                .accessibilityLabel(isSaved ? "Saved" : "Save word")
+            }
+            .font(.title3)
+            if let meaning {
+                Text(meaning).font(.headline).fixedSize(horizontal: false, vertical: true)
+            } else if lookup == nil {
+                ProgressView().tint(.white)
+            } else {
+                Text("Not in the dictionary").font(.subheadline).opacity(0.75)
+            }
+            // the dictionary's senses, when the first line is the meaning in this line
+            if hasGloss, let entry = lookup?.entries.first {
+                Text(entry.meaning).font(.caption).opacity(0.75).lineLimit(2)
+            }
+            if let parts = lookup?.parts, parts.count > 1 {
+                Text(parts.map { "\($0.zh) \($0.entry.short)" }.joined(separator: "  ·  "))
+                    .font(.caption).opacity(0.75).lineLimit(2)
+            }
+            HStack(spacing: 14) {
+                Button(action: replay) {
+                    Label("Hear the line", systemImage: "gobackward").frame(minHeight: 32)
+                }
+                Spacer(minLength: 0)
+                if timesLookedUp >= 3, !isSaved {
+                    Text("Tapped \(timesLookedUp) times").foregroundStyle(.yellow)
+                }
+                Button(action: more) {
+                    HStack(spacing: 3) {
+                        Text("More")
+                        Image(systemName: "chevron.right").font(.caption2.bold())
+                    }
+                    .frame(minHeight: 32)
+                }
+            }
+            .font(.footnote.weight(.semibold))
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.white)
+        .padding(.leading, 14)
+        .padding(.trailing, 8)
+        .padding(.vertical, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.18)))
+        .contentShape(RoundedRectangle(cornerRadius: 14))
+        .onTapGesture(perform: more)
+    }
+}
+
+/// Everything about a word: the dictionary's entries, its characters, its line word by word, and the other lines
+/// of the video it is in.
+struct WordCard: View {
+    /// The word that was tapped; another word of the line can be chosen in the card.
+    let first: ClipToken
     let line: ClipLine
     let clip: Clip
+    /// The video's lines as shown, to find the word elsewhere in it.
+    let lines: [ClipLine]
+    /// Closes the card and plays the video from a line.
+    let play: (ClipLine) -> Void
 
     @ObservedObject private var saved = SavedWords.shared
     @EnvironmentObject private var coach: Coach
-    @State private var entries: [ChineseDictionary.Entry] = []
-    /// For a word the dictionary doesn't have: each of its characters.
-    @State private var characters: [(String, ChineseDictionary.Entry)] = []
-    @State private var looking = true
+    @State private var chosen: ClipToken?
+    @State private var lookup: WordLookup?
+    /// The dictionary's first sense of each word of the line.
+    @State private var short: [String: String] = [:]
 
+    private var token: ClipToken { chosen ?? first }
     private var isSaved: Bool { saved.contains(token.zh) }
-
-    /// The English meaning to show first: the chat model's meaning in this line, else the dictionary's first sense,
-    /// else the characters' meanings put together.
-    private var meaning: String? {
-        if let gloss = token.gloss, !gloss.isEmpty { return gloss }
-        if let first = entries.first { return first.short }
-        if !characters.isEmpty { return characters.map { $0.1.short }.joined(separator: " + ") }
-        return nil
+    private var meaning: String? { lookup?.meaning(of: token) ?? token.gloss }
+    private var pinyin: String { token.py.isEmpty ? (lookup?.entries.first?.marked ?? "") : token.py }
+    private var words: [ClipToken] { line.tokens.filter(\.isWord) }
+    /// Other lines of the video with this word in them.
+    private var elsewhere: [ClipLine] {
+        Array(lines.filter { $0.start != line.start && $0.zh.contains(token.zh) }.prefix(6))
     }
 
     var body: some View {
@@ -487,85 +676,157 @@ struct WordCard: View {
                         Image(systemName: "speaker.wave.2.fill").font(.title2)
                     }
                 }
-                Text(token.py).font(.title3).foregroundStyle(.secondary)
-                if let meaning {
+                Text(pinyin).font(.title3).foregroundStyle(.secondary)
+                if let meaning, !meaning.isEmpty {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(token.gloss?.isEmpty == false ? "Meaning in this line" : "Meaning")
                             .font(.caption).foregroundStyle(.secondary)
                         Text(meaning).font(.title3.weight(.semibold))
                     }
-                } else if looking {
+                } else if lookup == nil {
                     ProgressView()
                 }
-                if !entries.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Dictionary").font(.caption).foregroundStyle(.secondary)
-                        ForEach(entries, id: \.self) { entry in
-                            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                                Text(entry.marked).font(.subheadline.bold())
-                                Text(entry.meaning).font(.subheadline)
+                saveButton
+                if let lookup {
+                    if !lookup.entries.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Dictionary").font(.caption).foregroundStyle(.secondary)
+                            ForEach(lookup.entries, id: \.self) { entry in
+                                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                    Text(entry.marked).font(.subheadline.bold())
+                                    Text(entry.meaning).font(.subheadline)
+                                }
                             }
                         }
                     }
-                } else if !characters.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Character by character").font(.caption).foregroundStyle(.secondary)
-                        ForEach(characters, id: \.0) { c, entry in
-                            HStack(alignment: .firstTextBaseline, spacing: 10) {
-                                Text(c).font(.title3)
-                                Text(entry.marked).font(.subheadline.bold())
-                                Text(entry.meaning).font(.subheadline)
+                    if !lookup.parts.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Character by character").font(.caption).foregroundStyle(.secondary)
+                            ForEach(Array(lookup.parts.enumerated()), id: \.offset) { _, part in
+                                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                    Text(part.zh).font(.title3)
+                                    Text(part.entry.marked).font(.subheadline.bold())
+                                    Text(part.entry.meaning).font(.subheadline)
+                                }
                             }
                         }
                     }
-                } else if !looking, meaning == nil {
-                    Text("Not in the dictionary. Add a DeepSeek or Kimi key in Words › Settings to get the meaning of every word from the chat model.")
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                if !looking, token.gloss == nil, ClipLibrary.provider.apiKey == nil, meaning != nil {
-                    Text("Add a DeepSeek or Kimi key in Words › Settings to get each word's meaning in its line, and the line in English.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    if lookup.entries.isEmpty, lookup.parts.isEmpty, token.gloss?.isEmpty != false {
+                        Text("Not in the dictionary. Add a DeepSeek or Kimi key in Words › Settings to get the meaning of every word from the chat model.")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    } else if token.gloss == nil, ClipLibrary.provider.apiKey == nil {
+                        Text("Add a DeepSeek or Kimi key in Words › Settings to get each word's meaning in its line, and the line in English.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 Divider()
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(line.zh).font(.body)
-                    if let en = line.en { Text(en).font(.subheadline).foregroundStyle(.secondary) }
-                }
-                Button {
-                    if isSaved {
-                        saved.remove(token.zh)
-                    } else {
-                        saved.save(SavedWord(zh: token.zh, pinyin: token.py,
-                                             meaning: meaning ?? "",
-                                             line: line.zh, lineEn: line.en, clip: clip.name))
+                lineSection
+                if !elsewhere.isEmpty {
+                    Divider()
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Also in this video").font(.caption).foregroundStyle(.secondary)
+                        ForEach(elsewhere) { other in
+                            Button {
+                                play(other)
+                            } label: {
+                                HStack(alignment: .top, spacing: 10) {
+                                    Image(systemName: "play.circle.fill").font(.title3)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(other.zh).font(.body).foregroundStyle(Color.primary)
+                                        if let en = other.en, !en.isEmpty {
+                                            Text(en).font(.caption).foregroundStyle(.secondary)
+                                        }
+                                    }
+                                    .multilineTextAlignment(.leading)
+                                    Spacer(minLength: 0)
+                                    Text(ClipPage.clock(other.start))
+                                        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                }
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
-                } label: {
-                    Label(isSaved ? "Saved" : "Save word", systemImage: isSaved ? "bookmark.fill" : "bookmark")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                if isSaved {
-                    Text("It comes back in Words › Review on a spaced schedule. Tap again to remove it.")
-                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
             .padding(20)
         }
-        .task {
+        .task(id: token.zh) {
             let zh = token.zh
-            let found = await Task.detached { () -> ([ChineseDictionary.Entry], [(String, ChineseDictionary.Entry)]) in
-                let dict = ChineseDictionary.shared
-                let whole = dict.lookup(zh)
-                guard whole.isEmpty, zh.count > 1 else { return (whole, []) }
-                let parts = zh.filter(Pinyin.isHanzi).compactMap { c -> (String, ChineseDictionary.Entry)? in
-                    dict.lookup(String(c)).first.map { (String(c), $0) }
+            lookup = nil
+            let found = await WordLookup.find(zh)
+            if token.zh == zh { lookup = found }
+        }
+        .task {
+            short = await WordLookup.shortMeanings(of: words.map(\.zh))
+        }
+    }
+
+    private var saveButton: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                if isSaved {
+                    saved.remove(token.zh)
+                } else {
+                    saved.save(SavedWord(zh: token.zh, pinyin: pinyin, meaning: meaning ?? "",
+                                         line: line.zh, lineEn: line.en, clip: clip.name))
                 }
-                return ([], parts)
-            }.value
-            entries = found.0
-            characters = found.1
-            looking = false
+            } label: {
+                Label(isSaved ? "Saved" : "Save word", systemImage: isSaved ? "bookmark.fill" : "bookmark")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            if isSaved {
+                Text("It comes back in Words › Review on a spaced schedule. Tap again to remove it.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    /// The line the word is in: to hear again, and word by word. Tapping a word shows that word in the card.
+    private var lineSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("This line").font(.caption).foregroundStyle(.secondary)
+                    Text(line.zh).font(.body)
+                    if let en = line.en, !en.isEmpty { Text(en).font(.subheadline).foregroundStyle(.secondary) }
+                }
+                Spacer(minLength: 0)
+                Button {
+                    play(line)
+                } label: {
+                    Label("Play", systemImage: "play.fill").font(.subheadline.bold())
+                }
+                .buttonStyle(.bordered)
+            }
+            if words.count > 1 {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(words.enumerated()), id: \.offset) { _, word in
+                        let isShown = word.zh == token.zh
+                        Button {
+                            chosen = word
+                        } label: {
+                            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                Text(word.zh).font(.body.weight(.medium))
+                                    .foregroundStyle(saved.contains(word.zh) ? Color.orange : Color.primary)
+                                Text(word.py).font(.subheadline).foregroundStyle(.secondary)
+                                Spacer(minLength: 8)
+                                Text((word.gloss?.isEmpty == false ? word.gloss : short[word.zh]) ?? "")
+                                    .font(.subheadline)
+                                    .multilineTextAlignment(.trailing)
+                            }
+                            .padding(.vertical, 7)
+                            .padding(.horizontal, 8)
+                            .background(isShown ? Color.accentColor.opacity(0.14) : Color.clear,
+                                        in: RoundedRectangle(cornerRadius: 8))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
         }
     }
 }
@@ -574,6 +835,7 @@ struct WordCard: View {
 
 struct SavedWordsView: View {
     @ObservedObject private var saved = SavedWords.shared
+    @ObservedObject private var lookups = Lookups.shared
     @EnvironmentObject private var coach: Coach
     @Environment(\.dismiss) private var dismiss
 
@@ -581,7 +843,7 @@ struct SavedWordsView: View {
         NavigationStack {
             List {
                 if saved.all.isEmpty {
-                    Text("Tap a word under a video, then Save word. Saved words come back in Words › Review.")
+                    Text("Tap a word under a video, then the bookmark. Saved words come back in Words › Review.")
                         .foregroundStyle(.secondary)
                 } else {
                     Section {
@@ -609,6 +871,49 @@ struct SavedWordsView: View {
                         Text("These come back in Words › Review on a spaced schedule, with the words from the sheets.")
                     }
                 }
+                let tapped = lookups.all.filter { !saved.contains($0.zh) }
+                if !tapped.isEmpty {
+                    Section {
+                        ForEach(tapped) { word in
+                            HStack(spacing: 10) {
+                                Button {
+                                    Task { await coach.speak(word.zh) }
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                            Text(word.zh).font(.title3.weight(.medium))
+                                            Text(word.pinyin).foregroundStyle(.secondary)
+                                            if word.count > 1 {
+                                                Text("×\(word.count)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                            }
+                                        }
+                                        if !word.meaning.isEmpty { Text(word.meaning).font(.subheadline) }
+                                        if let line = word.line {
+                                            Text(line).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                        }
+                                    }
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .contentShape(Rectangle())
+                                }
+                                .buttonStyle(.plain)
+                                Button {
+                                    saved.save(word.savedWord)
+                                } label: {
+                                    Image(systemName: "bookmark").font(.title3).frame(width: 40, height: 40)
+                                }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("Save \(word.zh)")
+                            }
+                        }
+                        .onDelete { offsets in
+                            for zh in offsets.map({ tapped[$0].zh }) { lookups.forget(zh) }
+                        }
+                    } header: {
+                        Text("Tapped, not saved")
+                    } footer: {
+                        Text("Words you tapped while watching, latest first, with how often. Tap the bookmark to save one for review.")
+                    }
+                }
             }
             .navigationTitle("Saved words")
             .toolbar {
@@ -631,7 +936,7 @@ private struct FolderIntro: View {
                     .font(.system(size: 46))
                     .foregroundStyle(Color.accentColor)
                 Text("Learn from videos").font(.title.bold())
-                Text("Swipe through your own Chinese videos with Chinese, pinyin and English under every line. Tap any word to see what it means and save it for review.")
+                Text("Swipe through your own Chinese videos with Chinese, pinyin and English under every line. Tap any word: the video waits and its meaning shows over the line. Tap the video to carry on.")
                     .foregroundStyle(.secondary)
                 step(1, "Make a folder for your videos: in iCloud Drive (or anywhere in the Files app), or on your Nextcloud.")
                 step(2, "Put videos in it (.mp4 or .mov), from short clips up to about 10 minutes. Folders inside it are looked in too, so each video can have a folder of its own, named after it.")
