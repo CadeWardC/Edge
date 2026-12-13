@@ -61,6 +61,8 @@ struct WatchView: View {
             Text(library.problem ?? "")
         }
         .onDisappear { player.pause() }
+        // load the dictionary now, so the first tapped word opens at once
+        .task { await Task.detached(priority: .utility) { ChineseDictionary.shared.load() }.value }
     }
 
     @ViewBuilder private var content: some View {
@@ -424,8 +426,20 @@ struct WordCard: View {
     @ObservedObject private var saved = SavedWords.shared
     @EnvironmentObject private var coach: Coach
     @State private var entries: [ChineseDictionary.Entry] = []
+    /// For a word the dictionary doesn't have: each of its characters.
+    @State private var characters: [(String, ChineseDictionary.Entry)] = []
+    @State private var looking = true
 
     private var isSaved: Bool { saved.contains(token.zh) }
+
+    /// The English meaning to show first: the chat model's meaning in this line, else the dictionary's first sense,
+    /// else the characters' meanings put together.
+    private var meaning: String? {
+        if let gloss = token.gloss, !gloss.isEmpty { return gloss }
+        if let first = entries.first { return first.short }
+        if !characters.isEmpty { return characters.map { $0.1.short }.joined(separator: " + ") }
+        return nil
+    }
 
     var body: some View {
         ScrollView {
@@ -440,11 +454,14 @@ struct WordCard: View {
                     }
                 }
                 Text(token.py).font(.title3).foregroundStyle(.secondary)
-                if let gloss = token.gloss, !gloss.isEmpty {
+                if let meaning {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("In this line").font(.caption).foregroundStyle(.secondary)
-                        Text(gloss).font(.headline)
+                        Text(token.gloss?.isEmpty == false ? "Meaning in this line" : "Meaning")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Text(meaning).font(.title3.weight(.semibold))
                     }
+                } else if looking {
+                    ProgressView()
                 }
                 if !entries.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
@@ -456,9 +473,24 @@ struct WordCard: View {
                             }
                         }
                     }
-                } else if token.gloss == nil {
-                    Text("Not in the dictionary. Add a DeepSeek or Kimi key in Words › Settings to get meanings from the chat model.")
+                } else if !characters.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Character by character").font(.caption).foregroundStyle(.secondary)
+                        ForEach(characters, id: \.0) { c, entry in
+                            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                                Text(c).font(.title3)
+                                Text(entry.marked).font(.subheadline.bold())
+                                Text(entry.meaning).font(.subheadline)
+                            }
+                        }
+                    }
+                } else if !looking, meaning == nil {
+                    Text("Not in the dictionary. Add a DeepSeek or Kimi key in Words › Settings to get the meaning of every word from the chat model.")
                         .font(.footnote).foregroundStyle(.secondary)
+                }
+                if !looking, token.gloss == nil, ClipLibrary.provider.apiKey == nil, meaning != nil {
+                    Text("Add a DeepSeek or Kimi key in Words › Settings to get each word's meaning in its line, and the line in English.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 Divider()
                 VStack(alignment: .leading, spacing: 4) {
@@ -470,7 +502,7 @@ struct WordCard: View {
                         saved.remove(token.zh)
                     } else {
                         saved.save(SavedWord(zh: token.zh, pinyin: token.py,
-                                             meaning: token.gloss ?? entries.first?.short ?? "",
+                                             meaning: meaning ?? "",
                                              line: line.zh, lineEn: line.en, clip: clip.name))
                     }
                 } label: {
@@ -488,7 +520,18 @@ struct WordCard: View {
         }
         .task {
             let zh = token.zh
-            entries = await Task.detached { ChineseDictionary.shared.lookup(zh) }.value
+            let found = await Task.detached { () -> ([ChineseDictionary.Entry], [(String, ChineseDictionary.Entry)]) in
+                let dict = ChineseDictionary.shared
+                let whole = dict.lookup(zh)
+                guard whole.isEmpty, zh.count > 1 else { return (whole, []) }
+                let parts = zh.filter(Pinyin.isHanzi).compactMap { c -> (String, ChineseDictionary.Entry)? in
+                    dict.lookup(String(c)).first.map { (String(c), $0) }
+                }
+                return ([], parts)
+            }.value
+            entries = found.0
+            characters = found.1
+            looking = false
         }
     }
 }
