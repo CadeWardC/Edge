@@ -21,24 +21,29 @@ enum Transcriber {
     typealias Partial = @Sendable (ClipTranscript) -> Void
 
     /// `subtitles`: subtitle files next to the video that may hold its Chinese, most likely first.
-    static func make(video: URL, subtitles: [URL], english: URL?, progress: @escaping Progress,
-                     partial: @escaping Partial = { _ in }) async throws -> ClipTranscript {
+    /// The transcript from subtitle files alone (no video needed), or nil when none of them has Chinese.
+    static func fromFiles(subtitles: [URL], english: URL?) -> ClipTranscript? {
         ChineseDictionary.shared.load()
         var raws: [Raw] = []
-        var source = ClipTranscript.Source.subtitleFile
-
         for file in subtitles where raws.isEmpty {
             guard let text = readText(file) else { continue }
-            progress("Reading the subtitle file", 0)
             raws = parseSubtitles(text).filter { $0.zh.contains(where: Pinyin.isHanzi) }
         }
-        let asset = AVURLAsset(url: video)
-        if raws.isEmpty {
-            source = .onScreen
-            raws = try await OnScreenSubtitles.read(asset, progress: progress) { so in
-                partial(ClipTranscript(source: .onScreen, lines: so.map { line(from: $0, words: nil) }))
-            } ?? []
+        guard !raws.isEmpty else { return nil }
+        if let english, let text = readText(english) {
+            raws = addEnglish(parseSubtitles(text), to: raws)
         }
+        return ClipTranscript(source: .subtitleFile, lines: raws.map { line(from: $0, words: nil) })
+    }
+
+    static func make(video: URL, subtitles: [URL], english: URL?, progress: @escaping Progress,
+                     partial: @escaping Partial = { _ in }) async throws -> ClipTranscript {
+        if let found = fromFiles(subtitles: subtitles, english: english) { return found }
+        var source = ClipTranscript.Source.onScreen
+        let asset = AVURLAsset(url: video)
+        var raws = try await OnScreenSubtitles.read(asset, progress: progress) { so in
+            partial(ClipTranscript(source: .onScreen, lines: so.map { line(from: $0, words: nil) }))
+        } ?? []
         if raws.isEmpty {
             source = .speech
             raws = try await SpokenLines.read(asset, progress: progress) { so in

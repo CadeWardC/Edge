@@ -287,6 +287,8 @@ final class ClipLibrary: ObservableObject {
         }()
         for name in ahead where !fetched.contains(name) && (name == clips[index].name || mayFetchAhead) {
             if case .folder = source, playable.contains(name) { continue }
+            // from a server the clip on screen streams; it is downloaded only if its subtitles need the video
+            if case .server = source, name == clips[index].name { continue }
             Task { _ = await self.download(name) }
         }
         evict(except: ahead)
@@ -571,12 +573,24 @@ final class ClipLibrary: ObservableObject {
             return
         }
 
-        guard await download(name), source == started, let video = localURL(name) else { return }
+        // subtitle files first: they are tiny, and with them the video isn't needed at all
         let subtitleFiles = chineseSubtitles(for: clip)
         let englishFile = englishSubtitles(for: clip)
         for file in subtitleFiles + [englishFile].compactMap({ $0 }) { await download(file) }
+        let subtitles = subtitleFiles.compactMap(localURL)
+        let english = englishFile.flatMap(localURL)
+        let fromFiles = subtitles.isEmpty ? nil
+            : await Task.detached(priority: .userInitiated) { Transcriber.fromFiles(subtitles: subtitles, english: english) }.value
+        guard source == started else { return }
 
-        status[name] = .working("Starting", 0)
+        // no usable subtitle file: the video itself is read (on-screen subtitles or speech)
+        var video: URL?
+        if fromFiles == nil {
+            guard await download(name), source == started, let local = localURL(name) else { return }
+            video = local
+        }
+
+        status[name] = .working(fromFiles == nil ? "Starting" : "Reading the subtitle file", 0)
         // a long video takes a while: ask iOS for a little more time if the app is left meanwhile
         var background = UIBackgroundTaskIdentifier.invalid
         background = UIApplication.shared.beginBackgroundTask(withName: "Watch subtitles") {
@@ -587,8 +601,6 @@ final class ClipLibrary: ObservableObject {
             if background != .invalid { UIApplication.shared.endBackgroundTask(background) }
             drafts[name] = nil
         }
-        let subtitles = subtitleFiles.compactMap(localURL)
-        let english = englishFile.flatMap(localURL)
         let progress: Transcriber.Progress = { stage, fraction in
             Task { @MainActor in
                 if case .working = self.status[name] { self.status[name] = .working(stage, fraction) }
@@ -601,8 +613,15 @@ final class ClipLibrary: ObservableObject {
         }
         let result = await Task.detached(priority: .utility) { () -> Result<ClipTranscript, Error> in
             do {
-                var transcript = try await Transcriber.make(video: video, subtitles: subtitles, english: english,
+                var transcript: ClipTranscript
+                if let fromFiles {
+                    transcript = fromFiles
+                } else if let video {
+                    transcript = try await Transcriber.make(video: video, subtitles: subtitles, english: english,
                                                             progress: progress, partial: partial)
+                } else {
+                    throw AppError("The video couldn't be opened.")
+                }
                 partial(transcript)
                 let provider = Self.provider
                 if provider.apiKey != nil, !transcript.isTranslated {
