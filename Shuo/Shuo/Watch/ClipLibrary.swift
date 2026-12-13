@@ -46,7 +46,8 @@ final class ClipLibrary: ObservableObject {
     @Published private(set) var cacheBytes: Int64 = 0
     @Published private(set) var onCellular = false
 
-    /// Every file name in the folder (for subtitle files and transcripts next to the videos).
+    /// Every file in the folder and the folders inside it, as paths (for subtitle files and transcripts next to the
+    /// videos).
     private var names: Set<String> = []
     private var current = 0
     private var worker: Task<Void, Never>?
@@ -214,25 +215,41 @@ final class ClipLibrary: ObservableObject {
         }
     }
 
-    /// File names in a folder. iCloud files that aren't on the phone may be listed as ".name.icloud".
+    /// The files in a folder and the folders inside it (up to four levels down), as paths inside the folder.
+    /// iCloud files that aren't on the phone may be listed as ".name.icloud".
     nonisolated private static func list(_ folder: URL) -> Result<Set<String>, Error> {
         var error: NSError?
         var result: Result<Set<String>, Error> = .success([])
         NSFileCoordinator().coordinate(readingItemAt: folder, options: [], error: &error) { url in
-            do {
-                let items = try FileManager.default.contentsOfDirectory(atPath: url.path)
-                var names = Set<String>()
+            let fm = FileManager.default
+            var names = Set<String>()
+            var queue: [(String, Int)] = [("", 0)]
+            while !queue.isEmpty {
+                let (path, depth) = queue.removeFirst()
+                let dir = path.isEmpty ? url : url.appendingPathComponent(path, isDirectory: true)
+                let items: [String]
+                do {
+                    items = try fm.contentsOfDirectory(atPath: dir.path)
+                } catch {
+                    if path.isEmpty { result = .failure(error); return }
+                    continue
+                }
+                let prefix = path.isEmpty ? "" : path + "/"
                 for item in items {
                     if item.hasPrefix("."), item.hasSuffix(".icloud") {
-                        names.insert(String(item.dropFirst().dropLast(7)))
-                    } else if !item.hasPrefix(".") {
-                        names.insert(item)
+                        names.insert(prefix + String(item.dropFirst().dropLast(7)))
+                        continue
+                    }
+                    guard !item.hasPrefix(".") else { continue }
+                    var isDir: ObjCBool = false
+                    if fm.fileExists(atPath: dir.appendingPathComponent(item).path, isDirectory: &isDir), isDir.boolValue {
+                        if depth < 4 { queue.append((prefix + item, depth + 1)) }
+                    } else {
+                        names.insert(prefix + item)
                     }
                 }
-                result = .success(names)
-            } catch {
-                result = .failure(error)
             }
+            result = .success(names)
         }
         if let error { return .failure(error) }
         return result
@@ -339,7 +356,8 @@ final class ClipLibrary: ObservableObject {
     }
 
     nonisolated static func cachedURL(_ name: String) -> URL {
-        videoDirectory.appendingPathComponent(name.replacingOccurrences(of: "/", with: "_"))
+        let safe = name.replacingOccurrences(of: "%", with: "%25").replacingOccurrences(of: "/", with: "%2F")
+        return videoDirectory.appendingPathComponent(safe)
     }
 
     nonisolated private static func directorySize(_ dir: URL) -> Int64 {
@@ -554,9 +572,9 @@ final class ClipLibrary: ObservableObject {
         }
 
         guard await download(name), source == started, let video = localURL(name) else { return }
-        let subtitleFile = subtitleName(for: clip, english: false)
-        let englishFile = subtitleName(for: clip, english: true)
-        for file in [subtitleFile, englishFile].compactMap({ $0 }) { await download(file) }
+        let subtitleFiles = chineseSubtitles(for: clip)
+        let englishFile = englishSubtitles(for: clip)
+        for file in subtitleFiles + [englishFile].compactMap({ $0 }) { await download(file) }
 
         status[name] = .working("Starting", 0)
         // a long video takes a while: ask iOS for a little more time if the app is left meanwhile
@@ -569,7 +587,7 @@ final class ClipLibrary: ObservableObject {
             if background != .invalid { UIApplication.shared.endBackgroundTask(background) }
             drafts[name] = nil
         }
-        let subtitles = subtitleFile.flatMap(localURL)
+        let subtitles = subtitleFiles.compactMap(localURL)
         let english = englishFile.flatMap(localURL)
         let progress: Transcriber.Progress = { stage, fraction in
             Task { @MainActor in
@@ -610,7 +628,7 @@ final class ClipLibrary: ObservableObject {
         }
         if case .server = source {
             // subtitle files were only needed for this
-            for file in [subtitleFile, englishFile].compactMap({ $0 }) {
+            for file in subtitleFiles + [englishFile].compactMap({ $0 }) {
                 try? FileManager.default.removeItem(at: Self.cachedURL(file))
             }
         }
@@ -631,13 +649,31 @@ final class ClipLibrary: ObservableObject {
         }
     }
 
-    /// The Chinese (or English) subtitle file next to a video, if there is one.
-    private func subtitleName(for clip: Clip, english: Bool) -> String? {
-        let base = clip.title
-        let tags = english ? [".en", ".eng", ".english"] : [".zh", ".chs", ".cht", ".sc", ".tc", ".zh-Hans", ".zh-CN", ".chi", ""]
-        for tag in tags {
-            for ext in [".srt", ".vtt"] where names.contains(base + tag + ext) {
-                return base + tag + ext
+    private static let englishTags = [".en", ".eng", ".english"]
+
+    /// The subtitle files next to a video that may hold its Chinese, most likely first: "name.zh.srt" and the like,
+    /// then "name.srt", then any other "name.something.srt" (bilingual ones, for example). The transcriber uses the
+    /// first that has Chinese in it.
+    private func chineseSubtitles(for clip: Clip) -> [String] {
+        let base = clip.base
+        let preferred = [".zh", ".chs", ".cht", ".sc", ".tc", ".zh-Hans", ".zh-CN", ".zh-TW", ".chi", ""]
+        var out: [String] = []
+        for tag in preferred {
+            for ext in [".srt", ".vtt"] where names.contains(base + tag + ext) { out.append(base + tag + ext) }
+        }
+        let others = names.filter { name in
+            let lower = name.lowercased()
+            return name.hasPrefix(base + ".") && (lower.hasSuffix(".srt") || lower.hasSuffix(".vtt"))
+                && !out.contains(name) && !Self.englishTags.contains { lower.hasSuffix($0 + ".srt") || lower.hasSuffix($0 + ".vtt") }
+        }
+        return out + others.sorted()
+    }
+
+    /// The English subtitle file next to a video, if there is one.
+    private func englishSubtitles(for clip: Clip) -> String? {
+        for tag in Self.englishTags {
+            for ext in [".srt", ".vtt"] where names.contains(clip.base + tag + ext) {
+                return clip.base + tag + ext
             }
         }
         return nil
@@ -673,8 +709,10 @@ final class ClipLibrary: ObservableObject {
         return e
     }()
 
+    /// The transcript's file on the phone. The clip's path is kept in the file name ("/" written as "%2F").
     private func transcriptURL(_ name: String) -> URL {
-        Self.transcriptDirectory.appendingPathComponent(name.replacingOccurrences(of: "/", with: "_") + ".json")
+        let safe = name.replacingOccurrences(of: "%", with: "%25").replacingOccurrences(of: "/", with: "%2F")
+        return Self.transcriptDirectory.appendingPathComponent(safe + ".json")
     }
 
     private func writeTranscript(_ transcript: ClipTranscript, for name: String) {
@@ -690,7 +728,8 @@ final class ClipLibrary: ObservableObject {
             guard let data = try? Data(contentsOf: file),
                   let t = try? decoder.decode(ClipTranscript.self, from: data),
                   t.version == ClipTranscript.currentVersion else { continue }
-            transcripts[file.deletingPathExtension().lastPathComponent] = t
+            let stored = file.deletingPathExtension().lastPathComponent
+            transcripts[stored.removingPercentEncoding ?? stored] = t
         }
     }
 }

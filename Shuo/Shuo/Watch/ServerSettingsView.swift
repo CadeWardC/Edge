@@ -72,7 +72,7 @@ struct ServerSettingsView: View {
                 } header: {
                     Text("Folder with your videos")
                 } footer: {
-                    Text("A folder in your Nextcloud files, like “Shuō Clips” or “Videos/Chinese”. Put .mp4 or .mov videos in it, with .srt subtitle files of the same name if you have them. Subtitles Shuō makes are saved back into it.")
+                    Text("A folder in your Nextcloud files, like “Shuō Clips” or “Videos/Chinese”. Videos in it and in the folders inside it are used, so each video can have a folder of its own. Put .srt subtitle files with the same name next to each video if you have them (.en.srt for English). Subtitles Shuō makes are saved next to each video.")
                 }
 
                 if let problem {

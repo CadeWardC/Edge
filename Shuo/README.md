@@ -51,10 +51,15 @@ Videos come from one of two places, and stay there:
   Wi-Fi only, and the next 10 or 25 clips can be downloaded for watching offline. Transcripts are uploaded back into
   the folder. Plain `http://` works for servers on the local network (or Tailscale); anything else needs HTTPS.
 
+Videos can sit in folders inside the chosen one (up to four levels down), so each video can have a folder of its
+own: the folder's name is then shown as its title, and its subtitle files and transcript sit next to it. Other
+files (`.json`, `.txt`, manifests) are left alone.
+
 Each video's subtitles are made once, in this order of preference:
 
-1. **A subtitle file** next to it with the same name: `name.srt`, `name.zh.srt` (or `.chs`, `.sc`, `.vtt` …).
-   `name.en.srt` adds the English. Bilingual cues (a Chinese and an English line) keep both.
+1. **A subtitle file** next to it with the same name: `name.zh.srt` (or `.chs`, `.sc`, `.vtt` …), then `name.srt`,
+   then any other `name.*.srt`; the first with Chinese in it is used. `name.en.srt` adds the English. Cues with a
+   Chinese and an English line keep both, and a pinyin line between them (Chinese / pinyin / English) is skipped.
 2. **Chinese subtitles in the picture**, read with Vision text recognition from the lower part of two frames a
    second (after a quick look at eight frames to see whether there are any). Text on screen most of the time, like a
    channel name, is left out.

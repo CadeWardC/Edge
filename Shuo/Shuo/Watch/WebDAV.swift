@@ -59,7 +59,12 @@ struct WebDAVServer: Codable, Equatable, Sendable {
         return ["Authorization": "Basic \(token)"]
     }
 
-    func url(of name: String) -> URL? { folderURL?.appendingPathComponent(name) }
+    /// A file's URL; `name` may be a path inside the folder ("Show/episode.mp4").
+    func url(of name: String) -> URL? {
+        guard var url = folderURL else { return nil }
+        for part in name.split(separator: "/") where !part.isEmpty { url = url.appendingPathComponent(String(part)) }
+        return url
+    }
 }
 
 /// The few WebDAV requests the Watch tab needs: list a folder, download a file, upload a transcript.
@@ -92,9 +97,30 @@ enum WebDAV {
         }
     }
 
-    /// The names of the files in the folder.
+    /// The files in the folder and the folders inside it (up to four levels down), as paths inside the folder:
+    /// "clip.mp4", "Show/episode.mp4". At most 400 folders are looked in.
     static func list(_ server: WebDAVServer) async throws -> Set<String> {
-        try await contents(server).files
+        var files = Set<String>()
+        var queue: [(String, Int)] = [("", 0)]
+        var looked = 0
+        while !queue.isEmpty, looked < 400 {
+            let (path, depth) = queue.removeFirst()
+            looked += 1
+            let here = path.isEmpty ? server : server.with(folder: server.folder + "/" + path)
+            let found: (files: Set<String>, folders: Set<String>)
+            do {
+                found = try await contents(here)
+            } catch {
+                if path.isEmpty { throw error }   // a folder further down that can't be read is skipped
+                continue
+            }
+            let prefix = path.isEmpty ? "" : path + "/"
+            for f in found.files { files.insert(prefix + f) }
+            if depth < 4 {
+                for f in found.folders.sorted() { queue.append((prefix + f, depth + 1)) }
+            }
+        }
+        return files
     }
 
     /// The names of the folders inside the folder, in order.

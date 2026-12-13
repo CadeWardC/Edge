@@ -254,7 +254,14 @@ struct ClipPage: View {
                 .font(.caption.monospacedDigit().bold())
                 .padding(.horizontal, 7).padding(.vertical, 3)
                 .background(.white.opacity(0.18), in: Capsule())
-            Text(clip.title).font(.caption).lineLimit(1)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(clip.title).font(.caption.bold()).lineLimit(1)
+                if !clip.folder.isEmpty {
+                    Text(clip.folder.contains("/") ? (clip.folder as NSString).deletingLastPathComponent + " · " + clip.fileTitle
+                                                   : clip.fileTitle)
+                        .font(.caption2).opacity(0.7).lineLimit(1)
+                }
+            }
             Spacer(minLength: 0)
             if library.watched.contains(clip.name) {
                 Image(systemName: "checkmark.circle.fill").font(.caption)
@@ -600,8 +607,8 @@ private struct FolderIntro: View {
                 Text("Swipe through your own Chinese videos with Chinese, pinyin and English under every line. Tap any word to see what it means and save it for review.")
                     .foregroundStyle(.secondary)
                 step(1, "Make a folder for your videos: in iCloud Drive (or anywhere in the Files app), or on your Nextcloud.")
-                step(2, "Put videos in it (.mp4 or .mov), from short clips up to about 10 minutes. Subtitles for a longer video show up bit by bit as they're made.")
-                step(3, "A subtitle file with the same name (episode.srt or episode.zh.srt) gives the best subtitles. Without one, Shuō reads Chinese subtitles in the picture, or listens to the speech.")
+                step(2, "Put videos in it (.mp4 or .mov), from short clips up to about 10 minutes. Folders inside it are looked in too, so each video can have a folder of its own, named after it.")
+                step(3, "A subtitle file next to the video with the same name (episode.srt, episode.zh.srt; episode.en.srt for English) gives the best subtitles. Without one, Shuō reads Chinese subtitles in the picture, or listens to the speech.")
                 step(4, "For English translations, add a DeepSeek or Kimi key in Words › Settings.")
                 Text("Videos stay in the folder. Shuō keeps only the one you're watching and the next two on the phone: from iCloud they go back to the cloud, from Nextcloud they stream and are deleted once you swipe past. Each video's subtitles are saved next to it as a small .shuo.json file, so they're only made once.")
                     .font(.footnote).foregroundStyle(.secondary)

@@ -1,14 +1,25 @@
 import Foundation
 
-/// A video in the Watch folder.
+/// A video in the Watch folder, or in a folder inside it (any depth up to four).
 struct Clip: Identifiable, Hashable, Sendable {
-    /// The file's name in the folder, which is also its name everywhere else (transcripts, watched list).
+    /// The file's path inside the chosen folder ("P01_1 小葵/cab711d3-full.mp4"), which is also its name everywhere
+    /// else (transcripts, watched list).
     let name: String
 
     var id: String { name }
-    var title: String { (name as NSString).deletingPathExtension }
-    /// The transcript kept next to the video in the folder, so it travels with it.
-    var transcriptName: String { title + ".shuo.json" }
+    /// The path without the extension: other files of the same video start with it.
+    var base: String { (name as NSString).deletingPathExtension }
+    /// The folder the video is in, inside the chosen folder ("" when it is at the top).
+    var folder: String { (name as NSString).deletingLastPathComponent }
+    /// What to call it: the folder's name when each video has a folder of its own (its file name is often just an
+    /// id), otherwise the file name.
+    var title: String {
+        folder.isEmpty ? (base as NSString).lastPathComponent : (folder as NSString).lastPathComponent
+    }
+    /// The file name without its extension, shown under the title when the folder gives the title.
+    var fileTitle: String { (base as NSString).lastPathComponent }
+    /// The transcript kept next to the video, so it travels with it.
+    var transcriptName: String { base + ".shuo.json" }
 
     static let videoExtensions: Set<String> = ["mp4", "m4v", "mov"]
 }
@@ -60,7 +71,9 @@ struct ClipTranscript: Codable, Sendable {
     var translatedBy: String?
     var made = Date()
 
-    var isTranslated: Bool { translatedBy != nil || lines.allSatisfy { $0.en != nil } }
+    /// Whether the chat model has been through it (each word's meaning in its line). English from a subtitle file
+    /// is kept; the model then only adds the word meanings and any missing lines.
+    var isTranslated: Bool { translatedBy != nil }
 
     /// The line on screen at `time` (a line stays up through short gaps after it).
     func line(at time: Double) -> ClipLine? {

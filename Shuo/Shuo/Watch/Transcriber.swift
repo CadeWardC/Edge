@@ -20,13 +20,15 @@ enum Transcriber {
     /// The lines made so far, so a long video shows subtitles while the rest is still being made.
     typealias Partial = @Sendable (ClipTranscript) -> Void
 
-    static func make(video: URL, subtitles: URL?, english: URL?, progress: @escaping Progress,
+    /// `subtitles`: subtitle files next to the video that may hold its Chinese, most likely first.
+    static func make(video: URL, subtitles: [URL], english: URL?, progress: @escaping Progress,
                      partial: @escaping Partial = { _ in }) async throws -> ClipTranscript {
         ChineseDictionary.shared.load()
         var raws: [Raw] = []
         var source = ClipTranscript.Source.subtitleFile
 
-        if let subtitles, let text = readText(subtitles) {
+        for file in subtitles where raws.isEmpty {
+            guard let text = readText(file) else { continue }
             progress("Reading the subtitle file", 0)
             raws = parseSubtitles(text).filter { $0.zh.contains(where: Pinyin.isHanzi) }
         }
@@ -191,7 +193,8 @@ enum Transcriber {
         return String(data: data, encoding: String.Encoding(rawValue: gb))
     }
 
-    /// SRT or WebVTT cues. A cue with a Chinese and an English line (bilingual subtitles) keeps both.
+    /// SRT or WebVTT cues. A cue with a Chinese and an English line (bilingual subtitles) keeps both; a pinyin line
+    /// between them (Chinese / pinyin / English) is left out, since the app gives every word its own pinyin.
     static func parseSubtitles(_ text: String) -> [Raw] {
         let normalized = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
         var out: [Raw] = []
@@ -201,19 +204,36 @@ enum Transcriber {
             let times = lines[arrow].components(separatedBy: "-->")
             guard times.count == 2, let start = time(times[0]), let end = time(times[1]) else { continue }
             var zh: [String] = []
-            var en: [String] = []
+            var other: [String] = []
             for raw in lines[(arrow + 1)...] {
                 let clean = raw
                     .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
                     .replacingOccurrences(of: "\\{[^}]*\\}", with: "", options: .regularExpression)
                     .trimmingCharacters(in: .whitespaces)
                 guard !clean.isEmpty else { continue }
-                if clean.contains(where: Pinyin.isHanzi) { zh.append(clean) } else { en.append(clean) }
+                if clean.contains(where: Pinyin.isHanzi) { zh.append(clean) } else { other.append(clean) }
+            }
+            // Chinese / pinyin / English: with two lines after the Chinese, the first is the pinyin; with one, it is
+            // pinyin if it has tone marks
+            var en = other
+            if !zh.isEmpty {
+                if other.count >= 2 {
+                    en = Array(other.dropFirst())
+                } else if let only = other.first, isPinyin(only) {
+                    en = []
+                }
             }
             out.append(Raw(start: start, end: end, zh: zh.joined(separator: " "),
                            en: en.isEmpty ? nil : en.joined(separator: " ")))
         }
         return out.sorted { $0.start < $1.start }
+    }
+
+    private static let toneMarks = Set("āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ")
+
+    /// A line of pinyin: it has tone marks.
+    static func isPinyin(_ line: String) -> Bool {
+        line.contains { toneMarks.contains(Character($0.lowercased())) }
     }
 
     /// "00:01:02,345", "01:02.345" or "62.3" -> seconds.
