@@ -254,7 +254,7 @@ final class ClipLibrary: ObservableObject {
             let shown = Set(clips.map(\.name))
             // keep the order already on screen; new videos go after, unwatched ones first
             // (without a connection: the ones on the phone first)
-            let here = offlineList ? videos.filter { isOnPhone($0) } : []
+            let here: Set<String> = offlineList ? videos.filter { isOnPhone($0) } : []
             let fresh = videos.filter { !shown.contains($0) }.sorted { a, b in
                 let ha = here.contains(a), hb = here.contains(b)
                 if ha != hb { return ha }
