@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Eyeball</title>
+<meta name="description" content="Six ten-second tests of a steady eye: halve it, find the centre, stop the clock, square up, pour, draw freehand. Works offline, plays on phones.">
+<meta name="theme-color" content="#0e3a33">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-title" content="Eyeball">
+<meta name="format-detection" content="telephone=no">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="hud" hidden>
+  <button id="quit" aria-label="Leave the game"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  <div id="hRound"></div>
+  <div id="hTotal"></div>
+</div>
+<div id="prompt" hidden><b id="pTitle"></b><span id="pText"></span></div>
+<div id="foot" hidden>
+  <div id="res" hidden><b id="rScore"></b><span id="rDetail"></span></div>
+  <button id="act" class="big"></button>
+</div>
+
+<div id="menu" class="screen">
+  <div class="card">
+    <h1>EYEBALL</h1>
+    <p class="tag">Six tests of a steady eye. No rulers.</p>
+    <button id="mPlay" class="big">Play six rounds</button>
+    <button id="mDaily">Today's six</button>
+    <button id="mPractice">Practise one</button>
+    <p id="mBest" class="hint"></p>
+    <div class="links">
+      <button id="mHelp">How to play</button>
+      <button id="mSound">Sound on</button>
+      <a href="../">All games</a>
+    </div>
+  </div>
+</div>
+
+<div id="practice" class="screen" hidden>
+  <div class="card">
+    <h2>Practise one</h2>
+    <p class="hint">Round after round of the same test. Your best average over ten is kept.</p>
+    <div id="kinds"></div>
+    <div class="links"><button id="prBack">Back</button></div>
+  </div>
+</div>
+
+<div id="end" class="screen" hidden>
+  <div class="card">
+    <p id="eKind" class="tag"></p>
+    <h2 id="eTotal"></h2>
+    <p id="eRating" class="rating"></p>
+    <div id="eRounds"></div>
+    <p id="eBest" class="hint"></p>
+    <button id="eAgain" class="big">Play again</button>
+    <button id="eShare">Share the score</button>
+    <div class="links"><button id="eMenu">Menu</button></div>
+  </div>
+</div>
+
+<div id="help" class="screen" hidden>
+  <div class="card">
+    <h2>How to play</h2>
+    <p class="hint">A game is one round of each test, 100 points a round. Dead on is 100; the further off, the fewer.</p>
+    <dl>
+      <dt>Halve it</dt><dd>Swipe one straight cut through the shape so both pieces are the same size.</dd>
+      <dt>Dead centre</dt><dd>Tap the shape's balance point. Drag anywhere to nudge the mark, then lock it in.</dd>
+      <dt>Stop the clock</dt><dd>The clock hides after a moment. Stop it on the time asked for.</dd>
+      <dt>Square up</dt><dd>Drag to turn the line until it is level, upright, square to the other line or alongside it.</dd>
+      <dt>Pour</dt><dd>Hold to pour up to the line, which hides as you start. One go. Narrow glass fills faster.</dd>
+      <dt>Freehand</dt><dd>Draw a circle, or a straight line from dot to dot, in one stroke.</dd>
+    </dl>
+    <div class="links"><button id="hBack">Back</button></div>
+  </div>
+</div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
