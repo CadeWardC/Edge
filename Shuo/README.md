@@ -51,6 +51,13 @@ Videos come from one of two places, and stay there:
   Wi-Fi only, and the next 10 or 25 clips can be downloaded for watching offline. Transcripts are uploaded back into
   the folder. Plain `http://` works for servers on the local network (or Tailscale); anything else needs HTTPS.
 
+**Choosing and keeping videos.** The list button (top right) shows every video by folder, with a search field and
+*All / Not watched / Kept*. Tap one to go to it in the feed. The arrow next to a video keeps it on the phone (*Keep
+all* for a folder): kept videos download one after the other, stay until they are let go, and play without a
+connection. From a server they sit in `Application Support/WatchKept`, outside the cache and its size limit, and
+the folder's last list is remembered (`watch-listing.json`), so when the server can't be reached the feed still
+opens, with the videos on the phone first. From Files, a kept video simply isn't handed back to iCloud.
+
 Videos can sit in folders inside the chosen one (up to four levels down), so each video can have a folder of its
 own: the folder's name is then shown as its title, and its subtitle files and transcript sit next to it. Other
 files (`.json`, `.txt`, manifests) are left alone.

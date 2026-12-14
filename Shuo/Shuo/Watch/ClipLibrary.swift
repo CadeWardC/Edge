@@ -10,6 +10,10 @@ import UIKit
 ///   app's own cache, and every clip is deleted from the phone once it is swiped past. The cache has a size limit,
 ///   can wait for Wi-Fi, and clips can be downloaded ahead for watching offline.
 ///
+/// Videos can also be **kept**: a kept video is downloaded and stays on the phone until it is let go, whatever is
+/// swiped past, and plays without a connection. From a server the last list of the folder is remembered too, so the
+/// kept videos can be found when the server can't be reached.
+///
 /// Each video's transcript is kept on the phone and written next to the video as `<name>.shuo.json`, so it is only
 /// made once.
 @MainActor
@@ -45,6 +49,14 @@ final class ClipLibrary: ObservableObject {
     /// Bytes of video in the app's cache (server videos).
     @Published private(set) var cacheBytes: Int64 = 0
     @Published private(set) var onCellular = false
+    /// Videos chosen to stay on the phone.
+    @Published private(set) var kept: Set<String>
+    /// Kept videos on their way to the phone right now.
+    @Published private(set) var keeping: Set<String> = []
+    /// Bytes of kept server videos on the phone.
+    @Published private(set) var keptBytes: Int64 = 0
+    /// The server couldn't be reached, and the list shown is the one remembered from last time.
+    @Published private(set) var offlineList = false
 
     /// Every file in the folder and the folders inside it, as paths (for subtitle files and transcripts next to the
     /// videos).
@@ -55,6 +67,9 @@ final class ClipLibrary: ObservableObject {
     private var fetched: Set<String> = []
     private var downloads: [String: Task<Bool, Never>] = [:]
     private var offlineTask: Task<Void, Never>?
+    private var keepWorker: Task<Void, Never>?
+    /// Kept videos that couldn't be downloaded (not tried again until the folder is listed again).
+    private var keepFailed: Set<String> = []
     /// Clips whose translation failed this session (not retried until the next launch or a manual retry).
     private var untranslatable: Set<String> = []
     private let monitor = NWPathMonitor()
@@ -66,6 +81,7 @@ final class ClipLibrary: ObservableObject {
     private static let serverKey = "watchServer"
     private static let sourceKey = "watchSource"
     private static let watchedKey = "watchWatched"
+    private static let keptKey = "watchKept"
 
     private static var transcriptDirectory: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -78,6 +94,18 @@ final class ClipLibrary: ObservableObject {
             .appendingPathComponent("WatchVideos", isDirectory: true)
     }
 
+    /// Kept server videos. Not in Caches, so iOS leaves them alone; not backed up.
+    nonisolated static var keptDirectory: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("WatchKept", isDirectory: true)
+    }
+
+    /// The last list of the server's folder, for when it can't be reached.
+    private static var listingURL: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("watch-listing.json")
+    }
+
     private var cacheLimit: Int64 {
         let mb = UserDefaults.standard.object(forKey: Self.cacheLimitKey) as? Int ?? 300
         return Int64(mb) * 1_000_000
@@ -87,18 +115,25 @@ final class ClipLibrary: ObservableObject {
 
     private init() {
         watched = Set(UserDefaults.standard.stringArray(forKey: Self.watchedKey) ?? [])
+        kept = Set(UserDefaults.standard.stringArray(forKey: Self.keptKey) ?? [])
         loadTranscripts()
         monitor.pathUpdateHandler = { [weak self] path in
             let expensive = path.isExpensive || path.isConstrained
+            let connected = path.status == .satisfied
             Task { @MainActor in
                 guard let self else { return }
                 let was = self.onCellular
                 self.onCellular = expensive
-                if was && !expensive { self.focus(on: self.current) }   // back on Wi-Fi: catch up
+                if connected, self.offlineList {
+                    self.refresh()   // the connection is back: read the folder itself
+                } else if was && !expensive {
+                    self.focus(on: self.current)   // back on Wi-Fi: catch up
+                }
             }
         }
         monitor.start(queue: DispatchQueue(label: "shuo.watch.network"))
         cacheBytes = Self.directorySize(Self.videoDirectory)
+        keptBytes = Self.directorySize(Self.keptDirectory)
 
         if UserDefaults.standard.string(forKey: Self.sourceKey) == "server",
            let data = UserDefaults.standard.data(forKey: Self.serverKey),
@@ -161,9 +196,13 @@ final class ClipLibrary: ObservableObject {
         if case .folder(let old) = source, new != source { old.stopAccessingSecurityScopedResource() }
         if new != source {
             // a different place: forget what was on the phone from the old one
-            if source != nil { clearCache() }
+            if source != nil {
+                clearCache()
+                clearKept()
+            }
             offlineTask?.cancel()
             offline = []
+            offlineList = false
             clips = []
             names = []
             playable = []
@@ -193,26 +232,61 @@ final class ClipLibrary: ObservableObject {
             }
             listing = false
             guard source == self.source else { return }
+            let all: Set<String>
             switch found {
             case .failure(let error):
-                problem = "The folder couldn't be read: \(error.localizedDescription)"
-            case .success(let all):
-                names = all
-                let videos = all.filter { Clip.videoExtensions.contains(($0 as NSString).pathExtension.lowercased()) }
-                let shown = Set(clips.map(\.name))
-                // keep the order already on screen; new videos go after, unwatched ones first
-                let fresh = videos.filter { !shown.contains($0) }.sorted { a, b in
-                    let wa = watched.contains(a), wb = watched.contains(b)
-                    if wa != wb { return !wa }
-                    return a.localizedStandardCompare(b) == .orderedAscending
+                // a server that can't be reached: the list from last time, to watch the videos kept on the phone
+                // (not when a list read this session is on screen: that one is newer)
+                guard case .server(let server) = source, offlineList || clips.isEmpty,
+                      let remembered = Self.rememberedListing(of: server) else {
+                    problem = "The folder couldn't be read: \(error.localizedDescription)"
+                    return
                 }
-                let kept = clips.map(\.name).filter { videos.contains($0) }
-                clips = (kept + fresh).map(Clip.init(name:))
-                if case .server = source { playable = Set(videos) }   // streams
-                kick()
-                focus(on: clips.indices.contains(current) ? current : 0)
+                all = remembered
+                offlineList = true
+            case .success(let listed):
+                all = listed
+                offlineList = false
+                if case .server(let server) = source { Self.rememberListing(listed, of: server) }
             }
+            names = all
+            let videos = all.filter { Clip.videoExtensions.contains(($0 as NSString).pathExtension.lowercased()) }
+            let shown = Set(clips.map(\.name))
+            // keep the order already on screen; new videos go after, unwatched ones first
+            // (without a connection: the ones on the phone first)
+            let here = offlineList ? videos.filter { isOnPhone($0) } : []
+            let fresh = videos.filter { !shown.contains($0) }.sorted { a, b in
+                let ha = here.contains(a), hb = here.contains(b)
+                if ha != hb { return ha }
+                let wa = watched.contains(a), wb = watched.contains(b)
+                if wa != wb { return !wa }
+                return a.localizedStandardCompare(b) == .orderedAscending
+            }
+            let stay = clips.map(\.name).filter { videos.contains($0) }
+            clips = (stay + fresh).map(Clip.init(name:))
+            if case .server = source { playable = offlineList ? here : videos }   // streams
+            keepFailed = []
+            kick()
+            focus(on: clips.indices.contains(current) ? current : 0)
+            if !offlineList { fetchKept() }
         }
+    }
+
+    private struct Listing: Codable {
+        var folder: String
+        var names: [String]
+    }
+
+    private static func rememberListing(_ names: Set<String>, of server: WebDAVServer) {
+        let listing = Listing(folder: server.folderURL?.absoluteString ?? "", names: Array(names))
+        if let data = try? JSONEncoder().encode(listing) { try? data.write(to: listingURL, options: .atomic) }
+    }
+
+    private static func rememberedListing(of server: WebDAVServer) -> Set<String>? {
+        guard let data = try? Data(contentsOf: listingURL),
+              let listing = try? JSONDecoder().decode(Listing.self, from: data),
+              listing.folder == server.folderURL?.absoluteString ?? "" else { return nil }
+        return Set(listing.names)
     }
 
     /// The files in a folder and the folders inside it (up to four levels down), as paths inside the folder.
@@ -263,6 +337,8 @@ final class ClipLibrary: ObservableObject {
         case .folder(let folder):
             return (folder.appendingPathComponent(clip.name), [:])
         case .server(let server):
+            let keptFile = Self.keptURL(clip.name)
+            if FileManager.default.fileExists(atPath: keptFile.path) { return (keptFile, [:]) }
             let cached = Self.cachedURL(clip.name)
             if FileManager.default.fileExists(atPath: cached.path) { return (cached, [:]) }
             guard let url = server.url(of: clip.name) else { return nil }
@@ -285,7 +361,7 @@ final class ClipLibrary: ObservableObject {
             if case .server = source { return !(wifiOnly && onCellular) }
             return true
         }()
-        for name in ahead where !fetched.contains(name) && (name == clips[index].name || mayFetchAhead) {
+        for name in ahead where !offlineList && !fetched.contains(name) && (name == clips[index].name || mayFetchAhead) {
             if case .folder = source, playable.contains(name) { continue }
             // from a server the clip on screen streams; it is downloaded only if its subtitles need the video
             if case .server = source, name == clips[index].name { continue }
@@ -305,6 +381,105 @@ final class ClipLibrary: ObservableObject {
         guard !watched.contains(clip.name) else { return }
         watched.insert(clip.name)
         UserDefaults.standard.set(Array(watched), forKey: Self.watchedKey)
+    }
+
+    func setWatched(_ clip: Clip, _ seen: Bool) {
+        if seen { watched.insert(clip.name) } else { watched.remove(clip.name) }
+        UserDefaults.standard.set(Array(watched), forKey: Self.watchedKey)
+    }
+
+    // MARK: Kept videos
+
+    /// Whether a video's file is on the phone now.
+    func isOnPhone(_ name: String) -> Bool {
+        switch source {
+        case .folder:
+            return playable.contains(name)
+        case .server:
+            let fm = FileManager.default
+            return fm.fileExists(atPath: Self.keptURL(name).path) || fm.fileExists(atPath: Self.cachedURL(name).path)
+        case nil:
+            return false
+        }
+    }
+
+    /// Keeps videos on the phone: they are downloaded one after the other, and stay until they are let go.
+    func keep(_ chosen: [Clip]) {
+        guard source != nil else { return }
+        for clip in chosen {
+            kept.insert(clip.name)
+            keepFailed.remove(clip.name)
+        }
+        UserDefaults.standard.set(Array(kept), forKey: Self.keptKey)
+        fetchKept()
+    }
+
+    /// Lets a kept video go: it is on the phone only while it is near the one on screen, like the others.
+    func unkeep(_ clip: Clip) {
+        guard kept.contains(clip.name) else { return }
+        kept.remove(clip.name)
+        UserDefaults.standard.set(Array(kept), forKey: Self.keptKey)
+        if case .server = source {
+            try? FileManager.default.removeItem(at: Self.keptURL(clip.name))
+            keptBytes = Self.directorySize(Self.keptDirectory)
+        }
+        evict(except: nearby)
+    }
+
+    /// Lets every kept video go.
+    func clearKept() {
+        keepWorker?.cancel()
+        keepWorker = nil
+        keeping = []
+        kept = []
+        UserDefaults.standard.set([String](), forKey: Self.keptKey)
+        try? FileManager.default.removeItem(at: Self.keptDirectory)
+        keptBytes = 0
+        evict(except: nearby)
+    }
+
+    /// Whether a kept video is where it stays: in the kept folder (server), or on the phone (Files).
+    private func isSettled(_ name: String) -> Bool {
+        if case .server = source { return FileManager.default.fileExists(atPath: Self.keptURL(name).path) }
+        return playable.contains(name)
+    }
+
+    /// Downloads the kept videos that aren't on the phone yet, one at a time, in the order of the list.
+    private func fetchKept() {
+        guard keepWorker == nil, !offlineList, let started = source else { return }
+        keepWorker = Task {
+            while !Task.isCancelled, self.source == started,
+                  let name = self.clips.map(\.name).first(where: {
+                      self.kept.contains($0) && !self.keepFailed.contains($0) && !self.isSettled($0)
+                  }) {
+                self.keeping = [name]
+                let ok = await self.download(name)
+                guard !Task.isCancelled, self.source == started else { break }
+                if ok, self.kept.contains(name) { self.settle(name) }
+                if !self.isSettled(name) { self.keepFailed.insert(name) }
+            }
+            if !Task.isCancelled {
+                self.keeping = []
+                self.keepWorker = nil
+            }
+        }
+    }
+
+    /// Moves a downloaded server video out of the cache to where kept videos stay.
+    private func settle(_ name: String) {
+        guard case .server = source else { return }
+        let fm = FileManager.default
+        let from = Self.cachedURL(name), to = Self.keptURL(name)
+        guard fm.fileExists(atPath: from.path) else { return }
+        try? fm.createDirectory(at: Self.keptDirectory, withIntermediateDirectories: true)
+        var dir = Self.keptDirectory
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? dir.setResourceValues(values)
+        try? fm.removeItem(at: to)
+        if (try? fm.moveItem(at: from, to: to)) != nil { fetched.remove(name) }
+        cacheBytes = Self.directorySize(Self.videoDirectory)
+        keptBytes = Self.directorySize(Self.keptDirectory)
     }
 
     /// Makes the transcript of a clip again (and its translation).
@@ -362,6 +537,11 @@ final class ClipLibrary: ObservableObject {
         return videoDirectory.appendingPathComponent(safe)
     }
 
+    nonisolated static func keptURL(_ name: String) -> URL {
+        let safe = name.replacingOccurrences(of: "%", with: "%25").replacingOccurrences(of: "/", with: "%2F")
+        return keptDirectory.appendingPathComponent(safe)
+    }
+
     nonisolated private static func directorySize(_ dir: URL) -> Int64 {
         let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey])) ?? []
         return files.reduce(0) { $0 + Int64((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
@@ -375,9 +555,12 @@ final class ClipLibrary: ObservableObject {
         if let running = downloads[name] { return await running.value }
         guard let source else { return false }
         let isVideo = Clip.videoExtensions.contains((name as NSString).pathExtension.lowercased())
-        if case .server = source, FileManager.default.fileExists(atPath: Self.cachedURL(name).path) {
-            fetched.insert(name)
-            return true
+        if case .server = source {
+            if FileManager.default.fileExists(atPath: Self.keptURL(name).path) { return true }
+            if FileManager.default.fileExists(atPath: Self.cachedURL(name).path) {
+                fetched.insert(name)
+                return true
+            }
         }
         if isVideo, status[name] == nil || status[name] == .waiting, transcripts[name] == nil { status[name] = .downloading }
         let task = Task.detached(priority: .userInitiated) { () -> Result<Bool, Error> in
@@ -459,7 +642,7 @@ final class ClipLibrary: ObservableObject {
     /// Removes the videos the app brought onto the phone, except the ones near the clip on screen.
     private func evict(except keep: Set<String>) {
         guard let source else { return }
-        let keep = keep.union(busy).union(offline)
+        let keep = keep.union(busy).union(offline).union(kept)
         for name in fetched where !keep.contains(name) && downloads[name] == nil {
             switch source {
             case .folder(let folder):
@@ -479,7 +662,7 @@ final class ClipLibrary: ObservableObject {
     /// Keeps server videos under the size limit: oldest first, never the ones near the clip on screen or offline.
     private func trimCache() {
         guard case .server = source, cacheBytes > cacheLimit else { return }
-        let keep = nearby.union(busy).union(offline)
+        let keep = nearby.union(busy).union(offline).union(kept)
         let fm = FileManager.default
         let keys: [URLResourceKey] = [.fileSizeKey, .contentModificationDateKey]
         let files = ((try? fm.contentsOfDirectory(at: Self.videoDirectory, includingPropertiesForKeys: keys)) ?? [])
@@ -490,7 +673,8 @@ final class ClipLibrary: ObservableObject {
             }
         var total = cacheBytes
         for file in files where total > cacheLimit {
-            let name = file.lastPathComponent
+            // the file is named after the clip's path, with "/" written as "%2F"
+            let name = file.lastPathComponent.removingPercentEncoding ?? file.lastPathComponent
             guard !keep.contains(name) else { continue }
             total -= Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
             try? fm.removeItem(at: file)
@@ -522,6 +706,8 @@ final class ClipLibrary: ObservableObject {
         guard !clips.isEmpty, clips.indices.contains(current) else { return nil }
         let n = clips.count
         var order = (0..<n).map { (current + $0) % n }.map { clips[$0] }
+        // without a connection, only the videos on the phone can be worked on
+        if offlineList { order = order.filter { isOnPhone($0.name) } }
         if case .server = source, wifiOnly, onCellular {
             order = order.filter { $0.name == clips[current].name || names.contains($0.transcriptName) }
         }
@@ -552,7 +738,9 @@ final class ClipLibrary: ObservableObject {
     private func localURL(_ name: String) -> URL? {
         switch source {
         case .folder(let folder): return folder.appendingPathComponent(name)
-        case .server: return Self.cachedURL(name)
+        case .server:
+            let keptFile = Self.keptURL(name)
+            return FileManager.default.fileExists(atPath: keptFile.path) ? keptFile : Self.cachedURL(name)
         case nil: return nil
         }
     }

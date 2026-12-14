@@ -12,6 +12,7 @@ struct WatchView: View {
     @State private var showWords = false
     @State private var showServer = false
     @State private var showStorage = false
+    @State private var showVideos = false
     @AppStorage(ClipLibrary.keepVideosKey) private var keepVideos = false
     @AppStorage("watchPinyin") private var pinyinMode = "all"
     @AppStorage("watchEnglish") private var showEnglish = true
@@ -32,7 +33,12 @@ struct WatchView: View {
                 .toolbarColorScheme(.dark, for: .navigationBar)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) { menu }
-                    ToolbarItem(placement: .topBarTrailing) {
+                    ToolbarItemGroup(placement: .topBarTrailing) {
+                        if library.sourceName != nil {
+                            Button { showVideos = true } label: {
+                                Label("Videos", systemImage: "list.bullet")
+                            }
+                        }
                         Button { showWords = true } label: {
                             Label("Saved words", systemImage: saved.all.isEmpty ? "bookmark" : "bookmark.fill")
                         }
@@ -57,6 +63,12 @@ struct WatchView: View {
             }
         }
         .sheet(isPresented: $showStorage) { StorageSettingsView() }
+        .sheet(isPresented: $showVideos) {
+            VideoListView(current: currentClip?.id) { clip in
+                showVideos = false
+                position = clip.id
+            }
+        }
         .alert("Watch", isPresented: Binding(get: { library.problem != nil }, set: { if !$0 { library.problem = nil } })) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -131,6 +143,11 @@ struct WatchView: View {
             }
             Section("This video") {
                 if let clip = currentClip {
+                    if library.kept.contains(clip.name) {
+                        Button("Stop keeping it on this iPhone", systemImage: "checkmark.circle.fill") { library.unkeep(clip) }
+                    } else {
+                        Button("Keep on this iPhone", systemImage: "arrow.down.circle") { library.keep([clip]) }
+                    }
                     Button("Make subtitles again", systemImage: "arrow.clockwise") { library.redo(clip) }
                 }
                 Button("Translate again", systemImage: "character.bubble") { library.retryTranslations() }
@@ -145,7 +162,8 @@ struct WatchView: View {
                 }
             }
             Section("Videos from: \(library.sourceName ?? "nowhere yet")") {
-                Button("Look for new videos", systemImage: "arrow.down.circle") { library.refresh() }
+                Button("Choose a video…", systemImage: "list.bullet") { showVideos = true }
+                Button("Look for new videos", systemImage: "arrow.clockwise.circle") { library.refresh() }
                 Button("Use a folder in Files…", systemImage: "folder") { choosing = true }
                 Button("Use Nextcloud…", systemImage: "server.rack") { showServer = true }
                 if library.server != nil {
@@ -360,6 +378,13 @@ struct ClipPage: View {
             Spacer(minLength: 0)
             if library.watched.contains(clip.name) {
                 Image(systemName: "checkmark.circle.fill").font(.caption)
+            }
+            // kept on the phone, or on its way there
+            if library.keeping.contains(clip.name) {
+                ProgressView().controlSize(.small).tint(.white)
+            } else if library.kept.contains(clip.name) {
+                Image(systemName: library.isOnPhone(clip.name) ? "arrow.down.circle.fill" : "arrow.down.circle.dotted")
+                    .font(.caption)
             }
         }
         .foregroundStyle(.white)
@@ -942,7 +967,7 @@ private struct FolderIntro: View {
                 step(2, "Put videos in it (.mp4 or .mov), from short clips up to about 10 minutes. Folders inside it are looked in too, so each video can have a folder of its own, named after it.")
                 step(3, "A subtitle file next to the video with the same name (episode.srt, episode.zh.srt; episode.en.srt for English) gives the best subtitles. Without one, Shuō reads Chinese subtitles in the picture, or listens to the speech.")
                 step(4, "For English translations, add a DeepSeek or Kimi key in Words › Settings.")
-                Text("Videos stay in the folder. Shuō keeps only the one you're watching and the next two on the phone: from iCloud they go back to the cloud, from Nextcloud they stream and are deleted once you swipe past. Each video's subtitles are saved next to it as a small .shuo.json file, so they're only made once.")
+                Text("Videos stay in the folder. Shuō has only the one you're watching and the next two on the phone: from iCloud they go back to the cloud, from Nextcloud they stream and are deleted once you swipe past. The list of videos (top right) is where you choose one to watch, and keep the ones you want on the phone for when there's no connection. Each video's subtitles are saved next to it as a small .shuo.json file, so they're only made once.")
                     .font(.footnote).foregroundStyle(.secondary)
                 Button(action: chooseFolder) {
                     Label("Choose a folder in Files", systemImage: "folder").frame(maxWidth: .infinity)

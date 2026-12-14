@@ -248,6 +248,15 @@ struct StorageSettingsView: View {
                 }
 
                 Section {
+                    LabeledContent("Kept videos", value: "\(library.kept.count) · \(size(library.keptBytes))")
+                    if !library.kept.isEmpty {
+                        Button("Stop keeping all of them", role: .destructive) { library.clearKept() }
+                    }
+                } footer: {
+                    Text("Videos you chose to keep in the list of videos. They stay on this iPhone until you let them go, don't count towards the cache limit, and play without a connection.")
+                }
+
+                Section {
                     Picker("Keep at most", selection: $limit) {
                         Text("100 MB").tag(100)
                         Text("300 MB").tag(300)
