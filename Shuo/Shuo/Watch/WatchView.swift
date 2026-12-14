@@ -17,7 +17,7 @@ struct WatchView: View {
     @AppStorage("watchPinyin") private var pinyinMode = "all"
     @AppStorage("watchEnglish") private var showEnglish = true
     @AppStorage("watchShortLines") private var shortLines = true
-    @AppStorage("watchSayWords") private var sayWords = true
+    @AppStorage("watchSayWords") private var sayWords = false
 
     private var currentClip: Clip? {
         library.clips.first { $0.id == position } ?? library.clips.first
@@ -202,7 +202,7 @@ struct ClipPage: View {
     @EnvironmentObject private var coach: Coach
     @AppStorage("watchPinyin") private var pinyinMode = "all"
     @AppStorage("watchEnglish") private var showEnglish = true
-    @AppStorage("watchSayWords") private var sayWords = true
+    @AppStorage("watchSayWords") private var sayWords = false
     /// The tapped word: the video waits, and its meaning sits over the line until the video is tapped.
     @State private var picked: PickedWord?
     /// What the dictionary has on the tapped word (nil while it is being looked up).
@@ -345,7 +345,6 @@ struct ClipPage: View {
 
     private func bubble(_ p: PickedWord) -> some View {
         WordBubble(token: p.token, lookup: lookup, isSaved: saved.contains(p.token.zh),
-                   timesLookedUp: lookups.count(p.token.zh),
                    speak: { Task { await coach.speak(p.token.zh) } },
                    save: {
                        if saved.contains(p.token.zh) {
@@ -356,7 +355,6 @@ struct ClipPage: View {
                                                 line: p.line.zh, lineEn: p.line.en, clip: clip.name))
                        }
                    },
-                   replay: { play(from: p.line) },
                    more: { detail = p })
             .padding(.horizontal, 10)
     }
@@ -481,9 +479,6 @@ struct ClipPage: View {
                         .foregroundStyle(.white.opacity(0.8))
                     Text(token.zh)
                         .font(.title2.weight(.medium))
-                        // dots under a word that was tapped before and not saved
-                        .underline(!isSaved && !isPicked && lookups.count(token.zh) > 0, pattern: .dot,
-                                   color: .white.opacity(0.7))
                         .foregroundStyle(isSaved ? Color.yellow : Color.white)
                 }
                 .padding(.horizontal, 3)
@@ -579,84 +574,58 @@ struct ClipPage: View {
 
 // MARK: - A word
 
-/// What a tapped word means, shown over its line while the video waits: the word, its pinyin, its meaning in the
-/// line, and its characters one by one. Tapping it opens the full card.
+/// What a tapped word means, shown over its line while the video waits: the word, its pinyin and its meaning in
+/// the line. Tapping it opens the full card.
 private struct WordBubble: View {
     let token: ClipToken
     /// Nil while the dictionary is being read.
     let lookup: WordLookup?
     let isSaved: Bool
-    let timesLookedUp: Int
     let speak: () -> Void
     let save: () -> Void
-    let replay: () -> Void
     let more: () -> Void
 
     private var pinyin: String { token.py.isEmpty ? (lookup?.entries.first?.marked ?? "") : token.py }
-    private var hasGloss: Bool { token.gloss?.isEmpty == false }
-    private var meaning: String? { hasGloss ? token.gloss : lookup?.meaning(of: token) }
+    private var meaning: String? {
+        if let gloss = token.gloss, !gloss.isEmpty { return gloss }
+        return lookup?.meaning(of: token)
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .center, spacing: 10) {
-                Text(token.zh).font(.title.weight(.medium))
-                Text(pinyin).font(.callout).opacity(0.75)
-                Spacer(minLength: 0)
-                Button(action: speak) {
-                    Image(systemName: "speaker.wave.2.fill").frame(width: 40, height: 36)
+        HStack(alignment: .center, spacing: 6) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(token.zh).font(.title3.weight(.semibold))
+                    Text(pinyin).font(.subheadline).opacity(0.75)
                 }
-                .accessibilityLabel("Say it")
-                Button(action: save) {
-                    Image(systemName: isSaved ? "bookmark.fill" : "bookmark")
-                        .foregroundStyle(isSaved ? Color.yellow : Color.white)
-                        .frame(width: 40, height: 36)
-                }
-                .accessibilityLabel(isSaved ? "Saved" : "Save word")
-            }
-            .font(.title3)
-            if let meaning {
-                Text(meaning).font(.headline).fixedSize(horizontal: false, vertical: true)
-            } else if lookup == nil {
-                ProgressView().tint(.white)
-            } else {
-                Text("Not in the dictionary").font(.subheadline).opacity(0.75)
-            }
-            // the dictionary's senses, when the first line is the meaning in this line
-            if hasGloss, let entry = lookup?.entries.first {
-                Text(entry.meaning).font(.caption).opacity(0.75).lineLimit(2)
-            }
-            if let parts = lookup?.parts, parts.count > 1 {
-                Text(parts.map { "\($0.zh) \($0.entry.short)" }.joined(separator: "  ·  "))
-                    .font(.caption).opacity(0.75).lineLimit(2)
-            }
-            HStack(spacing: 14) {
-                Button(action: replay) {
-                    Label("Hear the line", systemImage: "gobackward").frame(minHeight: 32)
-                }
-                Spacer(minLength: 0)
-                if timesLookedUp >= 3, !isSaved {
-                    Text("Tapped \(timesLookedUp) times").foregroundStyle(.yellow)
-                }
-                Button(action: more) {
-                    HStack(spacing: 3) {
-                        Text("More")
-                        Image(systemName: "chevron.right").font(.caption2.bold())
-                    }
-                    .frame(minHeight: 32)
+                if let meaning {
+                    Text(meaning).font(.subheadline.weight(.medium)).lineLimit(2)
+                } else if lookup != nil {
+                    Text("Not in the dictionary").font(.subheadline).opacity(0.75)
                 }
             }
-            .font(.footnote.weight(.semibold))
+            Spacer(minLength: 0)
+            Button(action: speak) {
+                Image(systemName: "speaker.wave.2.fill").frame(width: 40, height: 40)
+            }
+            .accessibilityLabel("Say it")
+            Button(action: save) {
+                Image(systemName: isSaved ? "bookmark.fill" : "bookmark")
+                    .foregroundStyle(isSaved ? Color.yellow : Color.white)
+                    .frame(width: 40, height: 40)
+            }
+            .accessibilityLabel(isSaved ? "Saved" : "Save word")
         }
         .buttonStyle(.plain)
         .foregroundStyle(.white)
         .padding(.leading, 14)
-        .padding(.trailing, 8)
-        .padding(.vertical, 10)
+        .padding(.trailing, 6)
+        .padding(.vertical, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.18)))
         .contentShape(RoundedRectangle(cornerRadius: 14))
         .onTapGesture(perform: more)
+        .accessibilityHint("Opens everything about the word")
     }
 }
 

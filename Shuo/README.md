@@ -86,14 +86,13 @@ the app. With a DeepSeek or Kimi key, the chat model then translates each line a
 its meaning in that line (twenty lines a request). The transcript is kept in `Application Support/Watch/` and written
 next to the video as `name.shuo.json`, so another phone, or a reinstall, doesn't make it again.
 
-Tapping a word stops the video and shows the word over its line: pinyin, its meaning in the line, the dictionary's
-senses, and what each character means on its own. It is said aloud (*Say a word when tapped*, Watch menu). Another
-word of the line can be tapped straight away; tapping the video, or the same word again, carries on. From there:
-the bookmark saves it, *Hear the line* plays the line again, and *More* opens a card with every dictionary entry,
-the line word by word (tap one to switch to it), and the other lines of the video with the word in them, each
-playable. Every tapped word is remembered (`Application Support/watch-lookups.json`, the latest 300): it gets dots
-under it in later subtitles, the third tap suggests saving it, and Saved words lists the ones tapped and not saved,
-with how often.
+Tapping a word stops the video and shows the word over its line: pinyin and its meaning in the line, with a button
+to hear it and a bookmark to save it. Another word of the line can be tapped straight away; tapping the video, or
+the same word again, carries on. Tapping the meaning opens a card with every dictionary entry, each character's
+meaning, the line word by word (tap one to switch to it), and the other lines of the video with the word in them,
+each playable. *Say a word when tapped* (Watch menu, off by default) says each tapped word aloud. Tapped words are
+remembered (`Application Support/watch-lookups.json`, the latest 300): Saved words lists the ones tapped and not
+saved, with how often.
 
 The dictionary is `Resources/cedict.tsv`, a shortened CC-CEDICT (CC BY-SA 4.0) made by `scripts/build-cedict.py`:
 
