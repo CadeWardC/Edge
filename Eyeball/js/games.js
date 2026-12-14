@@ -63,15 +63,15 @@ function round(pts, times) { // cut the corners off (Chaikin)
   }
   return pts;
 }
-// Turn a shape, and fit it in a circle of radius `size` around (ox, oy).
-function place(pts, turn, size, ox = 0, oy = 0) {
+// Turn a shape, and fit it in a circle of radius `size` around (ox, oy). Holes go wherever their shape goes.
+function place(pts, turn, size, ox = 0, oy = 0, holes = []) {
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (const [x, y] of pts) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
   const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, c = Math.cos(turn), s = Math.sin(turn);
   let far = 0;
   for (const [x, y] of pts) far = Math.max(far, Math.hypot(x - cx, y - cy));
-  const k = size / far;
-  return pts.map(([x, y]) => [ox + ((x - cx) * c - (y - cy) * s) * k, oy + ((x - cx) * s + (y - cy) * c) * k]);
+  const k = size / far, move = ring => ring.map(([x, y]) => [ox + ((x - cx) * c - (y - cy) * s) * k, oy + ((x - cx) * s + (y - cy) * c) * k]);
+  return { pts: move(pts), holes: holes.map(move) };
 }
 function blob(r, bumps) {
   const waves = [2, 3, 4, 5].map(k => [k, between(r, 0, bumps / k), r() * TAU]);
@@ -100,8 +100,17 @@ const THINGS = {
   'pine tree': () => pairs([5, 0, 7.5, 3.5, 6.3, 3.5, 8.8, 7, 5.8, 7, 5.8, 10, 4.2, 10, 4.2, 7, 1.2, 7, 3.7, 3.5, 2.5, 3.5]),
   boomerang: () => round(pairs([0, 0, 10, 3, 4, 4, 3, 10]), 2),
 };
+// Holes are not part of a shape: a cut has to share out what is left around them.
+const circle = (x, y, r) => arc(x, y, r, r, 0, TAU, 28).slice(1);
+const HOLES = {
+  key: () => [circle(-.6, 0, .9)],
+  doughnut: () => [circle(.28, 0, .42)],
+  cheese: () => [circle(3, 8, .8), circle(6.5, 6, 1), circle(8, 8.6, .6)],
+};
+THINGS.doughnut = () => circle(0, 0, 1);
+THINGS.cheese = () => pairs([0, 6, 10, 2, 10, 10, 0, 10]);
 export const THING_NAMES = Object.keys(THINGS);
-export const thing = (name, turn = 0) => place(THINGS[name](), turn, .72);
+export const thing = (name, turn = 0) => place(THINGS[name](), turn, .72, 0, 0, HOLES[name] ? HOLES[name]() : []);
 
 // ---- Pour: how the water rises ----
 export const GLASSES = ['straight', 'wide', 'flask'];
@@ -117,9 +126,11 @@ export function levelAfter(spec, seconds) {
 // ---- dealing ----
 export function makeRound(kind, r) {
   if (kind === 'halve') {
-    if (r() < .3) return { kind, name: 'blob', pts: place(blob(r, .5), 0, .72) };
+    // One round in five asks for a third, not a half, and one in five turns the shape while you aim.
+    const twist = r(), extra = { share: twist < .2 ? 100 / 3 : 50, spin: twist > .8 ? (r() < .5 ? -1 : 1) * between(r, .5, .9) : 0 };
+    if (r() < .3) return { kind, name: 'blob', ...place(blob(r, .5), 0, .72), ...extra };
     const name = pick(r, THING_NAMES);
-    return { kind, name, pts: thing(name, r() * TAU) };
+    return { kind, name, ...thing(name, r() * TAU), ...extra };
   }
   if (kind === 'centre') {
     const shape = pick(r, ['ellipse', 'rect', 'tri', 'poly', 'blob', 'half', 'slice']);
@@ -131,7 +142,7 @@ export function makeRound(kind, r) {
     else if (shape === 'blob') pts = blob(r, .35);
     else if (shape === 'half') pts = arc(0, 0, 1, 1, 0, Math.PI, 30);
     else { const a = between(r, .3, .7); pts = [[0, 0], ...arc(0, 0, 1, 1, -a, a, 16)]; }
-    return { kind, shape, pts: place(pts, r() * TAU, between(r, .45, .6), between(r, -.22, .22), between(r, -.22, .22)) };
+    return { kind, shape, pts: place(pts, r() * TAU, between(r, .45, .6), between(r, -.22, .22), between(r, -.22, .22)).pts };
   }
   if (kind === 'clock') return { kind, target: 3 + Math.floor(r() * 6), hide: between(r, 1, 1.8) };
   if (kind === 'square') {
@@ -174,6 +185,10 @@ export function resample(pts, n) {
   return { pts: out, length: total };
 }
 
+// What a shape weighs with its holes taken out, and how much of that lies on the side of a line n points to.
+export const netArea = spec => Math.abs(area(spec.pts)) - (spec.holes || []).reduce((s, h) => s + Math.abs(area(h)), 0);
+export const shareOf = (spec, p, n) => (Math.abs(area(clipHalf(spec.pts, p, n))) - (spec.holes || []).reduce((s, h) => s + Math.abs(area(clipHalf(h, p, n))), 0)) / netArea(spec);
+
 // The centre of the circle that fits a stroke best (least squares on x² + y² + Dx + Ey + F = 0).
 function fitCircle(pts) {
   let sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0, sxz = 0, syz = 0, sz = 0;
@@ -186,7 +201,8 @@ function fitCircle(pts) {
 
 // The answer to a round, marked. Returns null for an answer that is no attempt at all (a cut that misses the
 // shape, a scribble too small to judge), which the player may simply take again.
-//   halve  { p, q }   two points on the cut        centre { p }      the point tapped
+//   halve  { p, q }   two points on the cut, as the shape lies in the round (not as it has been spun)
+//          centre { p }      the point tapped
 //   clock  { t }      seconds when stopped         square { angle }  degrees, the line as left
 //   pour   { held }   seconds poured               free   { pts }    the stroke
 export function scoreRound(spec, ans) {
@@ -194,9 +210,9 @@ export function scoreRound(spec, ans) {
   if (k === 'halve') {
     const dx = ans.q[0] - ans.p[0], dy = ans.q[1] - ans.p[1], len = Math.hypot(dx, dy);
     if (len < 1e-6) return null;
-    const n = [-dy / len, dx / len], share = Math.abs(area(clipHalf(spec.pts, ans.p, n)) / area(spec.pts)) * 100;
+    const n = [-dy / len, dx / len], share = shareOf(spec, ans.p, n) * 100;
     if (share < .5 || share > 99.5) return null;
-    return { score: grade(Math.abs(share - 50), TOLERANCE.halve), a: share, b: 100 - share, n };
+    return { score: grade(Math.abs(Math.min(share, 100 - share) - (spec.share || 50)), TOLERANCE.halve), a: share, b: 100 - share };
   }
   if (k === 'centre') {
     const c = centroid(spec.pts), off = dist(ans.p, c) / Math.sqrt(Math.abs(area(spec.pts)) / Math.PI);

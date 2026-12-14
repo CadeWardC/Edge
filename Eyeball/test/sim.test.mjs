@@ -1,18 +1,19 @@
 // node Eyeball/test/sim.test.mjs
 // Plays every minigame headless: a perfect answer scores 100, a poor one scores little, an answer that is no
 // attempt is handed back, and a seed always deals the same game.
-import { KINDS, THING_NAMES, GLASSES, thing, rng, makeRound, dealRun, scoreRound, area, centroid, clipHalf, levelAfter, today, dayNumber } from '../js/games.js';
+import { KINDS, THING_NAMES, GLASSES, thing, rng, makeRound, dealRun, scoreRound, area, centroid, shareOf, netArea, levelAfter, today, dayNumber } from '../js/games.js';
 
 let fails = 0;
+const inside = (poly, [x, y]) => { let in_ = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, yi] = poly[i], [xj, yj] = poly[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) in_ = !in_; } return in_; };
 const ok = (cond, what) => { if (!cond) { fails++; console.error('FAIL', what); } };
 const TAU = Math.PI * 2;
 
 // The cut at a given angle that halves a shape, found by moving the line until both sides weigh the same.
-function halvingCut(spec, angle) {
-  const d = [Math.cos(angle), Math.sin(angle)], n = [-d[1], d[0]], whole = Math.abs(area(spec.pts));
+function halvingCut(spec, angle, want = (spec.share || 50) / 100) {
+  const d = [Math.cos(angle), Math.sin(angle)], n = [-d[1], d[0]];
   const at = m => { const p = [n[0] * m, n[1] * m]; return { p, q: [p[0] + d[0], p[1] + d[1]] }; };
   let lo = -3, hi = 3; // the share on n's side falls from all to nothing as the line moves along n
-  for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (Math.abs(area(clipHalf(spec.pts, at(m).p, n))) / whole > .5) lo = m; else hi = m; }
+  for (let i = 0; i < 60; i++) { const m = (lo + hi) / 2; if (shareOf(spec, at(m).p, n) > want) lo = m; else hi = m; }
   return at((lo + hi) / 2);
 }
 function perfect(spec) {
@@ -35,12 +36,13 @@ function poor(spec) {
 }
 
 const r = rng('test'), seen = {};
-for (let i = 0; i < 600; i++) {
+for (let i = 0; i < 2400; i++) {
   const kind = KINDS[i % KINDS.length], spec = makeRound(kind, r);
+  if (kind === 'halve') seen[spec.share === 50 ? 'a half' : 'a third'] = seen[spec.spin ? 'spinning' : 'still'] = 1;
   const tag = kind + ':' + (spec.name || spec.shape || spec.variant || spec.glass || spec.target);
   seen[tag] = (seen[tag] || 0) + 1;
   if (spec.pts) {
-    ok(Math.abs(area(spec.pts)) > .05, tag + ' has an area worth the name');
+    ok((kind === 'halve' ? netArea(spec) : Math.abs(area(spec.pts))) > .05, tag + ' has an area worth the name');
     ok(spec.pts.every(p => Math.abs(p[0]) <= 1 && Math.abs(p[1]) <= 1), tag + ' fits on the board');
   }
   if (kind === 'free' && spec.variant === 'line') ok([spec.a, spec.b].every(p => Math.abs(p[0]) <= .9 && Math.abs(p[1]) <= .9), 'the line fits on the board');
@@ -52,11 +54,13 @@ for (let i = 0; i < 600; i++) {
 for (const name of THING_NAMES) {
   ok(seen['halve:' + name], name + ' turns up to be cut');
   // No outline may cross itself: its area must be the same whichever way it is cut in two.
-  const pts = thing(name), whole = Math.abs(area(pts));
-  const spec = { kind: 'halve', pts };
+  const spec = { kind: 'halve', ...thing(name) }, whole = netArea(spec);
+  ok(spec.holes.every(h => h.every(p => shareOf({ pts: spec.pts }, p, [1, 0]) >= 0 && inside(spec.pts, p))), name + ' keeps its holes inside it');
   for (const a of [0, .7, 1.6, 2.4]) { const c = halvingCut(spec, a), res = scoreRound(spec, c); ok(res && Math.abs(res.a - 50) < .05, `${name} can be halved at angle ${a}`); }
   ok(whole > 0, name + ' has an area');
 }
+for (const k of ['a half', 'a third', 'spinning', 'still']) ok(seen[k], 'Halve it deals ' + k);
+ok(netArea({ kind: 'halve', ...thing('doughnut') }) < Math.abs(area(thing('doughnut').pts)) * .9, 'a hole weighs nothing');
 for (const g of GLASSES) ok(seen['pour:' + g], g + ' glass turns up');
 
 // Not attempts: these are handed back instead of marked.

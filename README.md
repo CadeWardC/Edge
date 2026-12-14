@@ -11,7 +11,8 @@ And six browser games that install as apps, behind one menu ([Arcade](Arcade/REA
 **[Warcamp](Warcamp/README.md)**, real-time strategy, **[Belay](Belay/README.md)**, climbers roped together on
 an endless wall, and **[Tight Rope](Tightrope/README.md)**, a balancing race along four ropes, and **[Holdout](Holdout/README.md)**, a zombie base defense with a
 truck to go scavenging in, and **[Whereabouts](Whereabouts/README.md)**, a map game: find the city before your friends do,
-all for 1 to 4 players, and **[Eyeball](Eyeball/README.md)**, six ten-second minigames of judging by eye, for one.
+and **[Eyeball](Eyeball/README.md)**, six ten-second minigames of judging by eye,
+all for 1 to 4 players.
 
 - **Papers:** import a PDF (or share one to Edge). DeepSeek writes two audios from two prompts you can edit: a light
   **introduction** (5–6 minutes) and an **in-depth recap** (15–16 minutes). Add, remove or change the audios in

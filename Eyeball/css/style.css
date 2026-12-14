@@ -49,7 +49,25 @@ dl { margin: 0; text-align: left; display: grid; gap: 6px; }
 dt { font-weight: 800; }
 dd { margin: 0; color: var(--dim); font-size: 14px; }
 
+#board { display: grid; gap: 3px; width: min(340px, 100%); padding: 8px 12px; border-radius: 14px; background: rgba(8, 38, 33, .82); border: 1px solid var(--line); font-size: 14px; font-variant-numeric: tabular-nums; }
+#board div, #lPlayers div { display: flex; align-items: center; gap: 8px; }
+#board i, #lPlayers i { width: 12px; height: 12px; border-radius: 50%; flex: none; }
+#board span { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 6.5em; }
+#board em { flex: 1; font-style: normal; color: var(--dim); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#board b { color: var(--gold); width: 2em; text-align: right; }
+#board u { text-decoration: none; color: var(--dim); width: 2.4em; text-align: right; }
+#board .me span { text-decoration: underline; text-underline-offset: 3px; }
+.code { margin: 0; font-size: 44px; font-weight: 900; letter-spacing: .22em; text-indent: .22em; color: var(--gold); }
+#lPlayers { display: grid; gap: 6px; justify-content: center; font-weight: 700; margin: 4px 0; }
+.row { display: flex; gap: 8px; }
+.row button { border: 1px solid var(--line); background: rgba(246, 236, 210, .08); border-radius: 14px; padding: 12px 18px; font-weight: 700; }
+input { font: inherit; color: var(--cream); background: rgba(246, 236, 210, .08); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; min-width: 0; -webkit-user-select: text; user-select: text; }
+#code { flex: 1; text-align: center; text-transform: uppercase; letter-spacing: .3em; font-weight: 800; }
+.as { display: flex; align-items: center; gap: 10px; color: var(--dim); font-size: 14px; text-align: left; white-space: nowrap; }
+.as input { flex: 1; }
+
 @media (max-height: 520px) {
+  #board { width: 250px; font-size: 12.5px; padding: 5px 9px; }
   #prompt { top: calc(max(8px, env(safe-area-inset-top)) + 2px); padding: 0 60px; }
   #prompt b { font-size: 17px; display: inline; margin-right: 8px; }
   #prompt span { display: inline; font-size: 13px; }
