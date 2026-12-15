@@ -251,7 +251,7 @@ function handle(m) {
     $('lStart').hidden = !room.host; $('lStart').disabled = n < 2;
     show('lobby');
   }
-  if (m.t === 'start') { room.totals = room.players.map(() => 0); start('room', m.seed); }
+  if (m.t === 'start') { room.totals = room.players.map(() => 0); start('room', null, m.seed); }
   if (m.t === 'reveal' && run && m.round === run.i && !room.revealed) reveal(m.answers);
   if (m.t === 'next' && run && m.round === run.i + 1) { run.i = m.round; if (run.i >= PER_GAME) endRoom(); else begin(); }
 }
