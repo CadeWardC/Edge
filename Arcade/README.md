@@ -10,6 +10,7 @@ The page at the top of the games site. It shows a card for each game; tapping on
 | `https://<user>.github.io/<repo>/Whereabouts/` | [Whereabouts](../Whereabouts/README.md), find the city on the map | `Whereabouts/` |
 | `https://<user>.github.io/<repo>/Eyeball/` | [Eyeball](../Eyeball/README.md), six minigames of judging by eye | `Eyeball/` |
 | `https://<user>.github.io/<repo>/FullLock/` | [Full Lock](../FullLock/README.md), racing and parking with a steering wheel | `FullLock/` |
+| `https://<user>.github.io/<repo>/Salvo/` | [Salvo](../Salvo/README.md), a turn-by-turn tank duel | `Salvo/` |
 
 `.github/workflows/games-pages.yml` publishes all of it with GitHub Pages whenever one of these folders changes on
 `main` (repository Settings › Pages › Source: **GitHub Actions**).
