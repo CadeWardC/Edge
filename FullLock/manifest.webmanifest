@@ -1,0 +1,18 @@
+{
+  "name": "Full Lock",
+  "short_name": "Full Lock",
+  "description": "A driving game with a real steering wheel: race four tracks or park in twenty tight spots, alone or against friends.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "any",
+  "background_color": "#14161c",
+  "theme_color": "#14161c",
+  "categories": ["games", "racing"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
