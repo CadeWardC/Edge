@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Salvo</title>
-<meta name="description" content="A tank duel: draw back, let go, and lob a shell over the hill. Six tanks, six guns and six maps, against the computer or your friends.">
+<meta name="description" content="A tank duel: draw back, let go, and lob a shell over the hill. Six tanks you can drive, twenty-four guns and six maps, against the computer or your friends.">
 <meta name="theme-color" content="#1d2430">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -26,10 +26,11 @@
 <p id="turn" hidden></p>
 <div id="foot" hidden>
   <p id="tip"></p>
+  <i id="fuel" hidden></i>
   <div class="row">
-    <button id="dashL" hidden>◀ Dash</button>
+    <button id="goL" aria-label="Drive left">◀</button>
     <button id="abil"></button>
-    <button id="dashR" hidden>Dash ▶</button>
+    <button id="goR" aria-label="Drive right">▶</button>
   </div>
 </div>
 
@@ -104,7 +105,8 @@
       <dt>Firing</dt><dd>On your turn, put a finger down anywhere, draw back the way a catapult is drawn, and let go. The further you draw, the harder the shot. Draw back only a little and let go to cancel.</dd>
       <dt>Wind</dt><dd>Shown at the top, and new every turn. It pushes a shell all the way down its flight.</dd>
       <dt>Tanks</dt><dd>Each has its own armour and one ability, used with the button at the bottom. An ability needs a few turns to be ready again.</dd>
-      <dt>Guns</dt><dd>Pick one for the whole fight: a plain shell, a heavy one, two at once, one that bounces, one that digs, or a fast flat one.</dd>
+      <dt>Driving</dt><dd>Hold ◀ or ▶ (or the arrow keys) to drive back and forth before you fire. The bar above the buttons is your fuel for this turn. A steep bank, steel or another tank stops you.</dd>
+      <dt>Guns</dt><dd>Pick one of twenty-four for the whole fight, with ‹ and › or from the full list: shells that split, bounce, roll, dig, burn, home in, heap up earth, shove tanks about, or carry your tank with them.</dd>
       <dt>The ground</dt><dd>Every shell blows a hole. Dig a tank's cover away, or dig it into a pit.</dd>
       <dt>Maps</dt><dd>Steel that stops shells, fuel drums that go up, ice that shells skip off, low gravity, lava, and rocks from the sky.</dd>
     </dl>

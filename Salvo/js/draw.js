@@ -14,6 +14,8 @@ function tank(g, S, t, i, angle, now) {
   if (t.alive) { g.save(); g.translate(0, -9 - L.h); g.rotate(angle); g.fillStyle = dark(col, .55); g.fillRect(0, -L.thick / 2, L.barrel, L.thick); g.fillRect(L.barrel - 4, -L.thick / 2 - 1.5, 4, L.thick + 3); g.restore(); }
   g.fillStyle = col; g.beginPath(); g.roundRect(-L.w / 2, -9 - L.h, L.w, L.h, 4); g.fill();
   g.fillStyle = dark(col, .75); g.beginPath(); g.arc(0, -9 - L.h, L.dome, Math.PI, TAU); g.fill();
+  if (t.alive && t.rot) for (let k = 0; k < 4; k++) { const a = (now / 700 + k / 4) % 1; g.fillStyle = `rgba(123,224,123,${.9 * (1 - a)})`; g.beginPath(); g.arc(Math.sin(k * 5) * L.w * .4, -12 - a * 30, 2 + 2 * a, 0, TAU); g.fill(); }
+  if (t.alive && t.jam) { g.strokeStyle = `rgba(79,216,255,${.5 + .4 * Math.sin(now / 80)})`; g.lineWidth = 2; g.setLineDash([4, 5]); g.beginPath(); g.arc(0, -14, L.w * .7, 0, TAU); g.stroke(); g.setLineDash([]); }
   if (t.brace) { g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = 2.5; g.beginPath(); g.arc(0, -14, L.w * .75, Math.PI * 1.05, Math.PI * 1.95); g.stroke(); }
   if (!t.alive) for (let k = 0; k < 3; k++) { const a = (now / 900 + k / 3) % 1; g.fillStyle = `rgba(40,40,46,${.5 * (1 - a)})`; g.beginPath(); g.arc(Math.sin(k * 9 + a * 3) * 6, -24 - a * 46, 5 + a * 9, 0, TAU); g.fill(); }
   g.restore();
@@ -42,7 +44,7 @@ export function draw(g, vw, vh, S, cam, shot, fx, aim, barrels, now) {
   for (const f of S.fires) for (let x = f.x - f.r + 6; x < f.x + f.r; x += 11) { const y = groundAt(S, x), h = 14 + 9 * Math.sin(now / 90 + x); g.fillStyle = '#ff7a1a'; g.beginPath(); g.moveTo(x - 6, y); g.lineTo(x, y - h); g.lineTo(x + 6, y); g.fill(); g.fillStyle = '#ffd23f'; g.beginPath(); g.moveTo(x - 3, y); g.lineTo(x, y - h * .5); g.lineTo(x + 3, y); g.fill(); }
   S.tanks.forEach((t, i) => tank(g, S, t, i, barrels[i], now));
   if (aim && aim.pts) { g.fillStyle = 'rgba(255,255,255,.9)'; aim.pts.forEach((p, j) => { g.beginPath(); g.arc(p[0], p[1], Math.max(1.2, 3.2 - j * .04), 0, TAU); g.fill(); }); }
-  if (shot) for (const p of shot.ps) if (p.delay <= 0) { g.fillStyle = p.rock ? '#ff8a2b' : '#1b1c20'; g.beginPath(); g.arc(p.x, p.y, p.rock ? 9 : 4.5, 0, TAU); g.fill(); g.strokeStyle = p.rock ? '#ffd23f' : '#fff'; g.lineWidth = 1.5; g.stroke(); }
+  if (shot) for (const p of shot.ps) if (p.delay <= 0) { g.fillStyle = p.rock ? '#ff8a2b' : (p.g && p.g.tint) || '#1b1c20'; g.beginPath(); g.arc(p.x, p.y, p.rock ? 9 : Math.max(3, Math.min(7, p.r / 9)), 0, TAU); g.fill(); g.strokeStyle = p.rock ? '#ffd23f' : '#fff'; g.lineWidth = 1.5; g.stroke(); }
   for (const e of fx) {
     const a = e.age / e.life;
     if (e.k === 'boom') { g.fillStyle = `rgba(255,${200 - 120 * a | 0},40,${1 - a})`; g.beginPath(); g.arc(e.x, e.y, e.r * (.35 + .75 * a), 0, TAU); g.fill(); g.strokeStyle = `rgba(255,255,255,${.8 * (1 - a)})`; g.lineWidth = 3; g.stroke(); }

@@ -6,7 +6,7 @@ import { hostRoom, joinRoom, makeCode } from './net.js';
 
 const $ = id => document.getElementById(id);
 const cv = $('c'), g = cv.getContext('2d');
-const TURN_TIME = 45, BOTS = ['Otto', 'Vera', 'Mika'], LEVELS = ['Easy', 'Normal', 'Hard'];
+const TURN_TIME = 45, TIP = 'Draw back anywhere and let go to fire. ◀ ▶ drive.', BOTS = ['Otto', 'Vera', 'Mika'], LEVELS = ['Easy', 'Normal', 'Hard'];
 
 const KEY = 'salvo.v1';
 const store = Object.assign({ sound: true, name: '', tank: 0, gun: 0, map: -1, level: 1, foes: 1, wins: 0 }, (() => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch { return {}; } })());
@@ -49,22 +49,20 @@ function begin(mode, mapNo, picks, seed, level) {
 }
 function startTurn() {
   const s = G.s;
-  G.aim = null; G.dash = false;
+  G.aim = null; G.dash = false; G.go = 0; G.unsent = false;
   if (s.over !== null) return gameOver();
   const i = s.turn, t = s.tanks[i];
   G.phase = mine(i) ? 'aim' : G.mode === 'cpu' ? 'bot' : 'wait';
   G.clock = TURN_TIME;
   $('turn').textContent = G.mode === 'hot' ? t.name + '’s turn' : mine(i) ? 'Your turn' : t.name + '’s turn';
-  $('tip').textContent = G.phase === 'aim' ? 'Draw back anywhere and let go to fire.' : '';
+  $('tip').textContent = G.phase === 'aim' ? TIP : '';
   paintBars(); paintAbility();
   if (G.phase === 'aim') beep(620, .08);
   if (G.phase === 'bot') { // the computer takes a moment, swings its gun round, and fires
     const game = G;
     setTimeout(() => {
       if (G !== game || G.phase !== 'bot') return;
-      const p = S.plan(s, i, G.level);
-      if (p.ability) ability(i, p.dir);
-      G.botAim = { angle: p.angle, power: p.power, t: .7 };
+      G.botAim = { ...S.plan(s, i, G.level), t: .7 };
     }, 700);
   }
   pump();
@@ -75,11 +73,21 @@ function paintBars() {
 }
 function paintAbility() {
   const s = G.s, i = s.turn, t = s.tanks[i], kind = S.TANKS[t.tank], b = $('abil'), me = G.phase === 'aim';
-  b.hidden = !me; $('dashL').hidden = $('dashR').hidden = !(me && G.dash);
+  b.hidden = !me; paintFuel();
   if (!me) return;
   b.className = t.armed || t.sight || t.brace ? 'armed' : t.cd ? '' : 'ready';
   b.disabled = t.cd > 0;
   b.textContent = t.armed ? kind.abil + ' loaded' : t.sight ? 'Sight on' : t.brace ? 'Braced' : t.cd ? `${kind.abil} in ${t.cd}` : kind.abil;
+}
+// The two driving buttons and the fuel left for this turn. With a dash ready to go, they choose its direction.
+function paintFuel() {
+  const t = G.s.tanks[G.s.turn], me = G.phase === 'aim', L = $('goL'), R = $('goR');
+  L.hidden = R.hidden = $('fuel').hidden = !me;
+  if (!me) return;
+  L.className = R.className = G.dash ? 'dash' : '';
+  L.textContent = G.dash ? '◀ Dash' : '◀'; R.textContent = G.dash ? 'Dash ▶' : '▶';
+  L.disabled = R.disabled = !G.dash && t.fuel < 1;
+  $('fuel').style.setProperty('--w', 100 * t.fuel / S.TANKS[t.tank].fuel + '%');
 }
 // What the rules say happened, shown: bangs, numbers floating off tanks, and sounds.
 function effects(ev) {
@@ -89,16 +97,22 @@ function effects(ev) {
     else if (e.e === 'hurt') { const [x, y] = S.tankAt(s, s.tanks[e.i]); G.fx.push({ k: 'num', x, y, text: '−' + e.d, colour: '#ff8a80', big: e.d >= 30, age: 0, life: 1.3 }); if (e.dead) beep(90, .6, .25, 'square', 30); }
     else if (e.e === 'mend') { const [x, y] = S.tankAt(s, s.tanks[e.i]); G.fx.push({ k: 'num', x, y, text: '+' + e.d, colour: '#8ff09a', age: 0, life: 1.3 }); beep(520, .2); }
     else if (e.e === 'abil') { const [x, y] = S.tankAt(s, s.tanks[e.i]); G.fx.push({ k: 'num', x, y, text: e.name, colour: '#ffd23f', age: 0, life: 1.2 }); beep(700, .12); }
+    else if (e.e === 'note') { const [x, y] = S.tankAt(s, s.tanks[e.i]); G.fx.push({ k: 'num', x, y: y - 20, text: e.text, colour: '#9fe8ff', age: 0, life: 1.4 }); }
+    else if (e.e === 'warp') { const [x, y] = S.tankAt(s, s.tanks[e.i]); G.fx.push({ k: 'boom', x, y, r: 30, age: 0, life: .35 }); beep(300, .25, .15, 'sine', 1200); }
     else if (e.e === 'skip' || e.e === 'split') beep(900, .06, .08);
   }
   if (ev.length) paintBars();
 }
+// Tell the others where this phone's tank has driven to.
+function told(i) { if (room && G.unsent && mine(i)) { const t = G.s.tanks[i]; act({ k: 'move', i, x: t.x, fuel: t.fuel }); } G.unsent = false; G.sentAt = performance.now(); }
 function ability(i, dir) {
+  told(i);
   effects(S.useAbility(G.s, i, dir));
   if (room && mine(i)) act({ k: 'abil', i, dir });
   G.dash = false; paintAbility();
 }
 function fire(i, angle, power) {
+  G.go = 0; told(i);
   if (room && mine(i)) act({ k: 'shot', i, angle, power });
   launch(S.startShot(G.s, i, angle, power), mine(i) || G.mode === 'cpu');
   G.barrels[i] = angle;
@@ -156,7 +170,7 @@ const release = e => {
   finger = null;
   if (!G || G.phase !== 'aim') return;
   const a = G.aim; G.aim = null;
-  if (a && a.power >= .12 && e.type === 'pointerup') fire(a.i, a.angle, a.power); else $('tip').textContent = 'Draw back anywhere and let go to fire.';
+  if (a && a.power >= .12 && e.type === 'pointerup') fire(a.i, a.angle, a.power); else $('tip').textContent = TIP;
 };
 cv.addEventListener('pointerup', release); cv.addEventListener('pointercancel', release);
 $('abil').onclick = () => {
@@ -166,16 +180,35 @@ $('abil').onclick = () => {
   if (kind.abil === 'Dash') { G.dash = !G.dash; return paintAbility(); }
   ability(i, 0);
 };
-$('dashL').onclick = () => G && G.phase === 'aim' && ability(G.s.turn, -1);
-$('dashR').onclick = () => G && G.phase === 'aim' && ability(G.s.turn, 1);
+// Driving: hold ◀ or ▶, or an arrow key. With a dash ready, a tap picks which way it goes.
+const go = dir => { if (!G || G.phase !== 'aim') return; if (G.dash) return ability(G.s.turn, dir); G.go = dir; };
+const halt = dir => { if (G && G.go === dir) { G.go = 0; if (G.phase === 'aim') told(G.s.turn); } };
+for (const [id, dir] of [['goL', -1], ['goR', 1]]) {
+  const b = $(id);
+  b.addEventListener('pointerdown', e => { e.preventDefault(); try { b.setPointerCapture(e.pointerId); } catch { /* gone already */ } go(dir); });
+  for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture']) b.addEventListener(ev, () => halt(dir));
+  b.addEventListener('contextmenu', e => e.preventDefault());
+}
+const keyDir = e => e.target.tagName === 'INPUT' ? 0 : e.key === 'ArrowLeft' || e.key === 'a' ? -1 : e.key === 'ArrowRight' || e.key === 'd' ? 1 : 0;
+addEventListener('keydown', e => { const d = keyDir(e); if (d && !e.repeat) go(d); });
+addEventListener('keyup', e => { const d = keyDir(e); if (d) halt(d); });
 
 // ---- the garage, and setting up a fight ----
 function garage(el, pick, changed) {
+  let all = false; // the whole list of guns, open or shut
+  const n = S.GUNS.length;
   const paint = () => {
-    el.innerHTML = `<h3>Tank</h3><div class="pick">${S.TANKS.map((t, i) => `<button data-t="${i}" class="${i === pick.tank ? 'sel' : ''}">${t.name}</button>`).join('')}</div><p>${S.TANKS[pick.tank].hp} armour. ${S.TANKS[pick.tank].what}</p>` +
-      `<h3>Gun</h3><div class="pick">${S.GUNS.map((t, i) => `<button data-g="${i}" class="${i === pick.gun ? 'sel' : ''}">${t.name}</button>`).join('')}</div><p>${S.GUNS[pick.gun].what}</p>`;
+    const tk = S.TANKS[pick.tank], gun = S.GUNS[pick.gun];
+    el.innerHTML = `<h3>Tank</h3><div class="pick">${S.TANKS.map((t, i) => `<button data-t="${i}" class="${i === pick.tank ? 'sel' : ''}">${t.name}</button>`).join('')}</div><p>${tk.hp} armour, drives ${tk.fuel / 10} m a turn. ${tk.what}</p>` +
+      `<h3>Gun</h3><div class="step"><button data-step="-1" aria-label="The gun before">‹</button><button class="name" data-all="1">${gun.name}<small>${pick.gun + 1} of ${n} · ${all ? 'hide the list' : 'see them all'}</small></button><button data-step="1" aria-label="The next gun">›</button></div><p>${gun.what}</p>` +
+      (all ? `<div class="pick">${S.GUNS.map((t, i) => `<button data-g="${i}" class="${i === pick.gun ? 'sel' : ''}">${t.name}</button>`).join('')}</div>` : '');
   };
-  el.onclick = e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.t) pick.tank = +b.dataset.t; else pick.gun = +b.dataset.g; paint(); changed && changed(); };
+  el.onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (b.dataset.all) { all = !all; return paint(); }
+    if (b.dataset.t) pick.tank = +b.dataset.t; else if (b.dataset.step) pick.gun = (pick.gun + +b.dataset.step + n) % n; else pick.gun = +b.dataset.g;
+    paint(); changed && changed();
+  };
   paint();
 }
 const mapName = n => n < 0 ? 'Map: a surprise' : 'Map: ' + S.MAPS[n].name;
@@ -214,7 +247,7 @@ for (const b of document.querySelectorAll('.back')) b.onclick = () => show('menu
 //   room: { host, code, me, players: [{ name, tank, gun, gone }], map }  and on the host: net, conns
 // To the host:    hi { name, tank, gun }   pick { tank, gun }   act { a }
 // From the host:  lobby { code, players, map, you }   start { seed, map }   act { a }   no { why }
-// An act is one of: abil { i, dir }   shot { i, angle, power }   rock { seed }   state { snap, ev }
+// An act is one of: move { i, x, fuel }   abil { i, dir }   shot { i, angle, power }   rock { seed }   state { snap, ev }
 const tidy = name => String(name || '').replace(/\s+/g, ' ').trim().slice(0, 12) || 'Gunner';
 const fMsg = t => { $('fMsg').textContent = t; };
 const here = () => room.players.filter(p => !p.gone);
@@ -265,7 +298,7 @@ function hostConn(conn) {
       who = room.players.length; room.players.push({ name: tidy(m.name), tank: okPick(m) ? m.tank : 0, gun: okPick(m) ? m.gun : 0 }); room.conns.set(who, conn); toLobby();
     } else if (who < 0) return;
     else if (m.t === 'pick' && okPick(m) && !room.playing) { room.players[who].tank = m.tank; room.players[who].gun = m.gun; toLobby(); }
-    else if (m.t === 'act' && m.a && G && G.s.turn === who) { for (const [i, c] of room.conns) if (i !== who) c.send(m); handle(m); } // only the player whose turn it is
+    else if (m.t === 'act' && m.a && G && G.s.turn === who && (m.a.i === undefined || m.a.i === who)) { for (const [i, c] of room.conns) if (i !== who) c.send(m); handle(m); } // only the player whose turn it is
   };
   conn.onclose = () => {
     if (room !== at || who < 0) return;
@@ -309,7 +342,8 @@ function handle(m) {
 function pump() {
   while (G && G.phase === 'wait' && G.queue.length) {
     const a = G.queue.shift(), s = G.s;
-    if (a.k === 'abil') effects(S.useAbility(s, a.i, a.dir));
+    if (a.k === 'move') { const t = s.tanks[a.i]; if (t && Number.isFinite(+a.x)) { t.x = S.clamp(+a.x, 40, S.W - 40); t.fuel = Math.max(0, +a.fuel || 0); } }
+    else if (a.k === 'abil') effects(S.useAbility(s, a.i, a.dir));
     else if (a.k === 'shot') { G.barrels[a.i] = a.angle; launch(S.startShot(s, a.i, +a.angle, S.clamp(+a.power, 0, 1)), false); beep(220, .18, .2, 'square', 70); }
     else if (a.k === 'rock') { s.seed = a.seed; launch(S.startMeteor(s), false); }
     else if (a.k === 'state') { S.restore(s, a.snap); effects(a.ev || []); startTurn(); }
@@ -332,9 +366,20 @@ function frame(now) {
     }
   } else if (G.phase === 'hold' && G.shot) { G.hold -= dt; if (G.hold <= 0) landed(); }
   if (G.phase === 'bot' && G.botAim) { // the computer's gun swings to its aim, then it fires
-    const b = G.botAim, i = s.turn; b.t -= dt;
-    G.barrels[i] += (b.angle - G.barrels[i]) * Math.min(1, dt * 8);
-    if (b.t <= 0) { G.botAim = null; fire(i, b.angle, b.power); }
+    const b = G.botAim, i = s.turn;
+    if (b.move) { if (!S.drive(s, i, b.move, 140 * dt)) b.move = 0; } // out of the fire first
+    else {
+      if (b.ability) { b.ability = false; ability(i, b.dir); }
+      b.t -= dt; G.barrels[i] += (b.angle - G.barrels[i]) * Math.min(1, dt * 8);
+      if (b.t <= 0) { G.botAim = null; fire(i, b.angle, b.power); }
+    }
+  }
+  if (G.phase === 'aim' && G.go && S.drive(s, s.turn, G.go, 110 * dt)) { // driving, with a thumb on ◀ or ▶
+    const i = s.turn, a = G.aim;
+    G.unsent = true; paintFuel();
+    if (a) a.pts = S.preview(s, i, a.angle, a.power, s.tanks[i].sight);
+    if (now - (G.hum || 0) > 90) { G.hum = now; beep(70, .09, .05, 'sawtooth'); }
+    if (now - (G.sentAt || 0) > 120) told(i);
   }
   if (room && G.phase === 'aim') { // nobody is kept waiting for ever
     const was = Math.ceil(G.clock); G.clock -= dt;
@@ -368,5 +413,5 @@ function frame(now) {
   }
 }
 resize(); show('menu'); requestAnimationFrame(frame);
-if (new URLSearchParams(location.search).has('test')) window.SV = { get G() { return G; }, S, fire, ability, store }; // for the automated checks
+if (new URLSearchParams(location.search).has('test')) window.SV = { get G() { return G; }, S, fire, ability, go, halt, store }; // for the automated checks
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname))) navigator.serviceWorker.register('sw.js').catch(() => {});

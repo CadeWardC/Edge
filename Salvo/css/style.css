@@ -22,6 +22,10 @@ button { font: inherit; color: inherit; cursor: pointer; }
 #tip { margin: 0; font-size: 13.5px; font-weight: 600; text-align: center; text-shadow: 0 1px 4px rgba(0, 0, 0, .9); }
 #foot .row { width: min(360px, 100%); justify-content: center; }
 #foot button { pointer-events: auto; border: 1px solid var(--line); background: rgba(20, 24, 32, .82); border-radius: 14px; padding: 12px 14px; font-weight: 800; }
+#foot #goL, #foot #goR { flex: 0 0 64px; font-size: 18px; padding: 10px 0; touch-action: none; }
+#foot #goL.dash, #foot #goR.dash { flex: 1; font-size: inherit; background: var(--gold); color: #1a1708; border-color: transparent; }
+#fuel { width: min(360px, 100%); height: 5px; border-radius: 3px; background: rgba(20, 24, 32, .7); overflow: hidden; }
+#fuel::after { content: ""; display: block; height: 100%; width: var(--w, 100%); background: var(--gold); border-radius: 3px; }
 #abil.ready { background: var(--gold); color: #1a1708; border-color: transparent; }
 #abil.armed { background: var(--red); color: #1c0806; border-color: transparent; }
 
@@ -45,6 +49,10 @@ button:active:not(:disabled) { transform: translateY(1px); }
 .garage .pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 .garage .pick button { border: 1px solid var(--line); background: rgba(255, 255, 255, .07); border-radius: 12px; padding: 8px 4px; font-weight: 800; font-size: 13.5px; }
 .garage .pick button.sel { background: var(--gold); color: #1a1708; border-color: transparent; }
+.garage .step { display: grid; grid-template-columns: 48px 1fr 48px; gap: 6px; align-items: stretch; }
+.garage .step button { border: 1px solid var(--line); background: rgba(255, 255, 255, .07); border-radius: 12px; padding: 6px 4px; font-weight: 800; font-size: 20px; line-height: 1; }
+.garage .step button.name { font-size: 15px; background: var(--gold); color: #1a1708; border-color: transparent; }
+.garage .step small { display: block; font-size: 11px; font-weight: 700; opacity: .7; margin-top: 2px; }
 .garage p { margin: 0; color: var(--dim); font-size: 13px; min-height: 2.8em; }
 .rows { display: grid; gap: 5px; font-variant-numeric: tabular-nums; }
 .rows:empty { display: none; }
@@ -68,4 +76,5 @@ dd { margin: 0; color: var(--dim); font-size: 14px; }
   #turn { top: calc(max(8px, env(safe-area-inset-top)) + 108px); }
   #foot { align-items: flex-end; }
   #foot .row { width: auto; }
+  #fuel { width: 200px; }
 }

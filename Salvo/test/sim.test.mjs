@@ -19,6 +19,7 @@ for (let m = 0; m < S.MAPS.length; m++) for (let n = 2; n <= 4; n++) {
   let turns = 0;
   for (; G.over === null && turns < 400; turns++) {
     const i = G.turn, p = S.plan(G, i, 1 + (i % 2), r);
+    if (p.move) S.drive(G, i, p.move, G.tanks[i].fuel);
     if (p.ability) S.useAbility(G, i, p.dir);
     run(G, S.startShot(G, i, p.angle, p.power));
     if (S.MAPS[m].meteors && r() < S.MAPS[m].meteors) run(G, S.startMeteor(G));
@@ -30,14 +31,71 @@ for (let m = 0; m < S.MAPS.length; m++) for (let n = 2; n <= 4; n++) {
   games++; turnsAll += turns;
 }
 
+// Every gun fights a duel against itself, and it comes to an end.
+for (let gun = 0; gun < S.GUNS.length; gun++) {
+  const m = gun % S.MAPS.length, G = S.newGame(m, [{ name: 'A', tank: gun % S.TANKS.length, gun }, { name: 'B', tank: (gun + 3) % S.TANKS.length, gun }], 'gun' + gun);
+  let turns = 0;
+  for (; G.over === null && turns < 400; turns++) {
+    const i = G.turn, p = S.plan(G, i, 2, r);
+    if (p.move) S.drive(G, i, p.move, G.tanks[i].fuel);
+    if (p.ability) S.useAbility(G, i, p.dir);
+    run(G, S.startShot(G, i, p.angle, p.power));
+    S.endTurn(G);
+  }
+  ok(G.over !== null, `${S.GUNS[gun].name}: a duel with it ends (${turns} turns)`);
+  if (process.argv.includes('-v')) console.log(S.GUNS[gun].name.padEnd(12), turns, 'turns');
+  games++; turnsAll += turns;
+}
+
 // A duel on flat ground to check each rule on its own.
 const flat = (tank = 0, gun = 0, map = 0) => { const G = S.newGame(map, [{ name: 'A', tank, gun }, { name: 'B', tank: 0, gun: 0 }], 'flat'); G.ground.fill(600); G.wind = 0; return G; };
 const lob = (G, power = .7) => run(G, S.startShot(G, 0, S.GUNS[G.tanks[0].gun].flat ? -.1 : -Math.PI / 4, power));
 for (let gun = 0; gun < S.GUNS.length; gun++) {
   const G = flat(0, gun), ev = lob(G), booms = ev.filter(e => e.e === 'boom');
-  ok(booms.length === (S.GUNS[gun].count || 1), S.GUNS[gun].name + ': each shell goes off once');
-  ok(Math.max(...G.ground) > 600, S.GUNS[gun].name + ': leaves a crater');
-  ok(ev.filter(e => e.e === 'skip').length === (S.GUNS[gun].bounce || 0), S.GUNS[gun].name + ': bounces as often as it should');
+  const g = S.GUNS[gun], want = (g.count || 1) * (g.fan || 1) * (g.split || 1) * (1 + (g.thump || 0)) + (g.burst || 0) + (g.strike || 0);
+  ok(booms.length === want, `${g.name}: goes off ${want} times (${booms.length})`);
+  ok(g.mound ? Math.min(...G.ground) < 600 : Math.max(...G.ground) > 600, g.name + (g.mound ? ': heaps up a hill' : ': leaves a crater'));
+  ok(ev.filter(e => e.e === 'skip').length === (g.bounce || 0) + (g.roll ? 1 : 0), g.name + ': bounces as often as it should');
+  ok(G.tanks.every(t => t.x >= 40 && t.x <= S.W - 40 && Number.isFinite(t.hp)), g.name + ': leaves the tanks on the map');
+}
+ok(new Set(S.GUNS.map(g => g.id)).size === S.GUNS.length && S.GUNS.every(g => g.name && g.what && g.dmg > 0 && g.r > 0), 'every gun has its own id, a name and a line about it');
+{ // what the new shells do, each dropped on or beside tank B
+  const gunNo = id => S.GUNS.findIndex(g => g.id === id);
+  const drop = (id, dx = 0, tweak) => { const G = flat(0, gunNo(id)); if (tweak) tweak(G); const b = G.tanks[1], g = S.GUNS[gunNo(id)];
+    const ev = run(G, { by: 0, ps: [{ x: b.x + dx, y: 300, vx: 0, vy: 300, dmg: g.dmg, r: g.r, bounce: 0, dig: 0, flat: 1, by: 0, delay: 0, age: 1, g, fire: !!g.fire, pierce: 0, thump: 0 }], later: [], t: 0, done: false }); return [G, ev]; };
+  let [G] = drop('needle'); ok(G.tanks[1].hp === 130 - Math.round(S.GUNS[gunNo('needle')].dmg * 1.15), 'Needle: a direct hit is terrible');
+  [G] = drop('needle', 26); ok(G.tanks[1].hp >= 130 - 12, 'Needle: a near miss is next to nothing');
+  [G] = drop('fire'); ok(G.fires.length === 1, 'Firebomb leaves a fire');
+  [G] = drop('mud', 0); ok(S.groundAt(G, G.tanks[1].x) < 560, 'Mudslinger lifts the tank it lands by');
+  [G] = drop('thumper', -30); ok(G.tanks[1].x > 1450 + 40, 'Thumper shoves a tank away from the blast');
+  [G] = drop('leech', 0, G => { G.tanks[0].hp = 50; }); ok(G.tanks[0].hp === 50 + Math.round((130 - G.tanks[1].hp) * .6), 'Leech mends the tank that fired it');
+  [G] = drop('emp', 20); ok(G.tanks[1].jam, 'Jammer jams a tank'); S.endTurn(G); ok(G.turn === 1 && G.tanks[1].fuel === 0 && !S.canUse(G, 1) && !G.tanks[1].jam, 'a jammed tank has no fuel and no trick for a turn');
+  S.endTurn(G); S.endTurn(G); ok(G.tanks[1].fuel === S.TANKS[0].fuel && S.canUse(G, 1), 'and is itself again the turn after');
+  [G] = drop('acid', 20); let hp = G.tanks[1].hp; S.endTurn(G); ok(G.tanks[1].hp === hp - 7 && G.tanks[1].rot === 2, 'Corroder eats armour when the turn comes');
+  for (let k = 0; k < 8; k++) S.endTurn(G); ok(G.tanks[1].hp === hp - 21 && G.tanks[1].rot === 0, 'for three turns and no more');
+  [G] = drop('jump', -300); ok(Math.abs(G.tanks[0].x - (G.tanks[1].x - 300)) < 1, 'Jump jet brings the tank to where it lands');
+  [G] = drop('jump', 0); ok(Math.abs(G.tanks[0].x - G.tanks[1].x) >= 44, 'but not on top of another tank');
+  let ev; [G, ev] = drop('strike', -400); ok(ev.filter(e => e.e === 'boom').length === 5, 'Air strike: a flare and four bombs');
+  [G, ev] = drop('pop', -400); ok(ev.filter(e => e.e === 'boom').length === 5, 'Popcorn: one bang and four bomblets');
+  // a seeker bends towards its target; a piercer goes through a hill that stops a cannon; a roller runs downhill
+  const reachOf = id => { const G = flat(0, gunNo(id)); G.tanks[1].x = 1000; return S.tryShot(G, 0, -Math.PI / 4, .55).first[0]; };
+  ok(Math.abs(reachOf('seeker') - 1000) < Math.abs(reachOf('cannon') - 1000) - 30, 'Seeker lands nearer its target than a plain shell would');
+  const hill = id => { const G = flat(0, gunNo(id)); for (let c = 180; c <= 200; c++) G.ground[c] = 420; return S.tryShot(G, 0, -.25, .9); };
+  ok(hill('cannon').dealt[1] === 0 && hill('piercer').first[0] > 800, 'Piercer bores through a wall of earth that stops a cannon');
+  G = flat(0, gunNo('roller')); for (let c = 0; c < S.NC; c++) G.ground[c] = 500 + c * .5; G.tanks[1].x = 1400;
+  ok(S.tryShot(G, 0, -Math.PI / 4, .6).dealt[1] > 20, 'Roller rolls down the slope into the tank at the bottom');
+}
+{ // driving
+  let G = flat(); const x = G.tanks[0].x, fuel = S.TANKS[0].fuel;
+  ok(S.drive(G, 0, 1, 30) === 30 && G.tanks[0].x === x + 30 && G.tanks[0].fuel === fuel - 30, 'a tank drives forward on its fuel');
+  S.drive(G, 0, -1, 30); ok(G.tanks[0].x === x && G.tanks[0].fuel === fuel - 60, 'and back again');
+  ok(S.drive(G, 0, 1, 500) === fuel - 60 && G.tanks[0].fuel === 0 && S.drive(G, 0, 1, 10) === 0, 'until the fuel is gone');
+  S.endTurn(G); S.endTurn(G); ok(G.tanks[0].fuel === fuel, 'and there is more next turn');
+  G = flat(); for (let c = 50; c < 60; c++) G.ground[c] = 500; ok(S.drive(G, 0, 1, 70) < 60, 'a steep bank stops it');
+  G = flat(); G.tanks[0].x = 50; ok(S.drive(G, 0, -1, 70) === 10, 'and so does the edge of the map');
+  G = flat(); G.tanks[1].x = G.tanks[0].x + 60; ok(S.drive(G, 0, 1, 70) === 16, 'and another tank');
+  G = flat(0, 0, 5); G.ground.fill(S.MAPS[5].lava); for (let c = 0; c < 70; c++) G.ground[c] -= (70 - c) * 2; G.tanks[1].x = 300; G.turn = 1;
+  ok(S.plan(G, 1, 2, r).move === -1, 'the computer drives out of the lava');
 }
 { // a direct hit, and bracing against one
   const G = flat(), hitAt = pw => S.tryShot(G, 0, -Math.PI / 4, pw).dealt[1];
