@@ -7,12 +7,13 @@ This repo also holds **[Shuō 说](Shuo/README.md)**, a separate app for learnin
 useful verbs: cover-and-recall, word quizzes, spaced review, optional sentence practice, listening and conversation
 (`shuo-build-N` releases).
 
-And six browser games that install as apps, behind one menu ([Arcade](Arcade/README.md)):
+And seven browser games that install as apps, behind one menu ([Arcade](Arcade/README.md)):
 **[Warcamp](Warcamp/README.md)**, real-time strategy, **[Belay](Belay/README.md)**, climbers roped together on
 an endless wall, **[Whereabouts](Whereabouts/README.md)**, a map game: find the city before your friends do,
 **[Eyeball](Eyeball/README.md)**, six ten-second minigames of judging by eye, **[Full Lock](FullLock/README.md)**,
-racing and parking with a steering wheel, pedals and a gearbox, and **[Salvo](Salvo/README.md)**, a tank duel
-of drawn-back shots, all for 1 to 4 players.
+racing and parking with a steering wheel, pedals and a gearbox, **[Salvo](Salvo/README.md)**, a tank duel
+of drawn-back shots, and **[Overrun](Overrun/README.md)**, four survivors against the horde over fifty chapters,
+all for 1 to 4 players.
 
 - **Papers:** import a PDF (or share one to Edge). DeepSeek writes two audios from two prompts you can edit: a light
   **introduction** (5–6 minutes) and an **in-depth recap** (15–16 minutes). Add, remove or change the audios in
