@@ -25,6 +25,10 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSMicrophoneUsageDescription: Shuō listens to your Mandarin to understand you and check your tones.
         NSSpeechRecognitionUsageDescription: Shuō can use the iPhone's speech recognition for Mandarin until its own model is downloaded.
+        NSLocalNetworkUsageDescription: Shuō streams videos from your Nextcloud or WebDAV server when it is on your home network.
+        # a home server on the local network (or Tailscale) may not have HTTPS
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
         UIBackgroundModes:
           - audio
         UIFileSharingEnabled: true
