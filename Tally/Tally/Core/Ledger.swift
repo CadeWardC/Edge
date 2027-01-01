@@ -5,6 +5,8 @@ struct Ledger: Codable {
     var accounts: [Account] = []
     var transactions: [Transaction] = []
     var rules: [String: Category] = [:]
+    /// Optional, so that files saved before there was a plan still open.
+    var plan: Plan?
 
     struct Added: Equatable {
         var new = 0

@@ -35,6 +35,13 @@ final class Store: ObservableObject {
     @Published var batch: ImportBatch?
     @Published var message: String?
 
+    /// The demo stands still on one day.
+    var fixedToday: Day?
+    var today: Day {
+        let c = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day], from: Date())
+        return fixedToday ?? Day(year: c.year ?? 0, month: c.month ?? 0, day: c.day ?? 0) ?? Day(year: 2000, month: 1, day: 1)!
+    }
+
     private var saves = true
     private let file: URL = {
         let folder = URL.applicationSupportDirectory
@@ -233,6 +240,8 @@ final class Store: ObservableObject {
             if let i = ledger.transactions.firstIndex(where: { $0.id == t.id }) { ledger.transactions[i].chosen = nil }
         }
     }
+
+    func set(plan: Plan?) { change { $0.plan = plan } }
 
     func rename(_ account: Account, to name: String) {
         let name = name.trimmingCharacters(in: .whitespaces)

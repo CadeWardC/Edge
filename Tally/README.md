@@ -20,6 +20,13 @@ What was left out is listed at the bottom of the month. Tap any transaction to c
 everything from the same place. Money sent to people (Zelle, Venmo) counts as spending. Transfers to a broker are left
 out.
 
+## Left to spend
+
+Set how much you want to save each month and Tally shows what is left to spend: income, less the goal, less what you
+spent, and how much that is per day. Until the month's pay is all in, it can count on an expected income instead. A
+month that is over shows whether you met the goal. Moving money to a savings account is not spending, so it does not
+use up the budget.
+
 ## Files it reads
 
 Any CSV with a date, a description and an amount (or separate columns for money in and out). Written for the exports of

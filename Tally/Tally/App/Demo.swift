@@ -52,6 +52,8 @@ enum Demo {
             return
         }
         store.add(pending)
+        store.fixedToday = Day(year: 2026, month: 12, day: 20)
+        store.set(plan: Plan(save: 1500_00, expectedIncome: nil))
         if CommandLine.arguments.contains("-transactions") { store.tab = .transactions }
         if CommandLine.arguments.contains("-accounts") { store.tab = .accounts }
     }

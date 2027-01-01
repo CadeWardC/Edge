@@ -49,7 +49,7 @@ struct AccountsView: View {
                 Button("Delete", role: .destructive) { store.deleteEverything() }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text("All accounts, transactions and your category choices are removed from Tally.")
+                Text("All accounts, transactions, category choices and your savings goal are removed from Tally.")
             }
         }
     }

@@ -4,6 +4,9 @@ enum Theme {
     /// Two hues that stay apart for colour-blind eyes, with their own steps for dark mode.
     static let income = Color(light: 0x257DE0, dark: 0x338CED)
     static let spending = Color(light: 0xF47230, dark: 0xE76624)
+    /// Always beside an icon and words, never alone.
+    static let good = Color(light: 0x0AAC23, dark: 0x0AAC23)
+    static let critical = Color(light: 0xDC3C3D, dark: 0xDC3C3D)
     static let gridline = Color(light: 0xE7E7E7, dark: 0x303030)
 }
 

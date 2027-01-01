@@ -117,6 +117,35 @@ final class TallyCoreTests: XCTestCase {
         XCTAssertEqual(Classifier.merchantKey("Zelle payment to John Smith 222"), "zelle payment to john smith")
     }
 
+    // MARK: The savings goal
+
+    func testLeftToSpend() throws {
+        let (_, m) = try month([("bank.csv", chaseBank, .bank), ("card.csv", chaseCard, .card), ("activity.csv", amex, .card)])
+        let plan = Plan(save: 500_00, expectedIncome: 4000_00)
+        // running: 4000 expected - 500 saved - 405.50 spent, 12 days with today
+        let now = Budget(plan: plan, summary: m, today: Day(year: 2026, month: 1, day: 20)!)
+        XCTAssertEqual(now.left, 3094_50)
+        XCTAssertEqual(now.daysLeft, 12)
+        XCTAssertEqual(now.perDay, 257_87)
+        XCTAssertTrue(now.usesExpected)
+        // over: only what really came in counts
+        let past = Budget(plan: plan, summary: m, today: Day(year: 2026, month: 2, day: 1)!)
+        XCTAssertEqual(past.left, 1094_50)
+        XCTAssertNil(past.daysLeft)
+        XCTAssertNil(past.perDay)
+        // a goal that cannot be met
+        let steep = Budget(plan: Plan(save: 3000_00), summary: m, today: Day(year: 2026, month: 1, day: 31)!)
+        XCTAssertEqual(steep.left, -1405_50)
+        XCTAssertEqual(steep.daysLeft, 1)
+        XCTAssertNil(steep.perDay)
+        XCTAssertEqual(steep.used, 1)
+    }
+
+    func testDataSavedBeforeTheGoalStillOpens() throws {
+        let old = Data(#"{"accounts":[],"transactions":[],"rules":{}}"#.utf8)
+        XCTAssertNil(try JSONDecoder().decode(Ledger.self, from: old).plan)
+    }
+
     // MARK: Other banks
 
     func testCapitalOneCard() throws {

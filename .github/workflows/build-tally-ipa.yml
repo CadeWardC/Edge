@@ -100,6 +100,7 @@ jobs:
           shot accounts -demo -accounts
           shot import -demo -import
           shot trend -demo -trend
+          shot goal -demo -goal
           xcrun simctl ui "$UDID" appearance dark
           shot month-dark -demo
           rm build/shots/warmup.png

@@ -59,6 +59,8 @@ struct MonthView: View {
                 .padding(.vertical, 6)
             }
 
+            Section { GoalSection(summary: s) }
+
             if s.unmatchedCardPayments > 0 {
                 Section {
                     Label {
