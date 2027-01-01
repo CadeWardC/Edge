@@ -86,7 +86,13 @@ jobs:
             sleep 8
             xcrun simctl io "$UDID" screenshot "build/shots/$name.png"
           }
-          sleep 45 # the first start still shows the Apple logo for a while
+          # the first start shows the Apple logo for minutes; the home screen makes a far bigger picture
+          for _ in $(seq 60); do
+            xcrun simctl io "$UDID" screenshot build/shots/warmup.png
+            [ "$(stat -f %z build/shots/warmup.png)" -gt 500000 ] && break
+            sleep 5
+          done
+          sleep 10
           shot warmup
           shot empty
           shot month -demo
