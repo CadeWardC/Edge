@@ -15,6 +15,8 @@ struct PendingFile: Identifiable {
 struct ImportBatch: Identifiable {
     let id = UUID()
     var files: [PendingFile]
+    /// Names of files chosen with these that could not be read.
+    var failed: [String] = []
 }
 
 @MainActor
@@ -125,15 +127,17 @@ final class Store: ObservableObject {
                 failed.append(url.lastPathComponent)
             }
         }
-        if !failed.isEmpty { message = "Nothing could be read in \(failed.joined(separator: ", "))." }
-        guard !files.isEmpty else { return }
-        // files opened while the sheet is up join a fresh one
-        let next = ImportBatch(files: files)
+        // files opened while the sheet is up get a fresh one
+        let next = ImportBatch(files: files, failed: failed)
         batch = nil
         Task {
             // the file picker has to be gone before a sheet can come up
             try? await Task.sleep(for: .milliseconds(450))
-            batch = next
+            if next.files.isEmpty {
+                if !failed.isEmpty { message = "Nothing could be read in \(failed.joined(separator: ", "))." }
+            } else {
+                batch = next
+            }
         }
     }
 
@@ -184,7 +188,12 @@ final class Store: ObservableObject {
         tab = .month
         if total.known > 0 {
             let old = "\(total.known) already here \(total.known == 1 ? "was" : "were") skipped."
-            message = total.new == 0 ? "Nothing new: \(old)" : "Added \(total.new) transactions. \(old)"
+            let text = total.new == 0 ? "Nothing new: \(old)" : "Added \(total.new) transactions. \(old)"
+            Task {
+                // an alert cannot come up while the import sheet is still closing
+                try? await Task.sleep(for: .milliseconds(700))
+                message = text
+            }
         }
     }
 

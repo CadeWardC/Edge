@@ -40,7 +40,7 @@ struct RootView: View {
             }
         }
         .sheet(item: $store.batch) { batch in
-            ImportView(files: batch.files).environmentObject(store)
+            ImportView(files: batch.files, failed: batch.failed).environmentObject(store)
         }
         .alert("Tally", isPresented: Binding(get: { store.message != nil }, set: { if !$0 { store.message = nil } })) {
             Button("OK") {}

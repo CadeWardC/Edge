@@ -89,6 +89,7 @@ jobs:
           shot warmup
           shot empty
           shot month -demo
+          shot trend -demo -trend
           shot transactions -demo -transactions
           shot accounts -demo -accounts
           shot import -demo -import

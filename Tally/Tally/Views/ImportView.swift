@@ -5,6 +5,7 @@ struct ImportView: View {
     @EnvironmentObject private var store: Store
     @Environment(\.dismiss) private var dismiss
     @State var files: [PendingFile]
+    let failed: [String]
 
     private var ready: Bool {
         files.contains { !$0.statement.read(as: $0.kind, flip: $0.flip).drafts.isEmpty }
@@ -13,6 +14,9 @@ struct ImportView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if !failed.isEmpty {
+                    Label("Could not read \(failed.joined(separator: ", "))", systemImage: "exclamationmark.triangle")
+                }
                 ForEach($files) { $file in
                     FileSection(file: $file) { files.removeAll { $0.id == file.id } }
                 }

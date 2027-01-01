@@ -20,12 +20,23 @@ struct MonthView: View {
                     }
                 }
             }
-            .navigationTitle(store.month?.title ?? "Tally")
+            .navigationTitle("Tally")
             .toolbar { ImportButton() }
         }
     }
 
     private func content(_ s: MonthSummary) -> some View {
+        ScrollViewReader { scroll in
+            list(s)
+                .onAppear {
+                    #if DEBUG
+                    if CommandLine.arguments.contains("-trend") { scroll.scrollTo("trend", anchor: .center) }
+                    #endif
+                }
+        }
+    }
+
+    private func list(_ s: MonthSummary) -> some View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: 16) {
@@ -80,7 +91,7 @@ struct MonthView: View {
             }
 
             if store.months.count > 1 {
-                Section("Month by month") { Trend() }
+                Section("Month by month") { Trend().id("trend") }
             }
 
             if s.leftOutCount > 0 {
