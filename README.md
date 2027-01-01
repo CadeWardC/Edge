@@ -7,6 +7,9 @@ This repo also holds **[Shuō 说](Shuo/README.md)**, a separate app for learnin
 useful verbs: cover-and-recall, word quizzes, spaced review, optional sentence practice, listening and conversation
 (`shuo-build-N` releases).
 
+And **[Tally](Tally/README.md)**, a separate app that turns bank and credit card CSV files into each month's net, income
+and spending by category, without counting transfers or card payments (`tally-build-N` releases).
+
 And seven browser games that install as apps, behind one menu ([Arcade](Arcade/README.md)):
 **[Warcamp](Warcamp/README.md)**, real-time strategy, **[Belay](Belay/README.md)**, climbers roped together on
 an endless wall, **[Whereabouts](Whereabouts/README.md)**, a map game: find the city before your friends do,

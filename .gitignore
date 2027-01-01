@@ -1,6 +1,9 @@
 build/
 vendor/
 *.xcodeproj/
+.build/
+*.csv
+*.CSV
 DerivedData/
 .DS_Store
 __pycache__/
