@@ -1,6 +1,9 @@
 import XCTest
 @testable import TallyCore
 
+// the Objective-C runtime has a Category too
+private typealias Category = TallyCore.Category
+
 final class TallyCoreTests: XCTestCase {
     // MARK: Files as the banks write them (made-up transactions)
 
