@@ -122,7 +122,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="tally-build-${{ github.run_number }}"
-          gh release create "$TAG" build/Tally-unsigned.ipa \
+          (cd build/shots 2>/dev/null && zip -qr ../Tally-screenshots.zip .) || true
+          gh release create "$TAG" build/Tally-unsigned.ipa $(ls build/Tally-screenshots.zip 2>/dev/null) \
             --target "${{ github.sha }}" \
             --title "Tally (unsigned) #${{ github.run_number }}" \
             --notes "Unsigned Tally IPA (monthly income and spending from bank CSV files) built from ${{ github.ref_name }} @ ${GITHUB_SHA::7}. Sign it with your sideloading tool (AltStore, SideStore, Sideloadly, TrollStore) before installing." \
