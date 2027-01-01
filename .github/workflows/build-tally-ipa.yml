@@ -86,13 +86,14 @@ jobs:
             sleep 8
             xcrun simctl io "$UDID" screenshot "build/shots/$name.png"
           }
+          sleep 45 # the first start still shows the Apple logo for a while
           shot warmup
           shot empty
           shot month -demo
-          shot trend -demo -trend
           shot transactions -demo -transactions
           shot accounts -demo -accounts
           shot import -demo -import
+          shot trend -demo -trend
           xcrun simctl ui "$UDID" appearance dark
           shot month-dark -demo
           rm build/shots/warmup.png
